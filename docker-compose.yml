@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: codverts_ops_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: codverts_ops
+      POSTGRES_USER: codverts
+      POSTGRES_PASSWORD: codverts_dev_password
+    ports:
+      - "5433:5432"
+    volumes:
+      - codverts_ops_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codverts -d codverts_ops"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  codverts_ops_pgdata:
