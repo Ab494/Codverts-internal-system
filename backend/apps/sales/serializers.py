@@ -173,6 +173,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             "quotation",
             "quotation_reference",
             "client",
+            "client_name",
             "reference",
             "status",
             "order_date",
