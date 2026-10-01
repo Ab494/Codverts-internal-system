@@ -21,6 +21,7 @@ class RoleAdmin(admin.ModelAdmin):
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     ordering = ("email",)
+    search_fields = ("email", "first_name", "last_name", "phone")
     list_display = ("email", "first_name", "last_name", "is_active", "is_staff")
     list_filter = ("is_active", "is_staff", "is_superuser", "roles")
     search_fields = ("email", "first_name", "last_name", "phone")
