@@ -93,6 +93,7 @@ class Opportunity(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        verbose_name_plural = "Opportunities"
 
     def __str__(self):
         return f"{self.name} ({self.client.name})"
