@@ -97,3 +97,19 @@ export interface Quotation {
   created_at: string;
   updated_at: string;
 }
+
+export interface SalesOrder {
+  id: number;
+  quotation: number;
+  quotation_reference: string;
+  client: number;
+  client_name: string;
+  reference: string;
+  status: "pending" | "confirmed" | "in_progress" | "completed" | "cancelled";
+  order_date: string;
+  salesperson: number | null;
+  account_manager: number | null;
+  total_value: string;
+  created_at: string;
+  updated_at: string;
+}

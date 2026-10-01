@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { fetchOpportunity, fetchQuotations } from "@/lib/sales-api";
 import { QuotationBuilderModal } from "@/components/quotation-builder-modal";
+import { AcceptQuotationButton } from "@/components/accept-quotation-button";
 
 const STAGE_STYLES: Record<string, string> = {
   qualification: "bg-gray-100 text-gray-700",
@@ -134,6 +135,7 @@ export default function OpportunityDetailPage() {
                   Total: KES {Number(quote.total).toLocaleString()}
                 </p>
               </div>
+              <AcceptQuotationButton quotation={quote} clientId={opportunity.client} />
             </div>
           ))}
         </div>

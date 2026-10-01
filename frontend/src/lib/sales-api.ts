@@ -1,5 +1,5 @@
 import { apiClient } from "./api-client";
-import { Lead, Opportunity, PaginatedResponse, Quotation, QuotationItem } from "./types";
+import { Lead, Opportunity, PaginatedResponse, Quotation, QuotationItem, SalesOrder } from "./types";
 
 // Leads
 export async function fetchLeads(search?: string) {
@@ -65,5 +65,28 @@ export interface CreateQuotationPayload {
 
 export async function createQuotation(payload: CreateQuotationPayload) {
   const { data } = await apiClient.post<Quotation>("/quotations/", payload);
+  return data;
+}
+// Sales Orders
+export interface CreateSalesOrderPayload {
+  quotation: number;
+  client: number;
+  order_date: string;
+  salesperson?: number;
+  account_manager?: number;
+}
+
+export async function createSalesOrder(payload: CreateSalesOrderPayload) {
+  const { data } = await apiClient.post<SalesOrder>("/sales-orders/", payload);
+  return data;
+}
+
+export async function fetchSalesOrders() {
+  const { data } = await apiClient.get<PaginatedResponse<SalesOrder>>("/sales-orders/");
+  return data;
+}
+
+export async function updateQuotationStatus(quotationId: number, status: string) {
+  const { data } = await apiClient.patch<Quotation>(`/quotations/${quotationId}/`, { status });
   return data;
 }
