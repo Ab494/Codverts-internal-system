@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { label: "Leads", href: "/dashboard/leads" },
   { label: "Opportunities", href: "/dashboard/opportunities" },
   { label: "Sales Orders", href: "/dashboard/sales-orders" },
+  { label: "Projects", href: "/dashboard/projects" },
 ];
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {

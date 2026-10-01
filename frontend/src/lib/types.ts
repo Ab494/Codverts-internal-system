@@ -113,3 +113,39 @@ export interface SalesOrder {
   created_at: string;
   updated_at: string;
 }
+
+export interface ProjectMember {
+  id: number;
+  project: number;
+  user: number;
+  user_name: string;
+  role: string;
+  joined_at: string;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  slug: string;
+  client: number;
+  client_name: string;
+  status: "planning" | "active" | "on_hold" | "completed" | "cancelled";
+  priority: "low" | "medium" | "high" | "critical";
+  project_manager: number | null;
+  project_manager_name: string;
+  deadline: string | null;
+  updated_at: string;
+}
+
+export interface ProjectDetail extends Project {
+  sales_order: number | null;
+  sales_order_reference: string;
+  description: string;
+  start_date: string | null;
+  completed_at: string | null;
+  repository_url: string;
+  linear_project_url: string;
+  production_url: string;
+  project_members: ProjectMember[];
+  created_at: string;
+}
