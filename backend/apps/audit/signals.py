@@ -1,0 +1,115 @@
+from django.contrib.auth import get_user_model
+from django.contrib.auth.signals import user_logged_in, user_logged_out, user_login_failed
+from django.db.models.signals import post_delete, post_save, pre_save
+from django.dispatch import receiver
+
+from apps.accounts.models import Role
+from apps.organization.models import Department, EmployeeProfile
+
+from .models import AuditLog
+
+User = get_user_model()
+
+TRACKED_MODELS = (User, Role, Department, EmployeeProfile)
+
+
+def _label(instance):
+    return f"{instance._meta.app_label}.{instance._meta.object_name}"
+
+
+def _get_actor(instance):
+    """
+    Best-effort actor resolution. Signals do not receive the request,
+    so we rely on an actor attached to the instance by middleware or a
+    view/serializer when one is available, and fall back to None
+    (system action) otherwise.
+    """
+    return getattr(instance, "_audit_actor", None)
+
+
+@receiver(pre_save)
+def capture_pre_save_state(sender, instance, **kwargs):
+    if sender not in TRACKED_MODELS or not instance.pk:
+        return
+    try:
+        instance._audit_previous = sender.objects.get(pk=instance.pk)
+    except sender.DoesNotExist:
+        instance._audit_previous = None
+
+
+@receiver(post_save)
+def log_save(sender, instance, created, **kwargs):
+    if sender not in TRACKED_MODELS:
+        return
+
+    changes = None
+    previous = getattr(instance, "_audit_previous", None)
+    if previous is not None:
+        changes = {}
+        for field in instance._meta.fields:
+            name = field.name
+            old_value = getattr(previous, name, None)
+            new_value = getattr(instance, name, None)
+            if old_value != new_value:
+                changes[name] = {"old": str(old_value), "new": str(new_value)}
+        if not changes:
+            return
+
+    AuditLog.objects.create(
+        actor=_get_actor(instance),
+        action=AuditLog.Action.CREATE if created else AuditLog.Action.UPDATE,
+        model_label=_label(instance),
+        object_id=str(instance.pk),
+        object_repr=str(instance)[:255],
+        changes=changes,
+    )
+
+
+@receiver(post_delete)
+def log_delete(sender, instance, **kwargs):
+    if sender not in TRACKED_MODELS:
+        return
+    AuditLog.objects.create(
+        actor=_get_actor(instance),
+        action=AuditLog.Action.DELETE,
+        model_label=_label(instance),
+        object_id=str(instance.pk),
+        object_repr=str(instance)[:255],
+    )
+
+
+@receiver(user_logged_in)
+def log_login(sender, request, user, **kwargs):
+    AuditLog.objects.create(
+        actor=user,
+        action=AuditLog.Action.LOGIN,
+        model_label=_label(user),
+        object_id=str(user.pk),
+        object_repr=str(user),
+        ip_address=request.META.get("REMOTE_ADDR") if request else None,
+    )
+
+
+@receiver(user_logged_out)
+def log_logout(sender, request, user, **kwargs):
+    if user is None:
+        return
+    AuditLog.objects.create(
+        actor=user,
+        action=AuditLog.Action.LOGOUT,
+        model_label=_label(user),
+        object_id=str(user.pk),
+        object_repr=str(user),
+        ip_address=request.META.get("REMOTE_ADDR") if request else None,
+    )
+
+
+@receiver(user_login_failed)
+def log_login_failed(sender, credentials, request=None, **kwargs):
+    AuditLog.objects.create(
+        actor=None,
+        action=AuditLog.Action.LOGIN_FAILED,
+        model_label=_label(User),
+        object_repr=credentials.get("email", "unknown"),
+        ip_address=request.META.get("REMOTE_ADDR") if request else None,
+    )
