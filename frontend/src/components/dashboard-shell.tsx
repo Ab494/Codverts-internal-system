@@ -4,7 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logout } from "@/lib/auth";
 
-const NAV_ITEMS = [{ label: "Clients", href: "/dashboard/clients" }];
+const NAV_ITEMS = [
+  { label: "Clients", href: "/dashboard/clients" },
+  { label: "Leads", href: "/dashboard/leads" },
+  { label: "Opportunities", href: "/dashboard/opportunities" },
+];
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

@@ -37,3 +37,63 @@ export interface PaginatedResponse<T> {
   previous: string | null;
   results: T[];
 }
+export interface Lead {
+  id: number;
+  company_name: string;
+  contact_name: string;
+  email: string;
+  phone: string;
+  source: string;
+  status: "new" | "contacted" | "qualified" | "disqualified" | "converted";
+  assigned_to: number | null;
+  assigned_to_name: string;
+  notes: string;
+  converted_client: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Opportunity {
+  id: number;
+  client: number;
+  client_name: string;
+  name: string;
+  stage: "qualification" | "proposal" | "negotiation" | "won" | "lost";
+  estimated_value: string | null;
+  probability_percent: number;
+  expected_close_date: string | null;
+  salesperson: number | null;
+  salesperson_name: string;
+  lost_reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QuotationItem {
+  id?: number;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  sort_order: number;
+  line_total?: string;
+}
+
+export interface Quotation {
+  id: number;
+  opportunity: number;
+  opportunity_name: string;
+  reference: string;
+  status: "draft" | "sent" | "accepted" | "rejected" | "expired";
+  issue_date: string;
+  valid_until: string | null;
+  tax_percent: string;
+  discount_percent: string;
+  notes: string;
+  items: QuotationItem[];
+  subtotal: string;
+  discount_amount: string;
+  tax_amount: string;
+  total: string;
+  created_at: string;
+  updated_at: string;
+}
