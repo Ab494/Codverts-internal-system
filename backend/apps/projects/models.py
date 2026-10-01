@@ -1,0 +1,140 @@
+from django.conf import settings
+from django.db import models
+from django.utils.text import slugify
+
+from apps.clients.models import Client
+from apps.sales.models import SalesOrder
+
+
+class Project(models.Model):
+    class Status(models.TextChoices):
+        PLANNING = "planning", "Planning"
+        ACTIVE = "active", "Active"
+        ON_HOLD = "on_hold", "On hold"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    class Priority(models.TextChoices):
+        LOW = "low", "Low"
+        MEDIUM = "medium", "Medium"
+        HIGH = "high", "High"
+        CRITICAL = "critical", "Critical"
+
+    name = models.CharField(max_length=150)
+    slug = models.SlugField(max_length=160, unique=True, blank=True)
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="projects")
+    sales_order = models.OneToOneField(
+        SalesOrder,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="project",
+        help_text="The sales order this project was created from, if any.",
+    )
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PLANNING)
+    priority = models.CharField(max_length=20, choices=Priority.choices, default=Priority.MEDIUM)
+    description = models.TextField(blank=True)
+    project_manager = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="managed_projects",
+    )
+    start_date = models.DateField(null=True, blank=True)
+    deadline = models.DateField(null=True, blank=True)
+    completed_at = models.DateField(null=True, blank=True)
+    repository_url = models.URLField(blank=True)
+    linear_project_url = models.URLField(
+        blank=True, help_text="Link to this project's board in Linear."
+    )
+    production_url = models.URLField(blank=True)
+    members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, through="ProjectMember", related_name="projects"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base_slug = slugify(self.name)
+            slug = base_slug
+            counter = 1
+            while Project.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                counter += 1
+                slug = f"{base_slug}-{counter}"
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+
+
+class ProjectMember(models.Model):
+    class Role(models.TextChoices):
+        PROJECT_MANAGER = "project_manager", "Project Manager"
+        DEVELOPER = "developer", "Developer"
+        DESIGNER = "designer", "Designer"
+        QA = "qa", "QA"
+        OTHER = "other", "Other"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="project_members")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    role = models.CharField(max_length=20, choices=Role.choices, default=Role.DEVELOPER)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ["project", "user"]
+        ordering = ["role", "user__first_name"]
+
+    def __str__(self):
+        return f"{self.user} on {self.project.name} ({self.get_role_display()})"
+
+
+class ProjectDocument(models.Model):
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="documents")
+    title = models.CharField(max_length=150)
+    file = models.FileField(upload_to="project_documents/%Y/%m/")
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def __str__(self):
+        return f"{self.title} - {self.project.name}"
+
+
+class ProjectActivity(models.Model):
+    class ActivityType(models.TextChoices):
+        UPDATE = "update", "Update"
+        MILESTONE = "milestone", "Milestone"
+        ISSUE = "issue", "Issue"
+        DEPLOYMENT = "deployment", "Deployment"
+        NOTE = "note", "Note"
+        SYSTEM = "system", "System"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="activities")
+    activity_type = models.CharField(max_length=20, choices=ActivityType.choices)
+    summary = models.CharField(max_length=255)
+    details = models.TextField(blank=True)
+    logged_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    occurred_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-occurred_at"]
+        verbose_name_plural = "Project activities"
+
+    def __str__(self):
+        return f"{self.get_activity_type_display()}: {self.summary}"
