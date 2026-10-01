@@ -6,6 +6,7 @@ from django.dispatch import receiver
 from apps.accounts.models import Role
 from apps.organization.models import Department, EmployeeProfile
 
+from .middleware import get_current_request, get_current_user
 from .models import AuditLog
 
 User = get_user_model()
@@ -17,14 +18,18 @@ def _label(instance):
     return f"{instance._meta.app_label}.{instance._meta.object_name}"
 
 
-def _get_actor(instance):
-    """
-    Best-effort actor resolution. Signals do not receive the request,
-    so we rely on an actor attached to the instance by middleware or a
-    view/serializer when one is available, and fall back to None
-    (system action) otherwise.
-    """
-    return getattr(instance, "_audit_actor", None)
+def _get_actor():
+    user = get_current_user()
+    if user is not None and getattr(user, "is_authenticated", False):
+        return user
+    return None
+
+
+def _get_ip():
+    request = get_current_request()
+    if request is None:
+        return None
+    return request.META.get("REMOTE_ADDR")
 
 
 @receiver(pre_save)
@@ -56,12 +61,13 @@ def log_save(sender, instance, created, **kwargs):
             return
 
     AuditLog.objects.create(
-        actor=_get_actor(instance),
+        actor=_get_actor(),
         action=AuditLog.Action.CREATE if created else AuditLog.Action.UPDATE,
         model_label=_label(instance),
         object_id=str(instance.pk),
         object_repr=str(instance)[:255],
         changes=changes,
+        ip_address=_get_ip(),
     )
 
 
@@ -70,11 +76,12 @@ def log_delete(sender, instance, **kwargs):
     if sender not in TRACKED_MODELS:
         return
     AuditLog.objects.create(
-        actor=_get_actor(instance),
+        actor=_get_actor(),
         action=AuditLog.Action.DELETE,
         model_label=_label(instance),
         object_id=str(instance.pk),
         object_repr=str(instance)[:255],
+        ip_address=_get_ip(),
     )
 
 
