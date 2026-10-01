@@ -7,13 +7,14 @@ from apps.accounts.models import Role
 from apps.clients.models import Client
 from apps.organization.models import Department, EmployeeProfile
 from apps.sales.models import Lead, Opportunity, Quotation, SalesOrder
+from apps.projects.models import Project
 
 from .middleware import get_current_request, get_current_user
 from .models import AuditLog
 
 User = get_user_model()
 
-TRACKED_MODELS = (User, Role, Department, EmployeeProfile, Client, Lead, Opportunity, Quotation, SalesOrder)
+TRACKED_MODELS = (User, Role, Department, EmployeeProfile, Client, Lead, Opportunity, Quotation, SalesOrder, Project)
 
 
 def _label(instance):
