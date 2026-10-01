@@ -1,3 +1,61 @@
-from django.shortcuts import render
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import filters, viewsets
+from rest_framework.permissions import IsAuthenticated
 
-# Create your views here.
+from .models import Client, ClientActivity, ClientContact, ClientDocument
+from .serializers import (
+    ClientActivitySerializer,
+    ClientContactSerializer,
+    ClientDetailSerializer,
+    ClientDocumentSerializer,
+    ClientListSerializer,
+)
+
+
+class ClientViewSet(viewsets.ModelViewSet):
+    queryset = Client.objects.select_related("account_manager").prefetch_related("contacts")
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ["status", "industry", "account_manager"]
+    search_fields = ["name", "email", "phone"]
+    ordering_fields = ["name", "updated_at", "created_at"]
+    ordering = ["name"]
+
+    def get_serializer_class(self):
+        if self.action == "list":
+            return ClientListSerializer
+        return ClientDetailSerializer
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+
+class ClientContactViewSet(viewsets.ModelViewSet):
+    queryset = ClientContact.objects.select_related("client")
+    serializer_class = ClientContactSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["client", "is_primary"]
+
+
+class ClientDocumentViewSet(viewsets.ModelViewSet):
+    queryset = ClientDocument.objects.select_related("client", "uploaded_by")
+    serializer_class = ClientDocumentSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["client"]
+
+    def perform_create(self, serializer):
+        serializer.save(uploaded_by=self.request.user)
+
+
+class ClientActivityViewSet(viewsets.ModelViewSet):
+    queryset = ClientActivity.objects.select_related("client", "logged_by")
+    serializer_class = ClientActivitySerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["client", "activity_type"]
+    ordering = ["-occurred_at"]
+
+    def perform_create(self, serializer):
+        serializer.save(logged_by=self.request.user)
