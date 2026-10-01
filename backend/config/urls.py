@@ -12,6 +12,8 @@ urlpatterns = [
     path("api/v1/auth/token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     # Clients & CRM
     path("api/v1/", include("apps.clients.urls")),
+    # Sales & ERP Operations
+    path("api/v1/", include("apps.sales.urls")),
     # API documentation
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
