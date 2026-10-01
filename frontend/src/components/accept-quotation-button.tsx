@@ -26,7 +26,13 @@ export function AcceptQuotationButton({
       });
     },
     onSuccess: () => router.push("/dashboard/sales-orders"),
-    onError: () => setError("Failed to create sales order."),
+    onError: (err: any) => {
+      if (err?.response?.status === 400) {
+        setError("A sales order already exists for this quotation.");
+      } else {
+        setError("Failed to create sales order.");
+      }
+    },
   });
 
   const createOnly = useMutation({
@@ -37,7 +43,13 @@ export function AcceptQuotationButton({
         order_date: new Date().toISOString().slice(0, 10),
       }),
     onSuccess: () => router.push("/dashboard/sales-orders"),
-    onError: () => setError("Failed to create sales order."),
+    onError: (err: any) => {
+      if (err?.response?.status === 400) {
+        setError("A sales order already exists for this quotation.");
+      } else {
+        setError("Failed to create sales order.");
+      }
+    },
   });
 
   if (quotation.status === "draft" || quotation.status === "sent") {
