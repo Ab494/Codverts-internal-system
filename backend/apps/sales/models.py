@@ -185,8 +185,8 @@ class SalesOrder(models.Model):
         COMPLETED = "completed", "Completed"
         CANCELLED = "cancelled", "Cancelled"
 
-    quotation = models.ForeignKey(
-        Quotation, on_delete=models.PROTECT, related_name="sales_orders"
+    quotation = models.OneToOneField(
+        Quotation, on_delete=models.PROTECT, related_name="sales_order"
     )
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="sales_orders")
     reference = models.CharField(max_length=30, unique=True, blank=True)

@@ -16,7 +16,7 @@ export function AcceptQuotationButton({
   const router = useRouter();
   const [error, setError] = useState("");
 
-  const mutation = useMutation({
+  const acceptAndCreate = useMutation({
     mutationFn: async () => {
       await updateQuotationStatus(quotation.id, "accepted");
       return createSalesOrder({
@@ -25,26 +25,50 @@ export function AcceptQuotationButton({
         order_date: new Date().toISOString().slice(0, 10),
       });
     },
-    onSuccess: (order) => {
-      router.push("/dashboard/sales-orders");
-    },
+    onSuccess: () => router.push("/dashboard/sales-orders"),
     onError: () => setError("Failed to create sales order."),
   });
 
-  if (quotation.status !== "draft" && quotation.status !== "sent") {
-    return null;
+  const createOnly = useMutation({
+    mutationFn: () =>
+      createSalesOrder({
+        quotation: quotation.id,
+        client: clientId,
+        order_date: new Date().toISOString().slice(0, 10),
+      }),
+    onSuccess: () => router.push("/dashboard/sales-orders"),
+    onError: () => setError("Failed to create sales order."),
+  });
+
+  if (quotation.status === "draft" || quotation.status === "sent") {
+    return (
+      <div className="mt-2">
+        <button
+          onClick={() => acceptAndCreate.mutate()}
+          disabled={acceptAndCreate.isPending}
+          className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-50"
+        >
+          {acceptAndCreate.isPending ? "Processing..." : "Accept & Create Sales Order"}
+        </button>
+        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      </div>
+    );
   }
 
-  return (
-    <div className="mt-2">
-      <button
-        onClick={() => mutation.mutate()}
-        disabled={mutation.isPending}
-        className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-50"
-      >
-        {mutation.isPending ? "Processing..." : "Accept & Create Sales Order"}
-      </button>
-      {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
-    </div>
-  );
+  if (quotation.status === "accepted") {
+    return (
+      <div className="mt-2">
+        <button
+          onClick={() => createOnly.mutate()}
+          disabled={createOnly.isPending}
+          className="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+        >
+          {createOnly.isPending ? "Processing..." : "Create Sales Order"}
+        </button>
+        {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      </div>
+    );
+  }
+
+  return null;
 }
