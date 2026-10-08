@@ -1,7 +1,7 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from apps.accounts.permissions import ModuleRolePermission
 from rest_framework.response import Response
 
 from .models import Project, ProjectActivity, ProjectDocument, ProjectMember
@@ -19,7 +19,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
     queryset = Project.objects.select_related(
         "client", "sales_order", "project_manager"
     ).prefetch_related("project_members__user")
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "projects"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["status", "priority", "client", "project_manager"]
     search_fields = ["name", "client__name"]
@@ -49,7 +50,8 @@ class ProjectViewSet(viewsets.ModelViewSet):
 class ProjectMemberViewSet(viewsets.ModelViewSet):
     queryset = ProjectMember.objects.select_related("project", "user")
     serializer_class = ProjectMemberSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "projects"
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["project", "user"]
 
@@ -57,7 +59,8 @@ class ProjectMemberViewSet(viewsets.ModelViewSet):
 class ProjectDocumentViewSet(viewsets.ModelViewSet):
     queryset = ProjectDocument.objects.select_related("project", "uploaded_by")
     serializer_class = ProjectDocumentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "projects"
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["project"]
 
@@ -68,7 +71,8 @@ class ProjectDocumentViewSet(viewsets.ModelViewSet):
 class ProjectActivityViewSet(viewsets.ModelViewSet):
     queryset = ProjectActivity.objects.select_related("project", "logged_by")
     serializer_class = ProjectActivitySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "projects"
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["project", "activity_type"]
     ordering = ["-occurred_at"]

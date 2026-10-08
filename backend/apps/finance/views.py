@@ -1,7 +1,7 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from apps.accounts.permissions import ModuleRolePermission
 from rest_framework.response import Response
 
 from .models import Invoice, Payment
@@ -17,7 +17,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     queryset = Invoice.objects.select_related("client", "project", "sales_order").prefetch_related(
         "items", "payments"
     )
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "finance"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["status", "client", "project"]
     search_fields = ["reference", "client__name"]
@@ -45,7 +46,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 class PaymentViewSet(viewsets.ModelViewSet):
     queryset = Payment.objects.select_related("invoice", "recorded_by")
     serializer_class = PaymentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "finance"
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["invoice", "method"]
 

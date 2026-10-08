@@ -1,6 +1,6 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
-from rest_framework.permissions import IsAuthenticated
+from apps.accounts.permissions import ModuleRolePermission
 
 from .models import Client, ClientActivity, ClientContact, ClientDocument
 from .serializers import (
@@ -14,7 +14,8 @@ from .serializers import (
 
 class ClientViewSet(viewsets.ModelViewSet):
     queryset = Client.objects.select_related("account_manager").prefetch_related("contacts")
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "clients"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["status", "industry", "account_manager"]
     search_fields = ["name", "email", "phone"]
@@ -33,7 +34,8 @@ class ClientViewSet(viewsets.ModelViewSet):
 class ClientContactViewSet(viewsets.ModelViewSet):
     queryset = ClientContact.objects.select_related("client")
     serializer_class = ClientContactSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "clients"
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["client", "is_primary"]
 
@@ -41,7 +43,8 @@ class ClientContactViewSet(viewsets.ModelViewSet):
 class ClientDocumentViewSet(viewsets.ModelViewSet):
     queryset = ClientDocument.objects.select_related("client", "uploaded_by")
     serializer_class = ClientDocumentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "clients"
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["client"]
 
@@ -52,7 +55,8 @@ class ClientDocumentViewSet(viewsets.ModelViewSet):
 class ClientActivityViewSet(viewsets.ModelViewSet):
     queryset = ClientActivity.objects.select_related("client", "logged_by")
     serializer_class = ClientActivitySerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [ModuleRolePermission]
+    module = "clients"
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["client", "activity_type"]
     ordering = ["-occurred_at"]
