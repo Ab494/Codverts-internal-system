@@ -149,3 +149,50 @@ export interface ProjectDetail extends Project {
   project_members: ProjectMember[];
   created_at: string;
 }
+
+export interface InvoiceItem {
+  id?: number;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  sort_order: number;
+  line_total?: string;
+}
+
+export interface Payment {
+  id: number;
+  invoice: number;
+  amount: string;
+  method: string;
+  reference: string;
+  paid_on: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface Invoice {
+  id: number;
+  reference: string;
+  client: number;
+  client_name: string;
+  status: "draft" | "unpaid" | "partly_paid" | "paid" | "overdue" | "cancelled";
+  issue_date: string;
+  due_date: string;
+  total: string;
+  amount_paid: string;
+  balance_due: string;
+}
+
+export interface InvoiceDetail extends Invoice {
+  project: number | null;
+  project_name: string;
+  sales_order: number | null;
+  tax_percent: string;
+  discount_percent: string;
+  notes: string;
+  items: InvoiceItem[];
+  payments: Payment[];
+  subtotal: string;
+  discount_amount: string;
+  tax_amount: string;
+}
