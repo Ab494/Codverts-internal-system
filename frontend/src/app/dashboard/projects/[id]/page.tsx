@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { fetchProject } from "@/lib/projects-api";
+import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 
 const STATUS_STYLES: Record<string, string> = {
   planning: "bg-gray-100 text-gray-700",
@@ -15,6 +17,7 @@ const STATUS_STYLES: Record<string, string> = {
 export default function ProjectDetailPage() {
   const params = useParams();
   const id = Number(params.id);
+  const [showInvoice, setShowInvoice] = useState(false);
 
   const { data: project, isLoading, isError } = useQuery({
     queryKey: ["project", id],
@@ -28,7 +31,15 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="p-8">
-      <h1 className="mb-1 text-xl font-semibold text-gray-900">{project.name}</h1>
+      <div className="mb-1 flex max-w-2xl items-center justify-between">
+        <h1 className="text-xl font-semibold text-gray-900">{project.name}</h1>
+        <button
+          onClick={() => setShowInvoice(true)}
+          className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800"
+        >
+          Create Invoice
+        </button>
+      </div>
       <p className="mb-6 text-sm text-gray-500">{project.client_name}</p>
 
       <div className="grid max-w-2xl grid-cols-2 gap-4 rounded-lg border border-gray-200 bg-white p-6 text-sm">
@@ -119,6 +130,10 @@ export default function ProjectDetailPage() {
             </div>
           ))}
         </div>
+      )}
+
+      {showInvoice && (
+        <CreateInvoiceModal projectId={id} onClose={() => setShowInvoice(false)} />
       )}
     </div>
   );
