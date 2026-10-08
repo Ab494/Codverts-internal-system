@@ -1,3 +1,55 @@
-from django.shortcuts import render
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import filters, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-# Create your views here.
+from .models import Invoice, Payment
+from .serializers import (
+    InvoiceDetailSerializer,
+    InvoiceFromProjectSerializer,
+    InvoiceListSerializer,
+    PaymentSerializer,
+)
+
+
+class InvoiceViewSet(viewsets.ModelViewSet):
+    queryset = Invoice.objects.select_related("client", "project", "sales_order").prefetch_related(
+        "items", "payments"
+    )
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ["status", "client", "project"]
+    search_fields = ["reference", "client__name"]
+    ordering_fields = ["issue_date", "due_date", "created_at"]
+    ordering = ["-issue_date"]
+
+    def get_serializer_class(self):
+        if self.action == "list":
+            return InvoiceListSerializer
+        return InvoiceDetailSerializer
+
+    @action(detail=False, methods=["post"], url_path="from-project")
+    def from_project(self, request):
+        serializer = InvoiceFromProjectSerializer(
+            data=request.data, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
+        invoice = serializer.save()
+        return Response(
+            InvoiceDetailSerializer(invoice, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class PaymentViewSet(viewsets.ModelViewSet):
+    queryset = Payment.objects.select_related("invoice", "recorded_by")
+    serializer_class = PaymentSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ["invoice", "method"]
+
+    def perform_destroy(self, instance):
+        invoice = instance.invoice
+        instance.delete()
+        invoice.refresh_status()

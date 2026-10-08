@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Invoice, InvoiceItem
+from .models import Invoice, InvoiceItem, Payment
 
 
 class InvoiceItemInline(admin.TabularInline):
@@ -20,3 +20,11 @@ class InvoiceAdmin(admin.ModelAdmin):
     @admin.display(description="Total")
     def total_display(self, obj):
         return obj.total
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = ("invoice", "amount", "method", "paid_on", "recorded_by")
+    list_filter = ("method",)
+    search_fields = ("invoice__reference", "reference")
+    autocomplete_fields = ("invoice", "recorded_by")
