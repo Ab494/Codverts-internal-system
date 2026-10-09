@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { fetchOpportunities } from "@/lib/sales-api";
+import { NewOpportunityModal } from "@/components/new-opportunity-modal";
 
 const STAGE_STYLES: Record<string, string> = {
   qualification: "bg-gray-100 text-gray-700",
@@ -13,6 +15,7 @@ const STAGE_STYLES: Record<string, string> = {
 };
 
 export default function OpportunitiesPage() {
+  const [showNew, setShowNew] = useState(false);
   const { data, isLoading, isError } = useQuery({
     queryKey: ["opportunities"],
     queryFn: fetchOpportunities,
@@ -20,7 +23,15 @@ export default function OpportunitiesPage() {
 
   return (
     <div className="p-8">
-      <h1 className="mb-6 text-xl font-semibold text-gray-900">Opportunities</h1>
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-xl font-semibold text-gray-900">Opportunities</h1>
+        <button
+          onClick={() => setShowNew(true)}
+          className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800"
+        >
+          New Opportunity
+        </button>
+      </div>
 
       {isLoading && <p className="text-sm text-gray-500">Loading...</p>}
       {isError && <p className="text-sm text-red-600">Failed to load opportunities.</p>}
@@ -80,6 +91,8 @@ export default function OpportunitiesPage() {
           </table>
         </div>
       )}
+
+      {showNew && <NewOpportunityModal onClose={() => setShowNew(false)} />}
     </div>
   );
 }

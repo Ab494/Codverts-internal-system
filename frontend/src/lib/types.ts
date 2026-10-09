@@ -196,3 +196,28 @@ export interface InvoiceDetail extends Invoice {
   discount_amount: string;
   tax_amount: string;
 }
+
+export interface RoleBrief {
+  id: number;
+  name: string;
+  slug: string;
+}
+
+export interface Role extends RoleBrief {
+  description: string;
+  is_system: boolean;
+  user_count: number;
+}
+
+export interface AdminUser {
+  id: number;
+  email: string;
+  first_name: string;
+  last_name: string;
+  phone: string;
+  is_active: boolean;
+  is_superuser: boolean;
+  roles: RoleBrief[];
+  date_joined: string;
+  last_login: string | null;
+}

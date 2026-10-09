@@ -20,3 +20,16 @@ export function isAuthenticated() {
   if (typeof window === "undefined") return false;
   return !!localStorage.getItem("access_token");
 }
+export interface Me {
+  id: number;
+  email: string;
+  full_name: string;
+  is_superuser: boolean;
+  roles: string[];
+  modules: string[];
+}
+
+export async function fetchMe() {
+  const { data } = await apiClient.get<Me>("/auth/me/");
+  return data;
+}

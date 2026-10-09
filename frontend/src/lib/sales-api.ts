@@ -90,3 +90,16 @@ export async function updateQuotationStatus(quotationId: number, status: string)
   const { data } = await apiClient.patch<Quotation>(`/quotations/${quotationId}/`, { status });
   return data;
 }
+
+export interface CreateOpportunityPayload {
+  client: number;
+  name: string;
+  estimated_value?: string;
+  probability_percent?: number;
+  expected_close_date?: string;
+}
+
+export async function createOpportunity(payload: CreateOpportunityPayload) {
+  const { data } = await apiClient.post<Opportunity>("/opportunities/", payload);
+  return data;
+}

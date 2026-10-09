@@ -29,3 +29,17 @@ export async function createProjectFromSalesOrder(
   );
   return data;
 }
+
+export interface CreateProjectPayload {
+  client: number;
+  name: string;
+  description?: string;
+  priority?: string;
+  start_date?: string;
+  deadline?: string;
+}
+
+export async function createProject(payload: CreateProjectPayload) {
+  const { data } = await apiClient.post<ProjectDetail>("/projects/", payload);
+  return data;
+}

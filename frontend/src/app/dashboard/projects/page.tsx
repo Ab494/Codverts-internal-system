@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { fetchProjects } from "@/lib/projects-api";
+import { NewProjectModal } from "@/components/new-project-modal";
 
 const STATUS_STYLES: Record<string, string> = {
   planning: "bg-gray-100 text-gray-700",
@@ -21,6 +22,7 @@ const PRIORITY_STYLES: Record<string, string> = {
 };
 
 export default function ProjectsPage() {
+  const [showNew, setShowNew] = useState(false);
   const [search, setSearch] = useState("");
 
   const { data, isLoading, isError } = useQuery({
@@ -30,7 +32,15 @@ export default function ProjectsPage() {
 
   return (
     <div className="p-8">
-      <h1 className="mb-6 text-xl font-semibold text-gray-900">Projects</h1>
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-xl font-semibold text-gray-900">Projects</h1>
+        <button
+          onClick={() => setShowNew(true)}
+          className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800"
+        >
+          New Project
+        </button>
+      </div>
 
       <input
         type="text"
@@ -104,6 +114,8 @@ export default function ProjectsPage() {
           </table>
         </div>
       )}
+
+      {showNew && <NewProjectModal onClose={() => setShowNew(false)} />}
     </div>
   );
 }

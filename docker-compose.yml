@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: codverts
       POSTGRES_PASSWORD: codverts_dev_password
     ports:
-      - "5433:5432"
+      - "5435:5432"
     volumes:
       - codverts_ops_pgdata:/var/lib/postgresql/data
     healthcheck:

@@ -1,8 +1,16 @@
+from django.contrib.auth import get_user_model
+from django.db.models import Count
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import filters, viewsets
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .permissions import modules_for, user_role_slugs
+from .models import Role
+from .permissions import ModuleRolePermission, modules_for, user_role_slugs
+from .serializers import RoleSerializer, UserSerializer
+
+User = get_user_model()
 
 
 class MeView(APIView):
@@ -20,3 +28,33 @@ class MeView(APIView):
                 "modules": modules_for(user),
             }
         )
+
+
+class UserViewSet(viewsets.ModelViewSet):
+    """
+    No DELETE: accounts are deactivated, never removed, so the audit trail
+    always points at a real user.
+    """
+
+    serializer_class = UserSerializer
+    permission_classes = [ModuleRolePermission]
+    module = "administration"
+    http_method_names = ["get", "post", "patch", "head", "options"]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ["is_active"]
+    search_fields = ["email", "first_name", "last_name"]
+    ordering_fields = ["first_name", "date_joined"]
+    ordering = ["first_name", "last_name"]
+
+    def get_queryset(self):
+        qs = User.objects.prefetch_related("roles")
+        if not self.request.user.is_superuser:
+            qs = qs.filter(is_superuser=False)
+        return qs
+
+
+class RoleViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Role.objects.annotate(user_count=Count("users")).order_by("name")
+    serializer_class = RoleSerializer
+    permission_classes = [ModuleRolePermission]
+    module = "administration"

@@ -20,6 +20,10 @@ urlpatterns = [
     path("api/v1/", include("apps.projects.urls")),
     # Finance & Accounting
     path("api/v1/", include("apps.finance.urls")),
+    # Organization
+    path("api/v1/", include("apps.organization.urls")),
+    # Audit
+    path("api/v1/", include("apps.audit.urls")),
     # API documentation
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),

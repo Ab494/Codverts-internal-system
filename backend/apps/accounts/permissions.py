@@ -20,6 +20,8 @@ MODULE_ACCESS = {
         "read": {"finance", "project-manager"},
         "write": {"finance"},
     },
+    "administration": {"read": set(), "write": set()},
+    "organization": {"read": {"hr"}, "write": {"hr"}},
 }
 
 
