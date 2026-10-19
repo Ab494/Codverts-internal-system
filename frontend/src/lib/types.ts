@@ -221,3 +221,28 @@ export interface AdminUser {
   date_joined: string;
   last_login: string | null;
 }
+
+export interface Department {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  head: number | null;
+  head_name: string;
+  employee_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuditLog {
+  id: number;
+  actor: number | null;
+  actor_email: string;
+  action: string;
+  model_label: string;
+  object_id: string;
+  object_repr: string;
+  changes: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+}

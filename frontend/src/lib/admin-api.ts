@@ -1,5 +1,5 @@
 import { apiClient } from "./api-client";
-import { AdminUser, PaginatedResponse, Role } from "./types";
+import { AdminUser, AuditLog, Department, PaginatedResponse, Role } from "./types";
 
 export async function fetchUsers(search?: string) {
   const { data } = await apiClient.get<PaginatedResponse<AdminUser>>("/users/", {
@@ -30,5 +30,50 @@ export async function createUser(payload: UserPayload) {
 
 export async function updateUser(id: number, payload: Partial<UserPayload>) {
   const { data } = await apiClient.patch<AdminUser>(`/users/${id}/`, payload);
+  return data;
+}
+
+export interface AuditLogParams {
+  page?: number;
+  search?: string;
+  action?: string;
+  model_label?: string;
+  actor?: number;
+}
+
+export async function fetchAuditLogs(params: AuditLogParams) {
+  const clean = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+  );
+  const { data } = await apiClient.get<PaginatedResponse<AuditLog>>("/audit-logs/", {
+    params: clean,
+  });
+  return data;
+}
+
+export async function fetchAuditModelLabels() {
+  const { data } = await apiClient.get<string[]>("/audit-logs/model-labels/");
+  return data;
+}
+
+export async function fetchDepartments(search?: string) {
+  const { data } = await apiClient.get<PaginatedResponse<Department>>("/departments/", {
+    params: search ? { search } : undefined,
+  });
+  return data;
+}
+
+export interface DepartmentPayload {
+  name: string;
+  description?: string;
+}
+
+export async function createDepartment(payload: DepartmentPayload) {
+  const { data } = await apiClient.post<Department>("/departments/", payload);
+  return data;
+}
+
+export async function updateDepartment(id: number, payload: Partial<DepartmentPayload>) {
+  const { data } = await apiClient.patch<Department>(`/departments/${id}/`, payload);
   return data;
 }
