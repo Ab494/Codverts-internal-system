@@ -31,6 +31,18 @@ const NAV_ITEMS: NavItem[] = [
     module: "administration",
     section: "Administration",
   },
+  {
+    label: "Departments",
+    href: "/dashboard/admin/departments",
+    module: "organization",
+    section: "Administration",
+  },
+  {
+    label: "Audit Logs",
+    href: "/dashboard/admin/audit-logs",
+    module: "administration",
+    section: "Administration",
+  },
 ];
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
