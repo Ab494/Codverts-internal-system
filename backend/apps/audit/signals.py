@@ -60,7 +60,11 @@ def log_save(sender, instance, created, **kwargs):
             old_value = getattr(previous, name, None)
             new_value = getattr(instance, name, None)
             if old_value != new_value:
-                changes[name] = {"old": str(old_value), "new": str(new_value)}
+                if name == "password":
+                    changes[name] = {"old": "hidden", "new": "hidden"}
+                else:
+                    changes[name] = {"old": str(old_value), "new": str(new_value)}
+        changes.pop("last_login", None)
         if not changes:
             return
 
