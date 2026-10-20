@@ -1,5 +1,5 @@
 "use client";
-
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -47,6 +47,11 @@ const NAV_ITEMS: NavItem[] = [
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+    const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  function toggleSection(section: string) {
+    setCollapsed((prev) => ({ ...prev, [section]: !prev[section] }));
+  }
   const { data: me, isLoading } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
 
   const visibleItems = NAV_ITEMS.filter((item) => me?.modules.includes(item.module));
@@ -62,12 +67,20 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           {visibleItems.map((item, idx) => {
             const showHeading =
               item.section && item.section !== visibleItems[idx - 1]?.section;
+            const isCollapsed = !!item.section && !!collapsed[item.section];
+            if (isCollapsed && !showHeading) return null;
             return (
-              <div key={item.href}>
+              <div key={item.href} className={isCollapsed ? "[&>a]:hidden" : ""}>
                 {showHeading && (
-                  <p className="mb-1 mt-5 px-3 text-xs font-semibold uppercase tracking-wide text-gray-400">
-                    {item.section}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(item.section!)}
+                    aria-expanded={!isCollapsed}
+                    className="mb-1 mt-5 flex w-full items-center justify-between px-3 text-xs font-semibold uppercase tracking-wide text-gray-400 hover:text-gray-600"
+                  >
+                    <span>{item.section}</span>
+                    <span aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span>
+                  </button>
                 )}
                 <Link
                   href={item.href}
