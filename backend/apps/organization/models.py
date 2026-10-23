@@ -1,5 +1,7 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator
 from django.db import models
+from django.utils import timezone
 from django.utils.text import slugify
 
 
@@ -72,6 +74,9 @@ class EmployeeProfile(models.Model):
     date_hired = models.DateField(null=True, blank=True)
     date_ended = models.DateField(null=True, blank=True)
     national_id = models.CharField(max_length=30, blank=True)
+    github_url = models.URLField(blank=True)
+    specialization = models.CharField(max_length=150, blank=True)
+    skills = models.ManyToManyField("Skill", blank=True, related_name="employees")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -80,3 +85,52 @@ class EmployeeProfile(models.Model):
 
     def __str__(self):
         return f"{self.employee_id} - {self.user.full_name}"
+
+    
+
+class Skill(models.Model):
+    name = models.CharField(max_length=80, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Assessment(models.Model):
+    class AssessmentType(models.TextChoices):
+        TECHNICAL = "technical", "Technical assessment"
+        PROGRESS = "progress", "Progress review"
+        OTHER = "other", "Other"
+
+    employee = models.ForeignKey(
+        EmployeeProfile, on_delete=models.CASCADE, related_name="assessments"
+    )
+    title = models.CharField(max_length=150)
+    assessment_type = models.CharField(
+        max_length=20, choices=AssessmentType.choices, default=AssessmentType.TECHNICAL
+    )
+    score = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(100)],
+        help_text="Optional score out of 100.",
+    )
+    notes = models.TextField(blank=True)
+    assessed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    assessed_on = models.DateField(default=timezone.localdate)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-assessed_on", "-id"]
+
+    def __str__(self):
+        return f"{self.title} ({self.employee.employee_id})"
