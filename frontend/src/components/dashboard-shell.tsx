@@ -32,9 +32,11 @@ interface NavItem {
   module: string;
   icon: LucideIcon;
   section?: string;
+  exact?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
+  { label: "Dashboard", href: "/dashboard", module: "", icon: LayoutDashboard, exact: true },
   { label: "Clients", href: "/dashboard/clients", module: "clients", icon: Building2 },
   { label: "Leads", href: "/dashboard/leads", module: "sales", icon: Target },
   { label: "Opportunities", href: "/dashboard/opportunities", module: "sales", icon: Briefcase },
@@ -82,7 +84,7 @@ function NavLink({
   onNavigate: () => void;
 }) {
   const Icon = item.icon;
-  const active = pathname.startsWith(item.href);
+  const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
   return (
     <Link
       href={item.href}
@@ -190,9 +192,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     setCollapsed((prev) => ({ ...prev, [section]: !prev[section] }));
   }
 
-  const visibleItems = NAV_ITEMS.filter((item) => me?.modules.includes(item.module));
-  const currentItem = NAV_ITEMS.find((item) => pathname.startsWith(item.href));
-  const denied = !!me && !!currentItem && !me.modules.includes(currentItem.module);
+  const visibleItems = NAV_ITEMS.filter((item) => !item.module || me?.modules.includes(item.module));
+  const currentItem = NAV_ITEMS.find((item) => (item.exact ? pathname === item.href : pathname.startsWith(item.href)));
+  const denied = !!me && !!currentItem && !!currentItem.module && !me.modules.includes(currentItem.module);
 
   const crumbs: string[] = [];
   if (currentItem) {
