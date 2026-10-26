@@ -9,15 +9,41 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+/* Brand and surface tokens: change the accent here and the whole app follows. */
+@theme {
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-200: #c7d2fe;
+  --color-brand-300: #a5b4fc;
+  --color-brand-400: #818cf8;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+  --color-brand-800: #3730a3;
+  --color-brand-900: #312e81;
+
+  --color-ink: #111827;        /* primary text and dark buttons */
+  --color-muted: #6b7280;      /* secondary text */
+  --color-page: #f8f9fb;       /* app background */
+  --color-surface: #ffffff;    /* cards, tables, modals */
+  --color-line: #e5e7eb;       /* borders and dividers */
+
+  --radius-control: 0.5rem;    /* inputs, buttons */
+  --radius-card: 0.75rem;      /* cards, modals */
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.05);
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
 }
+
 html {
   font-size: 125%;
 }
