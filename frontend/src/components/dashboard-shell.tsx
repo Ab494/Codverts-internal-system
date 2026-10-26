@@ -19,6 +19,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales" },
   { label: "Projects", href: "/dashboard/projects", module: "projects" },
   { label: "Invoices", href: "/dashboard/invoices", module: "finance" },
+  { label: "Team", href: "/dashboard/team", module: "team" },
   {
     label: "Users",
     href: "/dashboard/admin/users",

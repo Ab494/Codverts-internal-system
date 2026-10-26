@@ -246,3 +246,65 @@ export interface AuditLog {
   ip_address: string | null;
   created_at: string;
 }
+
+export interface Skill {
+  id: number;
+  name: string;
+}
+
+export interface TeamMember {
+  id: number;
+  user: number;
+  full_name: string;
+  email: string;
+  phone: string;
+  employee_id: string;
+  job_title: string;
+  department: number | null;
+  department_name: string;
+  supervisor: number | null;
+  supervisor_name: string;
+  specialization: string;
+  github_url: string;
+  skills: Skill[];
+  employment_type: string;
+  employment_status: string;
+  date_hired: string | null;
+}
+
+export interface TeamProject {
+  id: number;
+  name: string;
+  slug: string;
+  status: string;
+  role: string;
+}
+
+export interface TeamAssessment {
+  id: number;
+  employee: number;
+  employee_name: string;
+  title: string;
+  assessment_type: string;
+  score: number | null;
+  notes: string;
+  assessed_by: number | null;
+  assessed_by_name: string;
+  assessed_on: string;
+  created_at: string;
+}
+
+export interface TeamActivity {
+  id: number;
+  action: string;
+  model_label: string;
+  object_repr: string;
+  created_at: string;
+}
+
+export interface TeamMemberDetail extends TeamMember {
+  can_view_private: boolean;
+  projects: TeamProject[];
+  assessments: TeamAssessment[];
+  recent_activity: TeamActivity[];
+}
