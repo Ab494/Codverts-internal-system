@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
   AlertTriangle,
+  ArrowRight,
   Building2,
   FileText,
   FolderKanban,
@@ -38,24 +39,38 @@ function StatCard({
   value,
   hint,
   href,
+  color,
 }: {
   icon: LucideIcon;
   title: string;
   value: string | number;
   hint?: string;
   href?: string;
+  color: string;
 }) {
-  const body = (
-    <div className="h-full rounded-card border border-line bg-surface p-4 transition-colors hover:border-gray-300">
-      <div className="flex items-center justify-between">
-        <span className="text-sm text-muted">{title}</span>
-        <Icon className="h-4 w-4 text-gray-400" aria-hidden="true" />
+  return (
+    <div
+      className="flex h-full flex-col overflow-hidden rounded-card text-white shadow-sm"
+      style={{ backgroundColor: color }}
+    >
+      <div className="relative flex-1 p-4">
+        <Icon className="absolute right-3 top-3 h-14 w-14 opacity-20" aria-hidden="true" />
+        <div className="text-3xl font-bold">{value}</div>
+        <div className="mt-1 text-sm">{title}</div>
+        {hint && <div className="text-xs opacity-90">{hint}</div>}
       </div>
-      <div className="mt-2 text-2xl font-semibold text-ink">{value}</div>
-      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
+      {href ? (
+        <Link
+          href={href}
+          className="flex items-center justify-center gap-1 bg-black/10 py-1.5 text-xs transition-colors hover:bg-black/20"
+        >
+          More info <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+        </Link>
+      ) : (
+        <div className="bg-black/10 py-1.5 text-xs">&nbsp;</div>
+      )}
     </div>
   );
-  return href ? <Link href={href}>{body}</Link> : body;
 }
 
 function Panel({
@@ -90,13 +105,16 @@ function RevenueChart({ rows }: { rows: { month: string; total: string }[] }) {
   const padBottom = 28;
   const plotH = H - padTop - padBottom;
   const values = rows.map((r) => Number(r.total) || 0);
+  if (values.every((v) => v === 0)) {
+    return <Empty text="No payments recorded in the last 6 months yet." />;
+  }
   const max = Math.max(...values, 1);
   const slot = (W - padX * 2) / Math.max(rows.length, 1);
   const barW = slot * 0.6;
   const compact = new Intl.NumberFormat("en", { notation: "compact" });
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Revenue collected by month">
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-60 w-full" role="img" aria-label="Revenue collected by month">
       <line x1={padX} x2={W - padX} y1={H - padBottom} y2={H - padBottom} className="stroke-gray-200" />
       {rows.map((r, i) => {
         const v = values[i];
@@ -105,7 +123,7 @@ function RevenueChart({ rows }: { rows: { month: string; total: string }[] }) {
         const y = padTop + plotH - h;
         return (
           <g key={r.month}>
-            <rect x={x} y={y} width={barW} height={Math.max(h, v > 0 ? 2 : 0)} rx={3} className="fill-brand-600" />
+            <rect x={x} y={y} width={barW} height={Math.max(h, v > 0 ? 2 : 0)} rx={3} className="fill-[#17a2b8]" />
             {v > 0 && (
               <text x={x + barW / 2} y={y - 6} textAnchor="middle" className="fill-gray-500 text-[11px]">
                 {compact.format(v)}
@@ -136,7 +154,7 @@ export default function DashboardHome() {
     return <div className="p-6 text-sm text-red-600">Could not load the dashboard. Try refreshing.</div>;
   }
 
-  const { clients, sales, projects, finance, team, users, recent_activity } = data;
+  const { clients, sales, projects, finance, team, users } = data;
 
   if (!clients && !sales && !projects && !finance && !team && !users) {
     return (
@@ -153,31 +171,31 @@ export default function DashboardHome() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {clients && (
-          <StatCard icon={Building2} title="Clients" value={clients.total}
+          <StatCard icon={Building2} title="Clients" color="#17a2b8" value={clients.total}
             hint={`${clients.active} active`} href="/dashboard/clients" />
         )}
         {sales && (
           <>
-            <StatCard icon={Target} title="Open leads" value={sales.open_leads} href="/dashboard/leads" />
-            <StatCard icon={FileText} title="Pending quotations" value={sales.quotations_pending} />
-            <StatCard icon={ShoppingCart} title="Open sales orders" value={sales.open_orders}
+            <StatCard icon={Target} title="Open leads" color="#28a745" value={sales.open_leads} href="/dashboard/leads" />
+            <StatCard icon={FileText} title="Pending quotations" color="#fd7e14" value={sales.quotations_pending} />
+            <StatCard icon={ShoppingCart} title="Open sales orders" color="#20c997" value={sales.open_orders}
               hint={money(sales.open_orders_value)} href="/dashboard/sales-orders" />
           </>
         )}
         {projects && (
-          <StatCard icon={FolderKanban} title="Active projects" value={projects.active}
+          <StatCard icon={FolderKanban} title="Active projects" color="#2e9b78" value={projects.active}
             hint={`${projects.on_hold} on hold`} href="/dashboard/projects" />
         )}
         {finance && (
           <>
-            <StatCard icon={Receipt} title="Unpaid invoices" value={finance.outstanding_count}
+            <StatCard icon={Receipt} title="Unpaid invoices" color="#e615b4" value={finance.outstanding_count}
               hint={`${money(finance.outstanding_balance)} outstanding`} href="/dashboard/invoices" />
-            <StatCard icon={AlertTriangle} title="Overdue invoices" value={finance.overdue_count} href="/dashboard/invoices" />
+            <StatCard icon={AlertTriangle} title="Overdue invoices" color="#dc3545" value={finance.overdue_count} href="/dashboard/invoices" />
           </>
         )}
-        {team && <StatCard icon={Users} title="Team size" value={team.total} href="/dashboard/team" />}
+        {team && <StatCard icon={Users} title="Team size" color="#ffc107" value={team.total} href="/dashboard/team" />}
         {users && (
-          <StatCard icon={UserCheck} title="Active users" value={users.active}
+          <StatCard icon={UserCheck} title="Active users" color="#6610f2" value={users.active}
             hint={`${users.signed_in_7d} signed in, last 7 days`} href="/dashboard/admin/users" />
         )}
       </div>
@@ -235,27 +253,6 @@ export default function DashboardHome() {
           </Panel>
         )}
       </div>
-
-      {recent_activity && (
-        <Panel title="Recent activity" href="/dashboard/admin/audit-logs">
-          {recent_activity.length === 0 ? (
-            <Empty text="No activity recorded yet." />
-          ) : (
-            <ul className="divide-y divide-line">
-              {recent_activity.map((a) => (
-                <li key={a.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <div className="min-w-0 truncate text-ink">
-                    <span className="font-medium">{a.actor ?? "System"}</span>{" "}
-                    <span className="text-muted">{a.action.toLowerCase()}</span>{" "}
-                    {a.model_label}: {a.object_repr}
-                  </div>
-                  <div className="shrink-0 text-xs text-muted">{shortDate(a.created_at)}</div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      )}
     </div>
   );
 }

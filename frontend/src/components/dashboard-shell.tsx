@@ -91,7 +91,7 @@ function NavLink({
       onClick={onNavigate}
       className={cn(
         "flex items-center gap-3 rounded-control px-3 py-2 text-sm transition-colors",
-        active ? "bg-ink text-white" : "text-gray-700 hover:bg-gray-100",
+        active ? "bg-[#007bff] text-white" : "text-gray-700 hover:bg-gray-100",
       )}
     >
       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -121,7 +121,7 @@ function SidebarContent({
   return (
     <div className="flex h-full flex-col p-4">
       <div className="mb-6 flex items-center gap-2 px-1">
-        <div className="flex h-8 w-8 items-center justify-center rounded-control bg-brand-600 text-sm font-bold text-white">
+        <div className="flex h-8 w-8 items-center justify-center rounded-control bg-[#dc3545] text-sm font-bold text-white">
           C
         </div>
         <div className="text-sm font-semibold text-ink">Codverts Ops</div>
@@ -239,12 +239,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-4 backdrop-blur">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 bg-[#dc3545] px-4 text-white shadow">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open menu"
-            className="rounded-control p-1.5 text-gray-600 hover:bg-gray-100 lg:hidden"
+            className="rounded-control p-1.5 text-white hover:bg-white/10 lg:hidden"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -252,8 +252,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
             {crumbs.map((crumb, idx) => (
               <span key={`${crumb}-${idx}`} className="flex items-center gap-2 truncate">
-                {idx > 0 && <span className="text-gray-300">/</span>}
-                <span className={idx === crumbs.length - 1 ? "font-medium text-ink" : "text-muted"}>
+                {idx > 0 && <span className="text-white/50">/</span>}
+                <span className={idx === crumbs.length - 1 ? "font-medium text-white" : "text-white/70"}>
                   {crumb}
                 </span>
               </span>
@@ -265,15 +265,15 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
               aria-expanded={menuOpen}
-              className="flex items-center gap-2 rounded-control px-2 py-1 hover:bg-gray-100"
+              className="flex items-center gap-2 rounded-control px-2 py-1 hover:bg-white/10"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-xs font-semibold text-white">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/20 text-xs font-semibold text-white">
                 {me ? initials(me.full_name) : "…"}
               </span>
-              <span className="hidden max-w-40 truncate text-sm text-gray-700 sm:block">
+              <span className="hidden max-w-40 truncate text-sm text-white sm:block">
                 {me?.full_name}
               </span>
-              <ChevronDown className="h-4 w-4 text-gray-400" aria-hidden="true" />
+              <ChevronDown className="h-4 w-4 text-white/70" aria-hidden="true" />
             </button>
             {menuOpen && (
               <div className="absolute right-0 mt-2 w-48 rounded-card border border-line bg-surface p-1 shadow-lg">
