@@ -1,5 +1,5 @@
 import { apiClient } from "./api-client";
-import { PaginatedResponse, Project, ProjectDetail } from "./types";
+import { PaginatedResponse, Project, ProjectDetail, ProjectTechnicalRecord } from "./types";
 
 export async function fetchProjects(search?: string) {
   const { data } = await apiClient.get<PaginatedResponse<Project>>("/projects/", {
@@ -42,4 +42,48 @@ export interface CreateProjectPayload {
 export async function createProject(payload: CreateProjectPayload) {
   const { data } = await apiClient.post<ProjectDetail>("/projects/", payload);
   return data;
+}
+
+export type TechnicalRecordInput = Record<string, string | null>;
+
+export async function fetchTechnicalRecord(projectId: number) {
+  const { data } = await apiClient.get<PaginatedResponse<ProjectTechnicalRecord>>(
+    "/project-technical/",
+    { params: { project: projectId } }
+  );
+  return data.results[0] ?? null;
+}
+
+export async function saveTechnicalRecord(
+  projectId: number,
+  existingId: number | null,
+  payload: TechnicalRecordInput
+) {
+  if (existingId) {
+    const { data } = await apiClient.patch<ProjectTechnicalRecord>(
+      `/project-technical/${existingId}/`,
+      payload
+    );
+    return data;
+  }
+  const { data } = await apiClient.post<ProjectTechnicalRecord>("/project-technical/", {
+    ...payload,
+    project: projectId,
+  });
+  return data;
+}
+
+export async function updateProjectRequirements(id: number, requirements: string) {
+  const { data } = await apiClient.patch<ProjectDetail>(`/projects/${id}/`, { requirements });
+  return data;
+}
+
+export function apiErrorText(e: unknown) {
+  const data = (e as { response?: { data?: unknown } })?.response?.data;
+  if (data && typeof data === "object") {
+    return Object.entries(data as Record<string, unknown>)
+      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(" ") : String(v)}`)
+      .join(" · ");
+  }
+  return "Could not save. Try again.";
 }

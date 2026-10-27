@@ -146,6 +146,9 @@ export interface ProjectDetail extends Project {
   repository_url: string;
   linear_project_url: string;
   production_url: string;
+  requirements: string;
+  technologies: number[];
+  technology_names: string[];
   project_members: ProjectMember[];
   created_at: string;
 }
@@ -307,4 +310,28 @@ export interface TeamMemberDetail extends TeamMember {
   projects: TeamProject[];
   assessments: TeamAssessment[];
   recent_activity: TeamActivity[];
+}
+
+export interface ProjectTechnicalRecord {
+  id: number;
+  project: number;
+  project_name: string;
+  domain_name: string;
+  application_url: string;
+  staging_url: string;
+  hosting_provider: string;
+  hosting_panel: string;
+  server_name: string;
+  server_ip: string | null;
+  technology_stack: string;
+  database: string;
+  deployment_method: string;
+  documentation: string;
+  documentation_url: string;
+  credentials_reference: string;
+  credentials_holder: number | null;
+  credentials_holder_name: string;
+  updated_by: number | null;
+  created_at: string;
+  updated_at: string;
 }
