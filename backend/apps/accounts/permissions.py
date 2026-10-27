@@ -20,6 +20,10 @@ MODULE_ACCESS = {
         "read": {"finance", "project-manager"},
         "write": {"finance"},
     },
+    "tasks": {
+        "read": {"project-manager", "developer", "technicaldevops"},
+        "write": {"project-manager", "technicaldevops"},
+    },
     "technical": {
         "read": {"project-manager", "developer", "technicaldevops"},
         "write": {"project-manager", "technicaldevops"},

@@ -1,5 +1,7 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator
 from django.db import models
+from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.clients.models import Client
@@ -300,3 +302,69 @@ class ProjectSecretLog(models.Model):
 
     def __str__(self):
         return f"{self.get_action_display()} - {self.access}"
+
+
+class Task(models.Model):
+    class Status(models.TextChoices):
+        TODO = "todo", "To do"
+        IN_PROGRESS = "in_progress", "In progress"
+        BLOCKED = "blocked", "Blocked"
+        IN_REVIEW = "in_review", "In review"
+        DONE = "done", "Done"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="tasks")
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    assignee = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assigned_tasks"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.TODO)
+    priority = models.CharField(max_length=20, choices=Project.Priority.choices, default=Project.Priority.MEDIUM)
+    due_date = models.DateField(null=True, blank=True)
+    progress = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(100)])
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["due_date", "-created_at"]
+
+    def save(self, *args, **kwargs):
+        if self.status == self.Status.DONE:
+            self.progress = 100
+            if not self.completed_at:
+                self.completed_at = timezone.now()
+        else:
+            self.completed_at = None
+        super().save(*args, **kwargs)
+
+    @property
+    def is_overdue(self):
+        return bool(self.due_date and self.status != self.Status.DONE and self.due_date < timezone.localdate())
+
+    def __str__(self):
+        return f"{self.title} ({self.project.name})"
+
+
+class TaskComment(models.Model):
+    class Kind(models.TextChoices):
+        COMMENT = "comment", "Comment"
+        BLOCKER = "blocker", "Blocker"
+        SOLUTION = "solution", "Solution"
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="comments")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.COMMENT)
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} on {self.task.title}"
