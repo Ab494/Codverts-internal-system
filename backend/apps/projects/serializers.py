@@ -1,6 +1,7 @@
 from django.db import transaction
 from rest_framework import serializers
 
+from apps.organization.models import Skill
 from apps.sales.models import SalesOrder
 
 from .models import Project, ProjectActivity, ProjectDocument, ProjectMember
@@ -74,6 +75,10 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
         source="sales_order.reference", read_only=True, default=""
     )
     project_members = ProjectMemberSerializer(many=True, read_only=True)
+    technologies = serializers.PrimaryKeyRelatedField(
+        many=True, queryset=Skill.objects.all(), required=False
+    )
+    technology_names = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
@@ -96,12 +101,18 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
             "repository_url",
             "linear_project_url",
             "production_url",
+            "requirements",
+            "technologies",
+            "technology_names",
             "project_members",
             "created_by",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "slug", "created_by", "created_at", "updated_at"]
+
+    def get_technology_names(self, obj):
+        return [t.name for t in obj.technologies.all()]
 
 
 class ProjectCreateFromSalesOrderSerializer(serializers.Serializer):

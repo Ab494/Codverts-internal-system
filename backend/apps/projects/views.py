@@ -18,7 +18,7 @@ from .serializers import (
 class ProjectViewSet(viewsets.ModelViewSet):
     queryset = Project.objects.select_related(
         "client", "sales_order", "project_manager"
-    ).prefetch_related("project_members__user")
+    ).prefetch_related("project_members__user", "technologies")
     permission_classes = [ModuleRolePermission]
     module = "projects"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]

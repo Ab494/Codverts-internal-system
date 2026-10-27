@@ -49,6 +49,10 @@ class Project(models.Model):
         blank=True, help_text="Link to this project's board in Linear."
     )
     production_url = models.URLField(blank=True)
+    requirements = models.TextField(blank=True)
+    technologies = models.ManyToManyField(
+        "organization.Skill", blank=True, related_name="projects"
+    )
     members = models.ManyToManyField(
         settings.AUTH_USER_MODEL, through="ProjectMember", related_name="projects"
     )
