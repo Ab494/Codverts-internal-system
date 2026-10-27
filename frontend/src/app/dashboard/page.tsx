@@ -17,6 +17,8 @@ import {
   Users,
 } from "lucide-react";
 import { fetchDashboardSummary } from "@/lib/dashboard-api";
+import { ListChecks } from "lucide-react";
+import { STATUS_COLOR, STATUS_LABEL } from "@/lib/task-ui";
 
 const CURRENCY = "KES";
 
@@ -155,9 +157,9 @@ export default function DashboardHome() {
     return <div className="p-6 text-sm text-red-600">Could not load the dashboard. Try refreshing.</div>;
   }
 
-  const { clients, sales, projects, finance, team, users, handovers } = data;
+  const { clients, sales, projects, finance, team, users, handovers, tasks } = data;
 
-  if (!clients && !sales && !projects && !finance && !team && !users) {
+  if (!clients && !sales && !projects && !finance && !team && !users && !tasks) {
     return (
       <div className="p-6">
         <h1 className="mb-2 text-xl font-semibold text-ink">Dashboard</h1>
@@ -199,11 +201,64 @@ export default function DashboardHome() {
           <StatCard icon={ClipboardCheck} title="Handovers waiting for you" value={handovers.waiting_for_me}
             hint="Open the project to review" href="/dashboard/projects" color="#0d6efd" />
         )}
+        {tasks && (
+          <StatCard icon={ListChecks} title="My open tasks" color="#6f42c1" value={tasks.mine.open}
+            hint={`${tasks.mine.due_today} due today, ${tasks.mine.overdue} overdue`}
+            href={tasks.can_open ? "/dashboard/tasks" : undefined} />
+        )}
+        {tasks && tasks.team_overdue !== undefined && (
+          <StatCard icon={AlertTriangle} title="Overdue tasks (team)" color="#c0392b" value={tasks.team_overdue}
+            href="/dashboard/tasks" />
+        )}
         {users && (
           <StatCard icon={UserCheck} title="Active users" color="#6610f2" value={users.active}
             hint={`${users.signed_in_7d} signed in, last 7 days`} href="/dashboard/admin/users" />
         )}
       </div>
+
+      {tasks && (
+        <Panel title="My tasks" href={tasks.can_open ? "/dashboard/tasks" : undefined}>
+          <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { name: "Due today", count: tasks.mine.due_today, alert: false },
+              { name: "Due this week", count: tasks.mine.due_week, alert: false },
+              { name: "Overdue", count: tasks.mine.overdue, alert: tasks.mine.overdue > 0 },
+              { name: "Blocked", count: tasks.mine.blocked, alert: tasks.mine.blocked > 0 },
+            ].map((c) => (
+              <div key={c.name} className="rounded-control border border-line px-3 py-2">
+                <div className={`text-xl font-semibold ${c.alert ? "text-red-600" : "text-ink"}`}>{c.count}</div>
+                <div className="text-xs text-muted">{c.name}</div>
+              </div>
+            ))}
+          </div>
+          {tasks.mine.recent.length === 0 ? (
+            <Empty text="No open tasks assigned to you." />
+          ) : (
+            <ul className="divide-y divide-line">
+              {tasks.mine.recent.map((t) => (
+                <li key={t.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-ink">{t.title}</div>
+                    <div className="truncate text-xs text-muted">{t.project_name}</div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className="flex items-center justify-end gap-1.5 text-ink">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: STATUS_COLOR[t.status] ?? "#6b7280" }}
+                      />
+                      {STATUS_LABEL[t.status] ?? label(t.status)} · {t.progress}%
+                    </div>
+                    <div className={`text-xs ${t.is_overdue ? "text-red-600" : "text-muted"}`}>
+                      Due {shortDate(t.due_date)}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      )}
 
       {finance && (
         <Panel title="Revenue collected, last 6 months">

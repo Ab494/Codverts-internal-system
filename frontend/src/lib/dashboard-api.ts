@@ -37,6 +37,27 @@ export interface DashboardSummary {
   team?: { total: number };
   users?: { active: number; signed_in_7d: number };
   handovers?: { waiting_for_me: number };
+  tasks?: {
+    can_open: boolean;
+    team_overdue?: number;
+    mine: {
+      open: number;
+      due_today: number;
+      due_week: number;
+      overdue: number;
+      blocked: number;
+      recent: {
+        id: number;
+        title: string;
+        project_name: string;
+        status: string;
+        priority: string;
+        due_date: string | null;
+        progress: number;
+        is_overdue: boolean;
+      }[];
+    };
+  };
   recent_activity?: {
     id: number;
     action: string;
