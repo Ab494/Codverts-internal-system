@@ -13,7 +13,7 @@ from apps.audit.models import AuditLog
 from apps.clients.models import Client
 from apps.finance.models import Invoice, Payment
 from apps.organization.models import EmployeeProfile
-from apps.projects.models import Project, ProjectHandover
+from apps.projects.models import Project, ProjectHandover, Task
 from apps.sales.models import Lead, Quotation, SalesOrder
 
 from .permissions import can_read_module
@@ -170,5 +170,41 @@ class DashboardSummaryView(APIView):
                 }
                 for a in AuditLog.objects.select_related("actor").order_by("-created_at")[:8]
             ]
+
+        today = timezone.localdate()
+        mine = Task.objects.filter(assignee=user).exclude(status=Task.Status.DONE)
+        can_open_tasks = can_read_module(user, "tasks")
+        if can_open_tasks or mine.exists():
+            week_end = today + timedelta(days=7)
+            tasks = {
+                "can_open": can_open_tasks,
+                "mine": {
+                    "open": mine.count(),
+                    "due_today": mine.filter(due_date=today).count(),
+                    "due_week": mine.filter(due_date__gte=today, due_date__lte=week_end).count(),
+                    "overdue": mine.filter(due_date__lt=today).count(),
+                    "blocked": mine.filter(status=Task.Status.BLOCKED).count(),
+                    "recent": [
+                        {
+                            "id": t.id,
+                            "title": t.title,
+                            "project_name": t.project.name,
+                            "status": t.status,
+                            "priority": t.priority,
+                            "due_date": t.due_date,
+                            "progress": t.progress,
+                            "is_overdue": t.is_overdue,
+                        }
+                        for t in mine.select_related("project").order_by("due_date", "-created_at")[:5]
+                    ],
+                },
+            }
+            if can_open_tasks:
+                tasks["team_overdue"] = (
+                    Task.objects.filter(due_date__lt=today)
+                    .exclude(status=Task.Status.DONE)
+                    .count()
+                )
+            data["tasks"] = tasks
 
         return Response(data)
