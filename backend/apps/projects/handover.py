@@ -1,12 +1,27 @@
+from django.db import transaction
+from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, serializers, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from apps.accounts.permissions import ModuleRolePermission
+from apps.accounts.permissions import (
+    FULL_ACCESS_ROLES,
+    MODULE_ACCESS,
+    ModuleRolePermission,
+    can_read_module,
+    user_role_slugs,
+)
 
-from .models import ProjectAccess, ProjectHandover
+from .models import ProjectAccess, ProjectHandover, ProjectMember, ProjectSecretLog
+from .vault import decrypt, encrypt
 from .technical import SECRET_PATTERN
 
 NO_SECRETS = "Never store passwords or tokens here. Keep them in your password manager and note where."
+S = ProjectHandover.Status
+LOCKED = (S.HANDED_OVER, S.ACCEPTED)
 
 
 def _reject_secrets(value):
@@ -17,15 +32,21 @@ def _reject_secrets(value):
 
 class ProjectAccessSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True)
+    password = serializers.CharField(
+        write_only=True, required=False, allow_blank=True, trim_whitespace=False, max_length=500
+    )
+    clear_password = serializers.BooleanField(write_only=True, required=False)
+    has_secret = serializers.SerializerMethodField()
 
     class Meta:
         model = ProjectAccess
         fields = [
             "id", "project", "project_name", "access_type", "label", "url", "username",
             "credentials_reference", "received_from", "received_on", "received_via",
-            "verified_on", "notes", "updated_by", "created_at", "updated_at",
+            "verified_on", "notes", "password", "clear_password", "has_secret", "secret_updated_at",
+            "updated_by", "created_at", "updated_at",
         ]
-        read_only_fields = ["updated_by", "created_at", "updated_at"]
+        read_only_fields = ["secret_updated_at", "updated_by", "created_at", "updated_at"]
 
     def validate_credentials_reference(self, value):
         return _reject_secrets(value)
@@ -33,20 +54,67 @@ class ProjectAccessSerializer(serializers.ModelSerializer):
     def validate_notes(self, value):
         return _reject_secrets(value)
 
+    def get_has_secret(self, obj):
+        return bool(obj.secret_encrypted)
+
+    def _secret_changes(self, validated_data):
+        password = validated_data.pop("password", "")
+        clear = validated_data.pop("clear_password", False)
+        action = None
+        if clear:
+            validated_data["secret_encrypted"] = ""
+            action = ProjectSecretLog.Action.CLEARED
+        elif password:
+            validated_data["secret_encrypted"] = encrypt(password)
+            action = ProjectSecretLog.Action.SET
+        if action:
+            validated_data["secret_updated_at"] = timezone.now()
+            validated_data["secret_updated_by"] = self.context["request"].user
+        return action
+
+    def _log(self, instance, action):
+        if action:
+            ProjectSecretLog.objects.create(
+                access=instance, user=self.context["request"].user, action=action
+            )
+
+    @transaction.atomic
+    def create(self, validated_data):
+        action = self._secret_changes(validated_data)
+        instance = super().create(validated_data)
+        self._log(instance, action)
+        return instance
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        action = self._secret_changes(validated_data)
+        instance = super().update(instance, validated_data)
+        self._log(instance, action)
+        return instance
+
 
 class ProjectHandoverSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True)
+    from_user_name = serializers.SerializerMethodField()
     received_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = ProjectHandover
         fields = [
-            "id", "project", "project_name", "handed_over_by", "received_by", "received_by_name",
-            "handover_date", "status", "access_received", "source_code_received",
-            "database_received", "documentation_received", "verified_working", "notes",
+            "id", "project", "project_name", "from_user", "from_user_name",
+            "received_by", "received_by_name", "handover_date", "status",
+            "handed_over_at", "accepted_at", "return_note",
+            "access_received", "source_code_received", "database_received",
+            "documentation_received", "verified_working", "notes",
             "updated_by", "created_at", "updated_at",
         ]
-        read_only_fields = ["updated_by", "created_at", "updated_at"]
+        read_only_fields = [
+            "from_user", "status", "handed_over_at", "accepted_at", "return_note",
+            "verified_working", "updated_by", "created_at", "updated_at",
+        ]
+
+    def get_from_user_name(self, obj):
+        return obj.from_user.full_name if obj.from_user else ""
 
     def get_received_by_name(self, obj):
         return obj.received_by.full_name if obj.received_by else ""
@@ -73,9 +141,110 @@ class ProjectAccessViewSet(_TechnicalBase):
     filterset_fields = ["project", "access_type"]
     search_fields = ["label", "url", "username", "project__name"]
 
+    def get_permissions(self):
+        if self.action == "reveal":
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
+    def _can_reveal(self, user, access):
+        if not can_read_module(user, "technical"):
+            return False
+        if user.is_superuser:
+            return True
+        if user_role_slugs(user) & (FULL_ACCESS_ROLES | MODULE_ACCESS["technical"]["write"]):
+            return True
+        if ProjectMember.objects.filter(project=access.project, user=user).exists():
+            return True
+        handover = getattr(access.project, "handover", None)
+        return bool(handover and user.id in (handover.received_by_id, handover.from_user_id))
+
+    @action(detail=True, methods=["post"])
+    def reveal(self, request, pk=None):
+        access = self.get_object()
+        if not self._can_reveal(request.user, access):
+            raise PermissionDenied("You do not have access to this password.")
+        if not access.secret_encrypted:
+            raise ValidationError("No password is stored for this entry.")
+        value = decrypt(access.secret_encrypted)
+        ProjectSecretLog.objects.create(
+            access=access, user=request.user, action=ProjectSecretLog.Action.REVEALED
+        )
+        return Response({"password": value}, headers={"Cache-Control": "no-store"})
+
 
 class ProjectHandoverViewSet(_TechnicalBase):
-    queryset = ProjectHandover.objects.select_related("project", "received_by")
+    queryset = ProjectHandover.objects.select_related("project", "from_user", "received_by")
     serializer_class = ProjectHandoverSerializer
     filter_backends = [DjangoFilterBackend]
-    filterset_fields = ["project", "status"]
+    filterset_fields = ["project", "status", "received_by", "from_user"]
+
+    def get_permissions(self):
+        if self.action in ("accept", "send_back"):
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
+    def perform_create(self, serializer):
+        serializer.save(updated_by=self.request.user, from_user=self.request.user)
+
+    def perform_update(self, serializer):
+        if serializer.instance.status in LOCKED:
+            raise ValidationError("This handover has been sent and can no longer be edited.")
+        super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        if instance.status in LOCKED:
+            raise ValidationError("A sent handover cannot be deleted.")
+        super().perform_destroy(instance)
+
+    def _receiver_only(self, request, handover):
+        if not (request.user.is_superuser or request.user == handover.received_by):
+            raise PermissionDenied("Only the person receiving this handover can do that.")
+        if handover.status != S.HANDED_OVER:
+            raise ValidationError("This handover is not waiting for a response.")
+
+    @action(detail=True, methods=["post"])
+    def submit(self, request, pk=None):
+        h = self.get_object()
+        if h.status not in (S.DRAFT, S.RETURNED):
+            raise ValidationError("This handover has already been sent.")
+        if not h.received_by_id:
+            raise ValidationError("Choose who is receiving this handover first.")
+        h.status = S.HANDED_OVER
+        h.handed_over_at = timezone.now()
+        h.handover_date = h.handover_date or timezone.localdate()
+        h.return_note = ""
+        h.updated_by = request.user
+        h.save()
+        return Response(self.get_serializer(h).data)
+
+    @action(detail=True, methods=["post"])
+    def accept(self, request, pk=None):
+        h = self.get_object()
+        self._receiver_only(request, h)
+        if request.data.get("verified") is not True:
+            raise ValidationError("Confirm that you tested the access before accepting.")
+        h.status = S.ACCEPTED
+        h.verified_working = True
+        h.accepted_at = timezone.now()
+        h.updated_by = request.user
+        h.save()
+        h.project.accesses.filter(verified_on__isnull=True).update(verified_on=timezone.localdate())
+        ProjectMember.objects.get_or_create(
+            project=h.project,
+            user_id=h.received_by_id,
+            defaults={"role": ProjectMember.Role.DEVELOPER},
+        )
+        return Response(self.get_serializer(h).data)
+
+    @action(detail=True, methods=["post"], url_path="return")
+    def send_back(self, request, pk=None):
+        h = self.get_object()
+        self._receiver_only(request, h)
+        note = str(request.data.get("note", "")).strip()
+        if not note:
+            raise ValidationError("Say what is missing or wrong so it can be fixed.")
+        h.status = S.RETURNED
+        h.return_note = note
+        h.updated_by = request.user
+        h.save()
+        return Response(self.get_serializer(h).data)

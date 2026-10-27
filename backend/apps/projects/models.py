@@ -226,6 +226,12 @@ class ProjectAccess(models.Model):
     received_on = models.DateField(null=True, blank=True)
     received_via = models.CharField(max_length=20, choices=ReceivedVia.choices, blank=True)
     verified_on = models.DateField(null=True, blank=True, help_text="Last date this access was tested.")
+    secret_encrypted = models.TextField(blank=True, editable=False)
+    secret_updated_at = models.DateTimeField(null=True, blank=True, editable=False)
+    secret_updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", editable=False,
+    )
     notes = models.TextField(blank=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -243,21 +249,28 @@ class ProjectAccess(models.Model):
 
 class ProjectHandover(models.Model):
     class Status(models.TextChoices):
-        IN_PROGRESS = "in_progress", "In progress"
-        COMPLETE = "complete", "Complete"
+        DRAFT = "draft", "Draft"
+        HANDED_OVER = "handed_over", "Handed over"
+        ACCEPTED = "accepted", "Accepted"
+        RETURNED = "returned", "Returned"
 
     project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="handover")
-    handed_over_by = models.CharField(max_length=150, blank=True)
+    from_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
     received_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     handover_date = models.DateField(null=True, blank=True)
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.IN_PROGRESS)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     access_received = models.BooleanField(default=False)
     source_code_received = models.BooleanField(default=False)
     database_received = models.BooleanField(default=False)
     documentation_received = models.BooleanField(default=False)
     verified_working = models.BooleanField(default=False)
+    handed_over_at = models.DateTimeField(null=True, blank=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    return_note = models.TextField(blank=True)
     notes = models.TextField(blank=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -267,3 +280,23 @@ class ProjectHandover(models.Model):
 
     def __str__(self):
         return f"Handover: {self.project.name}"
+
+
+class ProjectSecretLog(models.Model):
+    class Action(models.TextChoices):
+        SET = "set", "Password saved"
+        CLEARED = "cleared", "Password removed"
+        REVEALED = "revealed", "Password viewed"
+
+    access = models.ForeignKey(ProjectAccess, on_delete=models.CASCADE, related_name="secret_logs")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    action = models.CharField(max_length=10, choices=Action.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.get_action_display()} - {self.access}"
