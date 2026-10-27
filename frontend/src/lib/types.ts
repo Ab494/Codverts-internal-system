@@ -335,3 +335,43 @@ export interface ProjectTechnicalRecord {
   created_at: string;
   updated_at: string;
 }
+
+export interface ProjectAccess {
+  id: number;
+  project: number;
+  project_name: string;
+  access_type: string;
+  label: string;
+  url: string;
+  username: string;
+  credentials_reference: string;
+  received_from: string;
+  received_on: string | null;
+  received_via: string;
+  verified_on: string | null;
+  notes: string;
+  has_secret: boolean;
+  secret_updated_at: string | null;
+  updated_at: string;
+}
+
+export interface ProjectHandover {
+  id: number;
+  project: number;
+  project_name: string;
+  from_user: number | null;
+  from_user_name: string;
+  received_by: number | null;
+  received_by_name: string;
+  handover_date: string | null;
+  status: "draft" | "handed_over" | "accepted" | "returned";
+  handed_over_at: string | null;
+  accepted_at: string | null;
+  return_note: string;
+  access_received: boolean;
+  source_code_received: boolean;
+  database_received: boolean;
+  documentation_received: boolean;
+  verified_working: boolean;
+  notes: string;
+}

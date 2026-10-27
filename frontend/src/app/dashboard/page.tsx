@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  ClipboardCheck,
   FileText,
   FolderKanban,
   Receipt,
@@ -154,7 +155,7 @@ export default function DashboardHome() {
     return <div className="p-6 text-sm text-red-600">Could not load the dashboard. Try refreshing.</div>;
   }
 
-  const { clients, sales, projects, finance, team, users } = data;
+  const { clients, sales, projects, finance, team, users, handovers } = data;
 
   if (!clients && !sales && !projects && !finance && !team && !users) {
     return (
@@ -194,6 +195,10 @@ export default function DashboardHome() {
           </>
         )}
         {team && <StatCard icon={Users} title="Team size" color="#ffc107" value={team.total} href="/dashboard/team" />}
+        {handovers && handovers.waiting_for_me > 0 && (
+          <StatCard icon={ClipboardCheck} title="Handovers waiting for you" value={handovers.waiting_for_me}
+            hint="Open the project to review" href="/dashboard/projects" color="#0d6efd" />
+        )}
         {users && (
           <StatCard icon={UserCheck} title="Active users" color="#6610f2" value={users.active}
             hint={`${users.signed_in_7d} signed in, last 7 days`} href="/dashboard/admin/users" />

@@ -13,7 +13,7 @@ from apps.audit.models import AuditLog
 from apps.clients.models import Client
 from apps.finance.models import Invoice, Payment
 from apps.organization.models import EmployeeProfile
-from apps.projects.models import Project
+from apps.projects.models import Project, ProjectHandover
 from apps.sales.models import Lead, Quotation, SalesOrder
 
 from .permissions import can_read_module
@@ -138,6 +138,13 @@ class DashboardSummaryView(APIView):
                     }
                     for i in recent
                 ],
+            }
+
+        if can_read_module(user, "technical"):
+            data["handovers"] = {
+                "waiting_for_me": ProjectHandover.objects.filter(
+                    received_by=user, status=ProjectHandover.Status.HANDED_OVER
+                ).count()
             }
 
         if can_read_module(user, "team"):

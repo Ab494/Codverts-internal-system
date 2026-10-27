@@ -10,6 +10,7 @@ import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
+import { HandoverPanel } from "@/components/handover-panel";
 
 const STATUS_STYLES: Record<string, string> = {
   planning: "bg-gray-100 text-gray-700",
@@ -103,7 +104,12 @@ export default function ProjectDetailPage() {
 
           <ProjectRequirements project={project} />
 
-          {me?.modules.includes("technical") && <TechnicalRecordPanel projectId={id} />}
+          {me?.modules.includes("technical") && (
+            <>
+              <HandoverPanel projectId={id} />
+              <TechnicalRecordPanel projectId={id} />
+            </>
+          )}
         </div>
 
         <div className="space-y-6">

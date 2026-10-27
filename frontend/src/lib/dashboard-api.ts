@@ -36,6 +36,7 @@ export interface DashboardSummary {
   };
   team?: { total: number };
   users?: { active: number; signed_in_7d: number };
+  handovers?: { waiting_for_me: number };
   recent_activity?: {
     id: number;
     action: string;
