@@ -375,3 +375,34 @@ export interface ProjectHandover {
   verified_working: boolean;
   notes: string;
 }
+
+export interface ProjectTask {
+  id: number;
+  project: number;
+  project_name: string;
+  title: string;
+  description: string;
+  assignee: number | null;
+  assignee_name: string;
+  status: "todo" | "in_progress" | "blocked" | "in_review" | "done";
+  priority: "low" | "medium" | "high" | "critical";
+  due_date: string | null;
+  progress: number;
+  completed_at: string | null;
+  is_overdue: boolean;
+  comment_count: number;
+  can_edit: boolean;
+  can_update_status: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectTaskComment {
+  id: number;
+  task: number;
+  kind: "comment" | "blocker" | "solution";
+  body: string;
+  author: number | null;
+  author_name: string;
+  created_at: string;
+}

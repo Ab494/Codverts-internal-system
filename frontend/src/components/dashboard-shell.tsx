@@ -11,6 +11,7 @@ import {
   ChevronDown,
   FolderKanban,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Menu,
   Receipt,
@@ -42,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Opportunities", href: "/dashboard/opportunities", module: "sales", icon: Briefcase },
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales", icon: ShoppingCart },
   { label: "Projects", href: "/dashboard/projects", module: "projects", icon: FolderKanban },
+  { label: "Tasks", href: "/dashboard/tasks", module: "tasks", icon: ListChecks },
   { label: "Invoices", href: "/dashboard/invoices", module: "finance", icon: Receipt },
   { label: "Team", href: "/dashboard/team", module: "team", icon: Users },
   {

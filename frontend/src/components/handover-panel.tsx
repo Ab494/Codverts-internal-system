@@ -368,6 +368,11 @@ function AccessRow({
 }) {
   const [secret, setSecret] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
+  const qc = useQueryClient();
+  const verify = useMutation({
+    mutationFn: () => saveAccess(access.project, access.id, { verified_on: new Date().toISOString().slice(0, 10) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["project-access", access.project] }),
+  });
   const reveal = useMutation({
     mutationFn: () => revealPassword(access.id),
     onSuccess: (d) => {
@@ -409,7 +414,13 @@ function AccessRow({
             {access.received_via ? ` by ${RECEIVED_VIA[access.received_via] ?? access.received_via}` : ""}
             {access.received_on ? ` on ${fmtDate(access.received_on)}` : ""}
           </p>
-          <p className="text-xs text-gray-500">{access.verified_on ? `Verified ${fmtDate(access.verified_on)}` : "Not verified yet"}</p>
+          <p className="text-xs text-gray-500">
+            {access.verified_on ? `Verified ${fmtDate(access.verified_on)}` : "Not verified yet"}
+            {" · "}
+            <button type="button" onClick={() => verify.mutate()} disabled={verify.isPending} className="text-blue-600 hover:underline">
+              Mark verified today
+            </button>
+          </p>
           {access.notes && <p className="mt-1 whitespace-pre-wrap text-gray-700">{access.notes}</p>}
         </div>
         <div className="flex items-center gap-1">

@@ -11,6 +11,7 @@ import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { HandoverPanel } from "@/components/handover-panel";
+import { ProjectTasks } from "@/components/project-tasks";
 
 const STATUS_STYLES: Record<string, string> = {
   planning: "bg-gray-100 text-gray-700",
@@ -103,6 +104,8 @@ export default function ProjectDetailPage() {
           </section>
 
           <ProjectRequirements project={project} />
+
+          {me?.modules.includes("tasks") && <ProjectTasks projectId={id} />}
 
           {me?.modules.includes("technical") && (
             <>
