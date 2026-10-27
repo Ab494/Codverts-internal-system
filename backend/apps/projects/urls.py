@@ -7,6 +7,7 @@ from .views import (
     ProjectViewSet,
 )
 from .technical import ProjectTechnicalRecordViewSet
+from .handover import ProjectAccessViewSet, ProjectHandoverViewSet
 
 router = DefaultRouter()
 router.register("projects", ProjectViewSet, basename="project")
@@ -14,5 +15,7 @@ router.register("project-members", ProjectMemberViewSet, basename="project-membe
 router.register("project-documents", ProjectDocumentViewSet, basename="project-document")
 router.register("project-activities", ProjectActivityViewSet, basename="project-activity")
 router.register("project-technical", ProjectTechnicalRecordViewSet, basename="project-technical")
+router.register("project-access", ProjectAccessViewSet, basename="project-access")
+router.register("project-handovers", ProjectHandoverViewSet, basename="project-handover")
 
 urlpatterns = router.urls

@@ -193,3 +193,77 @@ class ProjectTechnicalRecord(models.Model):
 
     def __str__(self):
         return f"Technical record: {self.project.name}"
+
+
+class ProjectAccess(models.Model):
+    class AccessType(models.TextChoices):
+        HOSTING_PANEL = "hosting_panel", "Hosting panel"
+        SSH = "ssh", "Server / SSH"
+        DATABASE = "database", "Database"
+        REPOSITORY = "repository", "Code repository"
+        DOMAIN = "domain", "Domain / DNS"
+        THIRD_PARTY = "third_party", "Third-party service"
+        OTHER = "other", "Other"
+
+    class ReceivedVia(models.TextChoices):
+        EMAIL = "email", "Email"
+        CHAT = "chat", "Chat"
+        IN_PERSON = "in_person", "In person"
+        PASSWORD_MANAGER = "password_manager", "Password manager"
+        OTHER = "other", "Other"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="accesses")
+    access_type = models.CharField(max_length=20, choices=AccessType.choices, default=AccessType.OTHER)
+    label = models.CharField(max_length=100, help_text="e.g. CyberPanel, Production SSH.")
+    url = models.URLField(blank=True)
+    username = models.CharField(max_length=150, blank=True)
+    credentials_reference = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Where the password is kept (e.g. a password-manager entry). Never the password itself.",
+    )
+    received_from = models.CharField(max_length=150, blank=True)
+    received_on = models.DateField(null=True, blank=True)
+    received_via = models.CharField(max_length=20, choices=ReceivedVia.choices, blank=True)
+    verified_on = models.DateField(null=True, blank=True, help_text="Last date this access was tested.")
+    notes = models.TextField(blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["project", "access_type", "label"]
+        verbose_name_plural = "Project accesses"
+
+    def __str__(self):
+        return f"{self.label} ({self.project.name})"
+
+
+class ProjectHandover(models.Model):
+    class Status(models.TextChoices):
+        IN_PROGRESS = "in_progress", "In progress"
+        COMPLETE = "complete", "Complete"
+
+    project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="handover")
+    handed_over_by = models.CharField(max_length=150, blank=True)
+    received_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    handover_date = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.IN_PROGRESS)
+    access_received = models.BooleanField(default=False)
+    source_code_received = models.BooleanField(default=False)
+    database_received = models.BooleanField(default=False)
+    documentation_received = models.BooleanField(default=False)
+    verified_working = models.BooleanField(default=False)
+    notes = models.TextField(blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Handover: {self.project.name}"

@@ -8,6 +8,7 @@ import { fetchProject } from "@/lib/projects-api";
 import { fetchMe } from "@/lib/auth";
 import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 import { ProjectRequirements } from "@/components/project-requirements";
+import { ProjectTeam } from "@/components/project-team";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -129,21 +130,7 @@ export default function ProjectDetailPage() {
             )}
           </section>
 
-          <section className="rounded-card border border-line bg-surface p-5">
-            <h2 className="mb-3 text-sm font-semibold text-ink">Team</h2>
-            {project.project_members.length === 0 ? (
-              <p className="text-sm text-muted">No members assigned yet.</p>
-            ) : (
-              <ul className="divide-y divide-line">
-                {project.project_members.map((m) => (
-                  <li key={m.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <span className="font-medium text-ink">{m.user_name}</span>
-                    <span className="text-muted">{label(m.role)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <ProjectTeam project={project} />
         </div>
       </div>
 

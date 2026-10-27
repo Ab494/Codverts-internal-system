@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiErrorText, updateProjectRequirements } from "@/lib/projects-api";
+import { apiErrorText, updateProject } from "@/lib/projects-api";
+import { SkillPicker } from "@/components/skill-picker";
 import type { ProjectDetail } from "@/lib/types";
 
 function inline(text: string) {
@@ -49,9 +50,10 @@ export function ProjectRequirements({ project }: { project: ProjectDetail }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
+  const [techs, setTechs] = useState<number[]>([]);
 
   const save = useMutation({
-    mutationFn: () => updateProjectRequirements(project.id, text),
+    mutationFn: () => updateProject(project.id, { requirements: text, technologies: techs }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["project", project.id] });
       setEditing(false);
@@ -67,17 +69,18 @@ export function ProjectRequirements({ project }: { project: ProjectDetail }) {
             type="button"
             onClick={() => {
               setText(project.requirements);
+              setTechs(project.technologies);
               setEditing(true);
             }}
             className="text-xs text-blue-600 hover:underline"
           >
-            Edit requirements
+            Edit
           </button>
         )}
       </div>
 
       {editing ? (
-        <div className="space-y-3">
+        <div className="space-y-4">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -85,6 +88,10 @@ export function ProjectRequirements({ project }: { project: ProjectDetail }) {
             className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
             placeholder="What the client needs this project to do. Use - for bullets and **bold** for emphasis."
           />
+          <div>
+            <p className="mb-2 text-gray-500">Technologies</p>
+            <SkillPicker value={techs} onChange={setTechs} />
+          </div>
           {save.isError && <p className="text-xs text-red-600">{apiErrorText(save.error)}</p>}
           <div className="flex gap-2">
             <button
@@ -104,26 +111,29 @@ export function ProjectRequirements({ project }: { project: ProjectDetail }) {
             </button>
           </div>
         </div>
-      ) : project.requirements ? (
-        <RichText text={project.requirements} />
       ) : (
-        <p className="text-gray-400">No requirements recorded yet.</p>
-      )}
-
-      <div className="mt-4">
-        <p className="mb-2 text-gray-500">Technologies</p>
-        {project.technology_names.length === 0 ? (
-          <p className="text-gray-400">None recorded.</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {project.technology_names.map((t) => (
-              <span key={t} className="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-700">
-                {t}
-              </span>
-            ))}
+        <>
+          {project.requirements ? (
+            <RichText text={project.requirements} />
+          ) : (
+            <p className="text-gray-400">No requirements recorded yet.</p>
+          )}
+          <div className="mt-4">
+            <p className="mb-2 text-gray-500">Technologies</p>
+            {project.technology_names.length === 0 ? (
+              <p className="text-gray-400">None recorded.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {project.technology_names.map((t) => (
+                  <span key={t} className="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-700">
+                    {t}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   );
 }

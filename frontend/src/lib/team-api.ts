@@ -1,5 +1,5 @@
 import { apiClient } from "./api-client";
-import { PaginatedResponse, TeamMember, TeamMemberDetail } from "./types";
+import { PaginatedResponse, Skill, TeamMember, TeamMemberDetail } from "./types";
 
 export const EMPLOYMENT_TYPE_LABELS: Record<string, string> = {
   full_time: "Full time",
@@ -33,5 +33,23 @@ export async function fetchTeam(params: TeamParams) {
 
 export async function fetchTeamMember(id: number) {
   const { data } = await apiClient.get<TeamMemberDetail>(`/team/${id}/`);
+  return data;
+}
+async function fetchAllPages<T>(url: string) {
+  const out: T[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const { data } = await apiClient.get<PaginatedResponse<T> | T[]>(url, { params: { page } });
+    if (Array.isArray(data)) return data;
+    out.push(...data.results);
+    if (!data.next) break;
+  }
+  return out;
+}
+
+export const fetchSkills = () => fetchAllPages<Skill>("/skills/");
+export const fetchAllTeam = () => fetchAllPages<TeamMember>("/team/");
+
+export async function createSkill(name: string) {
+  const { data } = await apiClient.post<Skill>("/skills/", { name });
   return data;
 }

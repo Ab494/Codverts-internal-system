@@ -37,6 +37,11 @@ export interface CreateProjectPayload {
   priority?: string;
   start_date?: string;
   deadline?: string;
+  status?: string;
+  project_manager?: number;
+  repository_url?: string;
+  requirements?: string;
+  technologies?: number[];
 }
 
 export async function createProject(payload: CreateProjectPayload) {
@@ -86,4 +91,18 @@ export function apiErrorText(e: unknown) {
       .join(" · ");
   }
   return "Could not save. Try again.";
+}
+
+export async function updateProject(id: number, payload: Record<string, unknown>) {
+  const { data } = await apiClient.patch<ProjectDetail>(`/projects/${id}/`, payload);
+  return data;
+}
+
+export async function addProjectMember(project: number, user: number, role: string) {
+  const { data } = await apiClient.post("/project-members/", { project, user, role });
+  return data;
+}
+
+export async function removeProjectMember(id: number) {
+  await apiClient.delete(`/project-members/${id}/`);
 }
