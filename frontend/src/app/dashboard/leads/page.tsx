@@ -1,19 +1,13 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchLeads } from "@/lib/sales-api";
 import { ConvertLeadModal } from "@/components/convert-lead-modal";
 import { NewLeadModal } from "@/components/new-lead-modal";
 import { Lead } from "@/lib/types";
-
-const STATUS_STYLES: Record<string, string> = {
-  new: "bg-blue-100 text-blue-700",
-  contacted: "bg-yellow-100 text-yellow-700",
-  qualified: "bg-purple-100 text-purple-700",
-  disqualified: "bg-red-100 text-red-700",
-  converted: "bg-green-100 text-green-700",
-};
 
 export default function LeadsPage() {
   const [search, setSearch] = useState("");
@@ -75,11 +69,7 @@ export default function LeadsPage() {
                     {lead.contact_name || "—"}
                   </td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-medium ${STATUS_STYLES[lead.status]}`}
-                    >
-                      {lead.status}
-                    </span>
+                    <StatusBadge status={lead.status} />
                   </td>
                   <td className="px-4 py-3 text-gray-600">{lead.source}</td>
                   <td className="px-4 py-3 text-gray-600">

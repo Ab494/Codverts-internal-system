@@ -1,19 +1,13 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchSalesOrders } from "@/lib/sales-api";
 import { createProjectFromSalesOrder } from "@/lib/projects-api";
 import { SalesOrder } from "@/lib/types";
-
-const STATUS_STYLES: Record<string, string> = {
-  pending: "bg-gray-100 text-gray-700",
-  confirmed: "bg-blue-100 text-blue-700",
-  in_progress: "bg-yellow-100 text-yellow-700",
-  completed: "bg-green-100 text-green-700",
-  cancelled: "bg-red-100 text-red-700",
-};
 
 export default function SalesOrdersPage() {
   const { data, isLoading, isError } = useQuery({
@@ -55,11 +49,7 @@ export default function SalesOrdersPage() {
                   <td className="px-4 py-3 text-gray-600">{order.client_name}</td>
                   <td className="px-4 py-3 text-gray-600">{order.quotation_reference}</td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-medium ${STATUS_STYLES[order.status]}`}
-                    >
-                      {order.status}
-                    </span>
+                    <StatusBadge status={order.status} />
                   </td>
                   <td className="px-4 py-3 text-gray-600">{order.order_date}</td>
                   <td className="px-4 py-3 text-gray-600">

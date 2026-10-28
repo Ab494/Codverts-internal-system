@@ -1,18 +1,11 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { fetchInvoices } from "@/lib/finance-api";
-
-const STATUS_STYLES: Record<string, string> = {
-  draft: "bg-gray-100 text-gray-700",
-  unpaid: "bg-blue-100 text-blue-700",
-  partly_paid: "bg-yellow-100 text-yellow-700",
-  paid: "bg-green-100 text-green-700",
-  overdue: "bg-red-100 text-red-700",
-  cancelled: "bg-gray-100 text-gray-500",
-};
 
 export default function InvoicesPage() {
   const [search, setSearch] = useState("");
@@ -66,11 +59,7 @@ export default function InvoicesPage() {
                   </td>
                   <td className="px-4 py-3 text-gray-600">{inv.client_name}</td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-medium ${STATUS_STYLES[inv.status]}`}
-                    >
-                      {inv.status.replace("_", " ")}
-                    </span>
+                    <StatusBadge status={inv.status} />
                   </td>
                   <td className="px-4 py-3 text-gray-600">{inv.due_date}</td>
                   <td className="px-4 py-3 text-gray-600">

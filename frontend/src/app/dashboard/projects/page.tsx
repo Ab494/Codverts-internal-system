@@ -1,25 +1,12 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { fetchProjects } from "@/lib/projects-api";
 import { NewProjectModal } from "@/components/new-project-modal";
-
-const STATUS_STYLES: Record<string, string> = {
-  planning: "bg-gray-100 text-gray-700",
-  active: "bg-green-100 text-green-700",
-  on_hold: "bg-yellow-100 text-yellow-700",
-  completed: "bg-blue-100 text-blue-700",
-  cancelled: "bg-red-100 text-red-700",
-};
-
-const PRIORITY_STYLES: Record<string, string> = {
-  low: "bg-gray-100 text-gray-600",
-  medium: "bg-blue-100 text-blue-600",
-  high: "bg-orange-100 text-orange-600",
-  critical: "bg-red-100 text-red-600",
-};
 
 export default function ProjectsPage() {
   const [showNew, setShowNew] = useState(false);
@@ -82,18 +69,10 @@ export default function ProjectsPage() {
                   </td>
                   <td className="px-4 py-3 text-gray-600">{project.client_name}</td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-medium ${STATUS_STYLES[project.status]}`}
-                    >
-                      {project.status}
-                    </span>
+                    <StatusBadge status={project.status} />
                   </td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-medium ${PRIORITY_STYLES[project.priority]}`}
-                    >
-                      {project.priority}
-                    </span>
+                    <StatusBadge status={project.priority} />
                   </td>
                   <td className="px-4 py-3 text-gray-600">
                     {project.project_manager_name || "Unassigned"}

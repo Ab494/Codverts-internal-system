@@ -1,16 +1,11 @@
 "use client";
 
+import { StatusBadge } from "@/components/ui/status-badge";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { fetchClients } from "@/lib/clients-api";
-
-const STATUS_STYLES: Record<string, string> = {
-  lead: "bg-blue-100 text-blue-700",
-  active: "bg-green-100 text-green-700",
-  inactive: "bg-gray-100 text-gray-700",
-  archived: "bg-red-100 text-red-700",
-};
 
 export default function ClientsPage() {
   const [search, setSearch] = useState("");
@@ -72,13 +67,7 @@ export default function ClientsPage() {
                     </Link>
                   </td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs font-medium ${
-                        STATUS_STYLES[client.status]
-                      }`}
-                    >
-                      {client.status}
-                    </span>
+                    <StatusBadge status={client.status} />
                   </td>
                   <td className="px-4 py-3 text-gray-600">
                     {client.industry || "—"}
