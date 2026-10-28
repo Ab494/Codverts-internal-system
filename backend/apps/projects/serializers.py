@@ -79,6 +79,8 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
         many=True, queryset=Skill.objects.all(), required=False
     )
     technology_names = serializers.SerializerMethodField()
+    task_total = serializers.SerializerMethodField()
+    task_done = serializers.SerializerMethodField()
 
     class Meta:
         model = Project
@@ -105,6 +107,8 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
             "technologies",
             "technology_names",
             "project_members",
+            "task_total",
+            "task_done",
             "created_by",
             "created_at",
             "updated_at",
@@ -113,6 +117,19 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
 
     def get_technology_names(self, obj):
         return [t.name for t in obj.technologies.all()]
+
+    def _can_see_tasks(self):
+        from apps.accounts.permissions import can_read_module
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return bool(user and user.is_authenticated and can_read_module(user, "tasks"))
+
+    def get_task_total(self, obj):
+        return obj.tasks.count() if self._can_see_tasks() else None
+
+    def get_task_done(self, obj):
+        return obj.tasks.filter(status="done").count() if self._can_see_tasks() else None
 
 
 class ProjectCreateFromSalesOrderSerializer(serializers.Serializer):
