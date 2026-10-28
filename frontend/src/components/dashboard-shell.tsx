@@ -9,6 +9,8 @@ import {
   Briefcase,
   Building2,
   ChevronDown,
+  Layers,
+  Settings,
   FolderKanban,
   LayoutDashboard,
   ListChecks,
@@ -42,8 +44,20 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Leads", href: "/dashboard/leads", module: "sales", icon: Target },
   { label: "Opportunities", href: "/dashboard/opportunities", module: "sales", icon: Briefcase },
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales", icon: ShoppingCart },
-  { label: "Projects", href: "/dashboard/projects", module: "projects", icon: FolderKanban },
-  { label: "Tasks", href: "/dashboard/tasks", module: "tasks", icon: ListChecks },
+  {
+    label: "Projects",
+    href: "/dashboard/projects",
+    module: "projects",
+    icon: FolderKanban,
+    section: "Development",
+  },
+  {
+    label: "Tasks",
+    href: "/dashboard/tasks",
+    module: "tasks",
+    icon: ListChecks,
+    section: "Development",
+  },
   { label: "Invoices", href: "/dashboard/invoices", module: "finance", icon: Receipt },
   { label: "Team", href: "/dashboard/team", module: "team", icon: Users },
   {
@@ -64,7 +78,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Departments",
     href: "/dashboard/admin/departments",
     module: "organization",
-    icon: LayoutDashboard,
+    icon: Briefcase,
     section: "Administration",
   },
   {
@@ -76,14 +90,21 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+const SECTION_ICONS: Record<string, LucideIcon> = {
+  Development: Layers,
+  Administration: Settings,
+};
+
 function NavLink({
   item,
   pathname,
   onNavigate,
+  nested = false,
 }: {
   item: NavItem;
   pathname: string;
   onNavigate: () => void;
+  nested?: boolean;
 }) {
   const Icon = item.icon;
   const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
@@ -92,11 +113,26 @@ function NavLink({
       href={item.href}
       onClick={onNavigate}
       className={cn(
-        "flex items-center gap-3 rounded-control px-3 py-2 text-sm transition-colors",
-        active ? "bg-[#007bff] text-white" : "text-gray-700 hover:bg-gray-100",
+        "relative flex items-center gap-3 rounded-control transition-colors",
+        nested ? "px-3 py-1.5 text-[13px]" : "px-3 py-2 text-sm",
+        active
+          ? "bg-brand-50 font-medium text-brand-700"
+          : "text-gray-600 hover:bg-gray-100 hover:text-ink",
       )}
     >
-      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      {active && (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "absolute w-[3px] rounded-full bg-brand-600",
+            nested ? "-left-[0.5625rem] inset-y-1" : "left-0 inset-y-1.5",
+          )}
+        />
+      )}
+      <Icon
+        className={cn("shrink-0", nested ? "h-3.5 w-3.5" : "h-4 w-4", active ? "text-brand-600" : "text-gray-400")}
+        aria-hidden="true"
+      />
       {item.label}
     </Link>
   );
@@ -122,12 +158,6 @@ function SidebarContent({
 
   return (
     <div className="flex h-full flex-col p-4">
-      <div className="mb-6 flex items-center gap-2 px-1">
-        <div className="flex h-8 w-8 items-center justify-center rounded-control bg-[#dc3545] text-sm font-bold text-white">
-          C
-        </div>
-        <div className="text-sm font-semibold text-ink">Codverts Ops</div>
-      </div>
 
       <nav className="flex-1 space-y-1">
         {topItems.map((item) => (
@@ -136,26 +166,28 @@ function SidebarContent({
 
         {sections.map((section) => {
           const isCollapsed = !!collapsed[section];
+          const SectionIcon = SECTION_ICONS[section] ?? Layers;
           return (
             <div key={section} className="pt-4">
               <button
                 type="button"
                 onClick={() => onToggle(section)}
                 aria-expanded={!isCollapsed}
-                className="mb-1 flex w-full items-center justify-between px-3 text-xs font-semibold uppercase tracking-wide text-gray-400 hover:text-gray-600"
+                className="flex w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100"
               >
-                <span>{section}</span>
+                <SectionIcon className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+                <span className="flex-1 text-left">{section}</span>
                 <ChevronDown
-                  className={cn("h-3.5 w-3.5 transition-transform", isCollapsed && "-rotate-90")}
+                  className={cn("h-3.5 w-3.5 text-gray-400 transition-transform", isCollapsed && "-rotate-90")}
                   aria-hidden="true"
                 />
               </button>
               {!isCollapsed && (
-                <div className="space-y-1">
+                <div className="ml-5 mt-0.5 space-y-0.5 border-l border-line pl-2">
                   {items
                     .filter((i) => i.section === section)
                     .map((item) => (
-                      <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
+                      <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} nested />
                     ))}
                 </div>
               )}
@@ -218,39 +250,24 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-page">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 overflow-y-auto border-r border-line bg-surface lg:block">
-        {sidebar}
-      </aside>
-
-      {drawerOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setDrawerOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-64 overflow-y-auto bg-surface shadow-xl">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(false)}
-              aria-label="Close menu"
-              className="absolute right-3 top-3 rounded-control p-1 text-gray-500 hover:bg-gray-100"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            {sidebar}
-          </aside>
-        </div>
-      )}
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 bg-[#dc3545] px-4 text-white shadow">
+    <div className="flex min-h-screen flex-col bg-page">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center bg-[#dc3545] text-white shadow">
+        <div className="flex shrink-0 items-center gap-2 px-4 lg:w-60">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open menu"
-            className="rounded-control p-1.5 text-white hover:bg-white/10 lg:hidden"
+            className="-ml-1 rounded-control p-1.5 text-white hover:bg-white/10 lg:hidden"
           >
             <Menu className="h-5 w-5" />
           </button>
+          <div className="flex h-8 w-8 items-center justify-center rounded-control bg-white text-sm font-bold text-[#dc3545]">
+            C
+          </div>
+          <span className="text-sm font-semibold">Codverts Ops</span>
+        </div>
 
+        <div className="flex min-w-0 flex-1 items-center gap-3 px-4">
           <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
             {crumbs.map((crumb, idx) => (
               <span key={`${crumb}-${idx}`} className="flex items-center gap-2 truncate">
@@ -278,7 +295,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <ChevronDown className="h-4 w-4 text-white/70" aria-hidden="true" />
             </button>
             {menuOpen && (
-              <div className="absolute right-0 mt-2 w-48 rounded-card border border-line bg-surface p-1 shadow-lg">
+              <div className="absolute right-0 mt-2 w-48 rounded-card border border-line bg-surface p-1 text-gray-700 shadow-lg">
                 <button
                   type="button"
                   onClick={logout}
@@ -290,9 +307,32 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main className="flex-1">
+      <div className="flex flex-1">
+        <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 overflow-y-auto border-r border-gray-300 bg-surface shadow-[2px_0_8px_rgba(0,0,0,0.06)] lg:block">
+          {sidebar}
+        </aside>
+
+        {drawerOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden">
+            <div className="absolute inset-0 bg-black/40" onClick={() => setDrawerOpen(false)} />
+            <aside className="absolute inset-y-0 left-0 w-64 overflow-y-auto bg-surface pt-12 shadow-xl">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Close menu"
+                className="absolute right-3 top-3 rounded-control p-1 text-gray-500 hover:bg-gray-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+              {sidebar}
+            </aside>
+          </div>
+        )}
+
+        <main className="min-w-0 flex-1">
           <div className="mx-auto w-full max-w-7xl">
             {denied ? (
               <div className="p-8">

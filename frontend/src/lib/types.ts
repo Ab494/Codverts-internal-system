@@ -150,6 +150,8 @@ export interface ProjectDetail extends Project {
   technologies: number[];
   technology_names: string[];
   project_members: ProjectMember[];
+  task_total: number | null;
+  task_done: number | null;
   created_at: string;
 }
 

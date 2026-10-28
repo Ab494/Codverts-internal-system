@@ -1,10 +1,26 @@
 import { apiClient } from "./api-client";
 import { AdminUser, AuditLog, Department, PaginatedResponse, Role } from "./types";
 
-export async function fetchUsers(search?: string) {
-  const { data } = await apiClient.get<PaginatedResponse<AdminUser>>("/users/", {
-    params: search ? { search } : undefined,
-  });
+export interface UsersQuery {
+  search?: string;
+  page?: number;
+  page_size?: number;
+  ordering?: string;
+}
+
+export async function fetchUsers(query?: string | UsersQuery) {
+  const q: UsersQuery = typeof query === "string" ? { search: query } : (query ?? {});
+  const params: Record<string, string | number> = {};
+  if (q.search) params.search = q.search;
+  if (q.page) params.page = q.page;
+  if (q.page_size) params.page_size = q.page_size;
+  if (q.ordering) params.ordering = q.ordering;
+  const { data } = await apiClient.get<PaginatedResponse<AdminUser>>("/users/", { params });
+  return data;
+}
+
+export async function setUserActive(id: number, is_active: boolean) {
+  const { data } = await apiClient.patch<AdminUser>(`/users/${id}/`, { is_active });
   return data;
 }
 

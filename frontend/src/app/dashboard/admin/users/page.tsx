@@ -29,8 +29,6 @@ const EXPORT_COLUMNS: ExportColumn<AdminUser>[] = [
 
 const TH = "whitespace-nowrap text-[15px]";
 const TD = "px-4 py-2.5 align-middle";
-const ROW_BTN =
-  "inline-flex h-8 items-center rounded px-3 text-[14px] font-medium text-white transition-colors disabled:opacity-50";
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
@@ -187,37 +185,25 @@ export default function UsersPage() {
                         )}
                       </td>
                       <td className={TD}>
-                        <span
-                          className={`inline-flex items-center rounded px-2.5 py-0.5 text-[13px] font-medium text-white ${
-                            u.is_active ? "bg-[#28a745]" : "bg-gray-500"
-                          }`}
-                        >
+                        <Badge solid tone={u.is_active ? "success" : "neutral"} className="text-[13px]">
                           {u.is_active ? "Active" : "Inactive"}
-                        </span>
+                        </Badge>
                       </td>
                       <td className={`${TD} whitespace-nowrap text-gray-600`}>{formatDateTime(u.last_login)}</td>
                       <td className={TD}>
                         {!u.is_superuser && (
                           <div className="flex justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setEditing(u)}
-                              className={`${ROW_BTN} bg-[#007bff] hover:bg-[#0069d9]`}
-                            >
+                            <Button variant="info" size="sm" onClick={() => setEditing(u)}>
                               Edit
-                            </button>
-                            <button
-                              type="button"
+                            </Button>
+                            <Button
+                              variant={u.is_active ? "danger" : "success"}
+                              size="sm"
                               disabled={toggleActive.isPending}
                               onClick={() => toggleActive.mutate(u)}
-                              className={
-                                u.is_active
-                                  ? `${ROW_BTN} bg-[#dc3545] hover:bg-[#c82333]`
-                                  : `${ROW_BTN} bg-[#28a745] hover:bg-[#218838]`
-                              }
                             >
                               {u.is_active ? "Deactivate" : "Activate"}
-                            </button>
+                            </Button>
                           </div>
                         )}
                       </td>

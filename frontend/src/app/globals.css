@@ -32,6 +32,14 @@
   --color-surface: #ffffff;    /* cards, tables, modals */
   --color-line: #e5e7eb;       /* borders and dividers */
 
+  /* Solid status colours for buttons and labels */
+  --color-success: #28a745;
+  --color-success-dark: #218838;
+  --color-info: #007bff;
+  --color-info-dark: #0069d9;
+  --color-danger: #dc3545;
+  --color-danger-dark: #c82333;
+
   --radius-control: 0.5rem;    /* inputs, buttons */
   --radius-card: 0.75rem;      /* cards, modals */
 

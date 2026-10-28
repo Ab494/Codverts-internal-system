@@ -1,12 +1,14 @@
 import { cn } from "@/lib/cn";
 
-type Variant = "primary" | "secondary" | "danger" | "ghost";
+type Variant = "primary" | "secondary" | "danger" | "success" | "info" | "ghost";
 type Size = "sm" | "md";
 
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-ink text-white hover:bg-gray-800",
   secondary: "border border-line bg-surface text-gray-700 hover:bg-gray-50",
-  danger: "bg-red-600 text-white hover:bg-red-700",
+  danger: "bg-danger text-white hover:bg-danger-dark",
+  success: "bg-success text-white hover:bg-success-dark",
+  info: "bg-info text-white hover:bg-info-dark",
   ghost: "text-gray-700 hover:bg-gray-100",
 };
 
