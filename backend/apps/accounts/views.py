@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.db.models import Count
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -30,6 +31,14 @@ class MeView(APIView):
         )
 
 
+class UserPagination(PageNumberPagination):
+    """Lets the Users table choose its page size, capped to keep responses small."""
+
+    page_size = 25
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
 class UserViewSet(viewsets.ModelViewSet):
     """
     No DELETE: accounts are deactivated, never removed, so the audit trail
@@ -37,13 +46,14 @@ class UserViewSet(viewsets.ModelViewSet):
     """
 
     serializer_class = UserSerializer
+    pagination_class = UserPagination
     permission_classes = [ModuleRolePermission]
     module = "administration"
     http_method_names = ["get", "post", "patch", "head", "options"]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["is_active"]
     search_fields = ["email", "first_name", "last_name"]
-    ordering_fields = ["first_name", "date_joined"]
+    ordering_fields = ["first_name", "last_name", "email", "phone", "is_active", "last_login", "date_joined"]
     ordering = ["first_name", "last_name"]
 
     def get_queryset(self):
