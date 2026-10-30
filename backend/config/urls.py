@@ -20,6 +20,8 @@ urlpatterns = [
     path("api/v1/", include("apps.sales.urls")),
     # Projects & Task Management
     path("api/v1/", include("apps.projects.urls")),
+    # Systems, modules and deployments
+    path("api/v1/", include("apps.systems.urls")),
     # Finance & Accounting
     path("api/v1/", include("apps.finance.urls")),
     # Organization
