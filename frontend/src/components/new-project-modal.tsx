@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ClientSelect } from "@/components/client-select";
 import { SkillPicker } from "@/components/skill-picker";
+import { EMPTY_SYSTEM_CHOICE, SystemPicker, systemPayload, type SystemChoice } from "@/components/system-picker";
 import { DeveloperPicker, PersonSelect } from "@/components/team-pickers";
 import { addProjectMember, apiErrorText, createProject } from "@/lib/projects-api";
 
@@ -27,6 +28,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
   const [developers, setDevelopers] = useState<number[]>([]);
   const [repositoryUrl, setRepositoryUrl] = useState("");
   const [technologies, setTechnologies] = useState<number[]>([]);
+  const [systemChoice, setSystemChoice] = useState<SystemChoice>(EMPTY_SYSTEM_CHOICE);
   const [error, setError] = useState("");
 
   const mutation = useMutation({
@@ -43,12 +45,14 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
         project_manager: managerId ? Number(managerId) : undefined,
         repository_url: repositoryUrl || undefined,
         technologies,
+        ...systemPayload(systemChoice),
       });
       await Promise.allSettled(developers.map((u) => addProjectMember(project.id, u, "developer")));
       return project;
     },
     onSuccess: (project) => {
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+      queryClient.invalidateQueries({ queryKey: ["systems"] });
       router.push(`/dashboard/projects/${project.id}`);
     },
     onError: (e) => setError(apiErrorText(e)),
@@ -144,6 +148,8 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
               />
             </div>
           </div>
+
+          <SystemPicker value={systemChoice} onChange={setSystemChoice} />
 
           <div>
             <label className={labelClass}>Developers</label>

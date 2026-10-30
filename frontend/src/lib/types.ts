@@ -150,6 +150,8 @@ export interface ProjectDetail extends Project {
   technologies: number[];
   technology_names: string[];
   project_members: ProjectMember[];
+  system: number | null;
+  system_name: string;
   task_total: number | null;
   task_done: number | null;
   created_at: string;
@@ -407,4 +409,45 @@ export interface ProjectTaskComment {
   author: number | null;
   author_name: string;
   created_at: string;
+}
+
+export interface System {
+  id: number;
+  name: string;
+  kind: "custom" | "saas";
+  status: "in_development" | "active" | "retired";
+  description: string;
+  owner: number | null;
+  owner_name: string;
+  repository_url: string;
+  module_count: number;
+  deployment_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SystemModule {
+  id: number;
+  system: number;
+  system_name: string;
+  name: string;
+  description: string;
+  status: "planned" | "in_progress" | "live";
+  owner: number | null;
+  owner_name: string;
+}
+
+export interface Deployment {
+  id: number;
+  system: number;
+  system_name: string;
+  client: number;
+  client_name: string;
+  status: "active" | "suspended" | "decommissioned";
+  environment_url: string;
+  host: string;
+  started_on: string | null;
+  plan: string;
+  monthly_price: string | null;
+  notes: string;
 }

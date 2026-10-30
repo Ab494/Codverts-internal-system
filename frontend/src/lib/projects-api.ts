@@ -42,6 +42,9 @@ export interface CreateProjectPayload {
   repository_url?: string;
   requirements?: string;
   technologies?: number[];
+  system?: number;
+  new_system_name?: string;
+  new_system_kind?: string;
 }
 
 export async function createProject(payload: CreateProjectPayload) {
