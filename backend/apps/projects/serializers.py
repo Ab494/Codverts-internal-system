@@ -3,8 +3,16 @@ from rest_framework import serializers
 
 from apps.organization.models import Skill
 from apps.sales.models import SalesOrder
+from apps.accounts.permissions import FULL_ACCESS_ROLES, MODULE_ACCESS, user_role_slugs
+from apps.systems.models import System
 
 from .models import Project, ProjectActivity, ProjectDocument, ProjectMember
+
+
+def _can_write_systems(user):
+    if user.is_superuser:
+        return True
+    return bool(user_role_slugs(user) & (FULL_ACCESS_ROLES | MODULE_ACCESS["systems"]["write"]))
 
 
 class ProjectMemberSerializer(serializers.ModelSerializer):
@@ -85,6 +93,10 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
     technology_names = serializers.SerializerMethodField()
     task_total = serializers.SerializerMethodField()
     task_done = serializers.SerializerMethodField()
+    new_system_name = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=150)
+    new_system_kind = serializers.ChoiceField(
+        choices=System.Kind.choices, write_only=True, required=False, default=System.Kind.CUSTOM
+    )
 
     class Meta:
         model = Project
@@ -98,6 +110,8 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
             "sales_order_reference",
             "system",
             "system_name",
+            "new_system_name",
+            "new_system_kind",
             "status",
             "priority",
             "description",
@@ -123,6 +137,42 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
 
     def get_technology_names(self, obj):
         return [t.name for t in obj.technologies.all()]
+
+    def validate(self, attrs):
+        name = (attrs.get("new_system_name") or "").strip()
+        if name:
+            if attrs.get("system"):
+                raise serializers.ValidationError(
+                    {"new_system_name": "Choose an existing system or create a new one, not both."}
+                )
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
+            if not user or not _can_write_systems(user):
+                raise serializers.ValidationError(
+                    {"new_system_name": "Your role cannot create systems."}
+                )
+            if System.objects.filter(name__iexact=name).exists():
+                raise serializers.ValidationError(
+                    {"new_system_name": "A system with this name already exists. Pick it from the list instead."}
+                )
+            attrs["new_system_name"] = name
+        return attrs
+
+    def _apply_new_system(self, validated_data):
+        name = validated_data.pop("new_system_name", "")
+        kind = validated_data.pop("new_system_kind", System.Kind.CUSTOM)
+        if name:
+            validated_data["system"] = System.objects.create(name=name, kind=kind)
+
+    @transaction.atomic
+    def create(self, validated_data):
+        self._apply_new_system(validated_data)
+        return super().create(validated_data)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        self._apply_new_system(validated_data)
+        return super().update(instance, validated_data)
 
     def _can_see_tasks(self):
         from apps.accounts.permissions import can_read_module
