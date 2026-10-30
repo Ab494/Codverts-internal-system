@@ -37,6 +37,8 @@ class TaskReadPermission(BasePermission):
 class TaskSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True)
     assignee_name = serializers.SerializerMethodField()
+    phase_name = serializers.CharField(source="phase.name", read_only=True, default="")
+    module_name = serializers.CharField(source="module.name", read_only=True, default="")
     is_overdue = serializers.BooleanField(read_only=True)
     comment_count = serializers.IntegerField(read_only=True, default=0)
     can_edit = serializers.SerializerMethodField()
@@ -46,10 +48,27 @@ class TaskSerializer(serializers.ModelSerializer):
         model = Task
         fields = [
             "id", "project", "project_name", "title", "description", "assignee", "assignee_name",
+            "phase", "phase_name", "module", "module_name",
             "status", "priority", "due_date", "progress", "completed_at", "is_overdue",
             "comment_count", "can_edit", "can_update_status", "created_by", "created_at", "updated_at",
         ]
         read_only_fields = ["completed_at", "created_by", "created_at", "updated_at"]
+
+    def validate(self, attrs):
+        inst = self.instance
+        project = attrs.get("project") or (inst.project if inst else None)
+        phase = attrs.get("phase", inst.phase if inst else None)
+        module = attrs.get("module", inst.module if inst else None)
+        if phase and project and phase.project_id != project.id:
+            raise serializers.ValidationError({"phase": "This phase belongs to a different project."})
+        if module:
+            if not project or not project.system_id:
+                raise serializers.ValidationError(
+                    {"module": "Link the project to a system before choosing a module."}
+                )
+            if module.system_id != project.system_id:
+                raise serializers.ValidationError({"module": "This module belongs to a different system."})
+        return attrs
 
     def get_assignee_name(self, obj):
         return obj.assignee.full_name if obj.assignee else ""
@@ -71,7 +90,7 @@ class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
     module = "tasks"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ["project", "assignee", "status", "priority"]
+    filterset_fields = ["project", "assignee", "status", "priority", "phase", "module"]
     search_fields = ["title", "project__name"]
     ordering_fields = ["due_date", "created_at", "updated_at", "priority"]
     ordering = ["due_date", "-created_at"]
@@ -86,7 +105,7 @@ class TaskViewSet(viewsets.ModelViewSet):
         return [ModuleRolePermission()]
 
     def get_queryset(self):
-        qs = Task.objects.select_related("project", "assignee").annotate(comment_count=Count("comments"))
+        qs = Task.objects.select_related("project", "assignee", "phase", "module").annotate(comment_count=Count("comments"))
         params = self.request.query_params
         if params.get("mine") in ("1", "true", "True"):
             qs = qs.filter(assignee=self.request.user)

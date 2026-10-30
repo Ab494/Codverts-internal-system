@@ -45,6 +45,7 @@ class ProjectActivitySerializer(serializers.ModelSerializer):
 
 class ProjectListSerializer(serializers.ModelSerializer):
     client_name = serializers.CharField(source="client.name", read_only=True)
+    system_name = serializers.CharField(source="system.name", read_only=True, default="")
     project_manager_name = serializers.CharField(
         source="project_manager.full_name", read_only=True, default=""
     )
@@ -61,6 +62,8 @@ class ProjectListSerializer(serializers.ModelSerializer):
             "priority",
             "project_manager",
             "project_manager_name",
+            "system",
+            "system_name",
             "deadline",
             "updated_at",
         ]
@@ -68,6 +71,7 @@ class ProjectListSerializer(serializers.ModelSerializer):
 
 class ProjectDetailSerializer(serializers.ModelSerializer):
     client_name = serializers.CharField(source="client.name", read_only=True)
+    system_name = serializers.CharField(source="system.name", read_only=True, default="")
     project_manager_name = serializers.CharField(
         source="project_manager.full_name", read_only=True, default=""
     )
@@ -92,6 +96,8 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
             "client_name",
             "sales_order",
             "sales_order_reference",
+            "system",
+            "system_name",
             "status",
             "priority",
             "description",
