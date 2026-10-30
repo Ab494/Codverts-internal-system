@@ -1,5 +1,5 @@
 from django.conf import settings
-from django.core.validators import MaxValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 from django.utils.text import slugify
@@ -25,6 +25,10 @@ class Project(models.Model):
     name = models.CharField(max_length=150)
     slug = models.SlugField(max_length=160, unique=True, blank=True)
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="projects")
+    system = models.ForeignKey(
+        "systems.System", null=True, blank=True, on_delete=models.SET_NULL, related_name="projects",
+        help_text="The system this project builds or changes.",
+    )
     sales_order = models.OneToOneField(
         SalesOrder,
         null=True,
@@ -313,6 +317,10 @@ class Task(models.Model):
         DONE = "done", "Done"
 
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="tasks")
+    phase = models.ForeignKey("Phase", null=True, blank=True, on_delete=models.SET_NULL, related_name="tasks")
+    module = models.ForeignKey(
+        "systems.Module", null=True, blank=True, on_delete=models.SET_NULL, related_name="tasks"
+    )
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     assignee = models.ForeignKey(
@@ -368,3 +376,33 @@ class TaskComment(models.Model):
 
     def __str__(self):
         return f"{self.get_kind_display()} on {self.task.title}"
+
+
+class Phase(models.Model):
+    class Status(models.TextChoices):
+        PLANNED = "planned", "Planned"
+        IN_PROGRESS = "in_progress", "In progress"
+        COMPLETED = "completed", "Completed"
+
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="phases")
+    name = models.CharField(max_length=150)
+    order = models.PositiveSmallIntegerField(default=1)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PLANNED)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    payment_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Share of the project price due when this phase completes.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["project_id", "order", "id"]
+
+    def __str__(self):
+        return f"{self.project.name} / {self.name}"
