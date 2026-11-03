@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiErrorText, fetchProjects } from "@/lib/projects-api";
-import { createTask } from "@/lib/tasks-api";
+import { apiErrorText, fetchProject, fetchProjects } from "@/lib/projects-api";
+import { createTask, fetchPhases } from "@/lib/tasks-api";
+import { fetchSystemModules } from "@/lib/systems-api";
 import { PRIORITY_LABEL } from "@/lib/task-ui";
 import { PersonSelect } from "@/components/team-pickers";
 
@@ -25,11 +26,31 @@ export function NewTaskModal({
   const [assignee, setAssignee] = useState("");
   const [priority, setPriority] = useState("medium");
   const [due, setDue] = useState("");
+  const [phase, setPhase] = useState("");
+  const [module, setModule] = useState("");
 
   const { data: projects } = useQuery({
     queryKey: ["projects-filter"],
     queryFn: () => fetchProjects(),
     enabled: !projectId,
+  });
+
+  const projectId_ = project ? Number(project) : null;
+  const { data: projectDetail } = useQuery({
+    queryKey: ["project", projectId_],
+    queryFn: () => fetchProject(projectId_!),
+    enabled: projectId_ !== null,
+  });
+  const systemId = projectDetail?.system ?? null;
+  const { data: phases } = useQuery({
+    queryKey: ["phases", projectId_],
+    queryFn: () => fetchPhases(projectId_!),
+    enabled: projectId_ !== null,
+  });
+  const { data: modules } = useQuery({
+    queryKey: ["system-modules", systemId],
+    queryFn: () => fetchSystemModules(systemId!),
+    enabled: systemId !== null,
   });
 
   const create = useMutation({
@@ -41,6 +62,8 @@ export function NewTaskModal({
         assignee: assignee ? Number(assignee) : null,
         priority,
         due_date: due || null,
+        phase: phase ? Number(phase) : null,
+        module: module ? Number(module) : null,
       }),
     onSuccess: (task) => {
       qc.invalidateQueries({ queryKey: ["tasks"] });
@@ -64,7 +87,16 @@ export function NewTaskModal({
           {!projectId && (
             <label className="block">
               <span className="text-gray-600">Project</span>
-              <select required value={project} onChange={(e) => setProject(e.target.value)} className={INPUT}>
+              <select
+                required
+                value={project}
+                onChange={(e) => {
+                  setProject(e.target.value);
+                  setPhase("");
+                  setModule("");
+                }}
+                className={INPUT}
+              >
                 <option value="">Select a project</option>
                 {projects?.results.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -102,6 +134,39 @@ export function NewTaskModal({
               <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={INPUT} />
             </label>
           </div>
+          {project && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="text-gray-600">Phase</span>
+                <select value={phase} onChange={(e) => setPhase(e.target.value)} className={INPUT}>
+                  <option value="">{phases && phases.length === 0 ? "No phases yet" : "No phase"}</option>
+                  {phases?.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-gray-600">Module</span>
+                <select
+                  value={module}
+                  onChange={(e) => setModule(e.target.value)}
+                  disabled={systemId === null}
+                  className={INPUT}
+                >
+                  <option value="">
+                    {systemId === null ? "Link the project to a system first" : modules && modules.results.length === 0 ? "No modules yet" : "No module"}
+                  </option>
+                  {modules?.results.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
           {create.isError && <p className="text-xs text-red-600">{apiErrorText(create.error)}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">

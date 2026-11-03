@@ -66,3 +66,15 @@ export async function addTaskComment(task: number, kind: string, body: string) {
   const { data } = await apiClient.post<ProjectTaskComment>("/task-comments/", { task, kind, body });
   return data;
 }
+
+export interface PhaseOption {
+  id: number;
+  name: string;
+  order: number;
+  status: string;
+}
+
+export async function fetchPhases(project: number) {
+  const { data } = await apiClient.get<PaginatedResponse<PhaseOption>>("/phases/", { params: { project } });
+  return data.results;
+}
