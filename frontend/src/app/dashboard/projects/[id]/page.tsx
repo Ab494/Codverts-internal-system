@@ -11,6 +11,7 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ChangeSystemModal } from "@/components/change-system-modal";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 import { ProjectRequirements } from "@/components/project-requirements";
@@ -60,13 +61,19 @@ function Stat({
     <div className="min-w-0">
       <div className="text-[13px] text-muted">{label}</div>
       <div className="mt-0.5 truncate text-[17px] font-semibold text-ink">{value}</div>
-      {hint && <div className={cn("text-[13px] text-muted", hintClass)}>{hint}</div>}
+      {hint && <div className={cn("text-[13px]", hintClass ?? "text-muted")}>{hint}</div>}
       {children}
     </div>
   );
 }
 
-function ActionsMenu({ links }: { links: { text: string; href: string }[] }) {
+function ActionsMenu({
+  links,
+  onChangeSystem,
+}: {
+  links: { text: string; href: string }[];
+  onChangeSystem: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -101,6 +108,16 @@ function ActionsMenu({ links }: { links: { text: string; href: string }[] }) {
           <button type="button" className={item} onClick={copyLink}>
             {copied ? "Link copied" : "Copy link to project"}
           </button>
+          <button
+            type="button"
+            className={item}
+            onClick={() => {
+              setOpen(false);
+              onChangeSystem();
+            }}
+          >
+            Change system
+          </button>
           {links.length > 0 && <div className="my-1 border-t border-line" />}
           {links.map((l) => (
             <a key={l.text} href={l.href} target="_blank" rel="noopener noreferrer" className={item}>
@@ -118,6 +135,7 @@ export default function ProjectDetailPage() {
   const params = useParams();
   const id = Number(params.id);
   const [showInvoice, setShowInvoice] = useState(false);
+  const [showSystem, setShowSystem] = useState(false);
   const [tab, setTab] = useState("overview");
 
   const { data: project, isLoading, isError } = useQuery({
@@ -171,7 +189,10 @@ export default function ProjectDetailPage() {
       <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-[26px] font-semibold leading-tight text-ink">{project.name}</h1>
-          <p className="mt-0.5 text-[16px] text-gray-600">{project.client_name}</p>
+          <p className="mt-0.5 text-[16px] text-gray-600">
+            {project.client_name}
+            {project.system_name && <span className="text-muted"> · {project.system_name}</span>}
+          </p>
           {meta && <p className="mt-1 text-[14px] text-muted">{meta}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <StatusBadge status={project.status} className="px-3 py-1 text-[14px]" />
@@ -184,7 +205,7 @@ export default function ProjectDetailPage() {
           <Button variant="danger" onClick={() => setShowInvoice(true)}>
             Create Invoice
           </Button>
-          <ActionsMenu links={links} />
+          <ActionsMenu links={links} onChangeSystem={() => setShowSystem(true)} />
         </div>
       </div>
 
@@ -285,6 +306,9 @@ export default function ProjectDetailPage() {
       </div>
 
       {showInvoice && <CreateInvoiceModal projectId={id} onClose={() => setShowInvoice(false)} />}
+      {showSystem && (
+        <ChangeSystemModal projectId={id} currentSystemId={project.system} onClose={() => setShowSystem(false)} />
+      )}
     </div>
   );
 }
