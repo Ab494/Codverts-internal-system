@@ -19,6 +19,7 @@ import { ProjectTeam } from "@/components/project-team";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { HandoverPanel } from "@/components/handover-panel";
 import { ProjectTasks } from "@/components/project-tasks";
+import { PhasesPanel } from "@/components/phases-panel";
 
 const PRIORITY_TONE = {
   low: "neutral",
@@ -156,6 +157,7 @@ export default function ProjectDetailPage() {
 
   const tabs = [
     { key: "overview", label: "Overview" },
+    { key: "phases", label: "Phases" },
     ...(me?.modules.includes("tasks") ? [{ key: "tasks", label: "Tasks" }] : []),
     { key: "team", label: "Team" },
     { key: "requirements", label: "Requirements" },
@@ -298,6 +300,7 @@ export default function ProjectDetailPage() {
             </section>
           </>
         )}
+        {active === "phases" && <PhasesPanel projectId={id} />}
         {active === "tasks" && <ProjectTasks projectId={id} />}
         {active === "team" && <ProjectTeam project={project} />}
         {active === "requirements" && <ProjectRequirements project={project} />}
