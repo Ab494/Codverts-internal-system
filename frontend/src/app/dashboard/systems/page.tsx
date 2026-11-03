@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Search } from "lucide-react";
 import { fetchSystems } from "@/lib/systems-api";
@@ -95,7 +96,11 @@ export default function SystemsPage() {
               <tbody>
                 {rows.map((s) => (
                   <tr key={s.id} className="border-b border-line last:border-0 even:bg-gray-50/60 hover:bg-brand-50/40">
-                    <td className="px-4 py-2.5 font-medium text-ink">{s.name}</td>
+                    <td className="px-4 py-2.5">
+                      <Link href={`/dashboard/systems/${s.id}`} className="font-medium text-ink hover:text-brand-700 hover:underline">
+                        {s.name}
+                      </Link>
+                    </td>
                     <td className="px-4 py-2.5">
                       <Badge tone={s.kind === "saas" ? "brand" : "neutral"} className="text-[13px]">
                         {s.kind === "saas" ? "SaaS" : "Custom"}

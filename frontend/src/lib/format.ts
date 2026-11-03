@@ -42,3 +42,9 @@ export function modelLabel(label: string): string {
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   return `${cap(app)} / ${model}`;
 }
+
+export function formatMoney(value: string | number | null | undefined): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "KES 0";
+  return `KES ${n.toLocaleString("en-KE", { maximumFractionDigits: 0 })}`;
+}
