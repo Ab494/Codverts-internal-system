@@ -11,6 +11,7 @@ import {
   ChevronDown,
   Layers,
   Settings,
+  Boxes,
   FolderKanban,
   LayoutDashboard,
   ListChecks,
@@ -45,18 +46,25 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Opportunities", href: "/dashboard/opportunities", module: "sales", icon: Briefcase },
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales", icon: ShoppingCart },
   {
+    label: "Systems",
+    href: "/dashboard/systems",
+    module: "systems",
+    icon: Boxes,
+    section: "Delivery",
+  },
+  {
     label: "Projects",
     href: "/dashboard/projects",
     module: "projects",
     icon: FolderKanban,
-    section: "Development",
+    section: "Delivery",
   },
   {
     label: "Tasks",
     href: "/dashboard/tasks",
     module: "tasks",
     icon: ListChecks,
-    section: "Development",
+    section: "Delivery",
   },
   { label: "Invoices", href: "/dashboard/invoices", module: "finance", icon: Receipt },
   { label: "Team", href: "/dashboard/team", module: "team", icon: Users },
@@ -91,7 +99,7 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const SECTION_ICONS: Record<string, LucideIcon> = {
-  Development: Layers,
+  Delivery: Layers,
   Administration: Settings,
 };
 

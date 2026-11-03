@@ -32,6 +32,12 @@ const STATUS_TONES: Record<string, Tone> = {
   critical: "danger",
   // neutral
   inactive: "neutral",
+  retired: "neutral",
+  planned: "neutral",
+  in_development: "info",
+  live: "success",
+  suspended: "warning",
+  decommissioned: "danger",
   draft: "neutral",
   low: "neutral",
 };
