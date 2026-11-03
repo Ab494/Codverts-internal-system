@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Plus } from "lucide-react";
 import {
   fetchSystem,
   fetchSystemDeployments,
@@ -14,6 +14,10 @@ import {
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DeploymentModal } from "@/components/deployment-modal";
+import { ModuleModal } from "@/components/module-modal";
+import type { Deployment, SystemModule } from "@/lib/types";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -60,6 +64,8 @@ export default function SystemDetailPage() {
   const id = Number(params.id);
   const enabled = !Number.isNaN(id);
   const [tab, setTab] = useState<Tab>("modules");
+  const [moduleForm, setModuleForm] = useState<SystemModule | "new" | null>(null);
+  const [deploymentForm, setDeploymentForm] = useState<Deployment | "new" | null>(null);
 
   const system = useQuery({ queryKey: ["system", id], queryFn: () => fetchSystem(id), enabled });
   const modules = useQuery({ queryKey: ["system-modules", id], queryFn: () => fetchSystemModules(id), enabled });
@@ -134,6 +140,22 @@ export default function SystemDetailPage() {
         )}
       </div>
 
+      {moduleForm && (
+        <ModuleModal
+          systemId={id}
+          item={moduleForm === "new" ? null : moduleForm}
+          onClose={() => setModuleForm(null)}
+        />
+      )}
+      {deploymentForm && (
+        <DeploymentModal
+          systemId={id}
+          isSaas={isSaas}
+          item={deploymentForm === "new" ? null : deploymentForm}
+          onClose={() => setDeploymentForm(null)}
+        />
+      )}
+
       <div role="tablist" className="mt-4 flex gap-6 overflow-x-auto border-b border-line">
         {tabs.map((t) => (
           <button
@@ -153,6 +175,14 @@ export default function SystemDetailPage() {
       </div>
 
       <div className="mt-5">
+        {tab !== "projects" && (
+          <div className="mb-3 flex justify-end">
+            <Button onClick={() => (tab === "modules" ? setModuleForm("new") : setDeploymentForm("new"))}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {tab === "modules" ? "Add module" : "Add deployment"}
+            </Button>
+          </div>
+        )}
         {tab === "modules" && (
           <ListState
             isLoading={modules.isLoading}
@@ -169,6 +199,7 @@ export default function SystemDetailPage() {
                     <th className={TH}>Description</th>
                     <th className={TH}>Status</th>
                     <th className={TH}>Owner</th>
+                    <th className={cn(TH, "text-right")}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -180,6 +211,13 @@ export default function SystemDetailPage() {
                         <StatusBadge status={m.status} className="text-[13px]" />
                       </td>
                       <td className={cn(TD, "text-gray-600")}>{m.owner_name || "Unassigned"}</td>
+                      <td className={TD}>
+                        <div className="flex justify-end">
+                          <Button variant="info" size="sm" onClick={() => setModuleForm(m)}>
+                            Edit
+                          </Button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -207,6 +245,7 @@ export default function SystemDetailPage() {
                     <th className={TH}>Started</th>
                     {isSaas && <th className={TH}>Plan</th>}
                     {isSaas && <th className={TH}>Monthly price</th>}
+                    <th className={cn(TH, "text-right")}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -238,6 +277,13 @@ export default function SystemDetailPage() {
                           {d.monthly_price ? formatMoney(d.monthly_price) : "-"}
                         </td>
                       )}
+                      <td className={TD}>
+                        <div className="flex justify-end">
+                          <Button variant="info" size="sm" onClick={() => setDeploymentForm(d)}>
+                            Edit
+                          </Button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
