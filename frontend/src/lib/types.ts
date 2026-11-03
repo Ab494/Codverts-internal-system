@@ -133,6 +133,8 @@ export interface Project {
   priority: "low" | "medium" | "high" | "critical";
   project_manager: number | null;
   project_manager_name: string;
+  system: number | null;
+  system_name: string;
   deadline: string | null;
   updated_at: string;
 }
