@@ -22,12 +22,21 @@ class Project(models.Model):
         HIGH = "high", "High"
         CRITICAL = "critical", "Critical"
 
+    class Kind(models.TextChoices):
+        CUSTOM = "custom", "Custom (built for one client)"
+        SAAS = "saas", "SaaS platform (monthly subscription)"
+
     name = models.CharField(max_length=150)
     slug = models.SlugField(max_length=160, unique=True, blank=True)
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="projects")
     system = models.ForeignKey(
         "systems.System", null=True, blank=True, on_delete=models.SET_NULL, related_name="projects",
         help_text="The system this project builds or changes.",
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.CUSTOM)
+    based_on = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="derived",
+        help_text="The system this one customises or extends.",
     )
     sales_order = models.OneToOneField(
         SalesOrder,

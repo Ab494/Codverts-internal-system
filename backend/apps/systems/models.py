@@ -40,6 +40,9 @@ class Module(models.Model):
         LIVE = "live", "Live"
 
     system = models.ForeignKey(System, on_delete=models.CASCADE, related_name="modules")
+    project = models.ForeignKey(
+        "projects.Project", null=True, blank=True, on_delete=models.CASCADE, related_name="modules"
+    )
     name = models.CharField(max_length=150)
     description = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PLANNED)
@@ -66,6 +69,9 @@ class Deployment(models.Model):
         DECOMMISSIONED = "decommissioned", "Decommissioned"
 
     system = models.ForeignKey(System, on_delete=models.CASCADE, related_name="deployments")
+    project = models.ForeignKey(
+        "projects.Project", null=True, blank=True, on_delete=models.CASCADE, related_name="deployments"
+    )
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="deployments")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     environment_url = models.URLField(blank=True, help_text="Where this client reaches the system.")
