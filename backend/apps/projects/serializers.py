@@ -52,8 +52,11 @@ class ProjectActivitySerializer(serializers.ModelSerializer):
 
 
 class ProjectListSerializer(serializers.ModelSerializer):
-    client_name = serializers.CharField(source="client.name", read_only=True)
+    client_name = serializers.CharField(source="client.name", read_only=True, default="")
     system_name = serializers.CharField(source="system.name", read_only=True, default="")
+    based_on_name = serializers.CharField(source="based_on.name", read_only=True, default="")
+    module_count = serializers.IntegerField(source="modules.count", read_only=True)
+    deployment_count = serializers.IntegerField(source="deployments.count", read_only=True)
     project_manager_name = serializers.CharField(
         source="project_manager.full_name", read_only=True, default=""
     )
@@ -72,14 +75,22 @@ class ProjectListSerializer(serializers.ModelSerializer):
             "project_manager_name",
             "system",
             "system_name",
+            "kind",
+            "based_on",
+            "based_on_name",
+            "module_count",
+            "deployment_count",
             "deadline",
             "updated_at",
         ]
 
 
 class ProjectDetailSerializer(serializers.ModelSerializer):
-    client_name = serializers.CharField(source="client.name", read_only=True)
+    client_name = serializers.CharField(source="client.name", read_only=True, default="")
     system_name = serializers.CharField(source="system.name", read_only=True, default="")
+    based_on_name = serializers.CharField(source="based_on.name", read_only=True, default="")
+    module_count = serializers.IntegerField(source="modules.count", read_only=True)
+    deployment_count = serializers.IntegerField(source="deployments.count", read_only=True)
     project_manager_name = serializers.CharField(
         source="project_manager.full_name", read_only=True, default=""
     )
@@ -110,6 +121,11 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
             "sales_order_reference",
             "system",
             "system_name",
+            "kind",
+            "based_on",
+            "based_on_name",
+            "module_count",
+            "deployment_count",
             "new_system_name",
             "new_system_kind",
             "status",
@@ -139,6 +155,14 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
         return [t.name for t in obj.technologies.all()]
 
     def validate(self, attrs):
+        inst = self.instance
+        kind = attrs.get("kind", inst.kind if inst else "custom")
+        client = attrs.get("client", inst.client if inst else None)
+        if kind == "custom" and client is None:
+            raise serializers.ValidationError({"client": "A custom system needs a client."})
+        based_on = attrs.get("based_on")
+        if inst and based_on and based_on.pk == inst.pk:
+            raise serializers.ValidationError({"based_on": "A system cannot be based on itself."})
         name = (attrs.get("new_system_name") or "").strip()
         if name:
             if attrs.get("system"):

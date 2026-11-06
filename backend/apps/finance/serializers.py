@@ -138,7 +138,7 @@ class InvoiceFromProjectSerializer(serializers.Serializer):
 
         with transaction.atomic():
             invoice = Invoice.objects.create(
-                client=project.client,
+                client=project.client or _require_client(),
                 project=project,
                 sales_order=project.sales_order,
                 issue_date=self.validated_data["issue_date"],
@@ -150,3 +150,9 @@ class InvoiceFromProjectSerializer(serializers.Serializer):
             invoice.refresh_status()
 
         return invoice
+
+
+def _require_client():
+    raise serializers.ValidationError(
+        {"project": "This system has no client, so an invoice cannot be created from it. Create the invoice from the Invoices page instead."}
+    )

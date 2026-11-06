@@ -31,11 +31,11 @@ class ModuleViewSet(viewsets.ModelViewSet):
     permission_classes = [ModuleRolePermission]
     module = "systems"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ["system", "status", "owner"]
+    filterset_fields = ["project", "system", "status", "owner"]
     search_fields = ["name", "description", "system__name"]
     ordering_fields = ["name", "status", "created_at"]
-    ordering = ["system__name", "name"]
-    queryset = Module.objects.select_related("system", "owner")
+    ordering = ["project__name", "name"]
+    queryset = Module.objects.select_related("project", "system", "owner")
 
 
 class DeploymentViewSet(viewsets.ModelViewSet):
@@ -44,8 +44,8 @@ class DeploymentViewSet(viewsets.ModelViewSet):
     module = "systems"
     http_method_names = ["get", "post", "patch", "head", "options"]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ["system", "client", "status"]
+    filterset_fields = ["project", "system", "client", "status"]
     search_fields = ["system__name", "client__name", "environment_url", "host"]
     ordering_fields = ["started_on", "created_at", "status"]
-    ordering = ["system__name", "client__name"]
-    queryset = Deployment.objects.select_related("system", "client")
+    ordering = ["project__name", "client__name"]
+    queryset = Deployment.objects.select_related("project", "system", "client")

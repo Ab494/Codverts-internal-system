@@ -81,7 +81,7 @@ class DashboardSummaryView(APIView):
                     {
                         "id": p.id,
                         "name": p.name,
-                        "client_name": p.client.name,
+                        "client_name": p.client.name if p.client else "",
                         "status": p.status,
                         "priority": p.priority,
                         "deadline": p.deadline,

@@ -28,7 +28,10 @@ class Project(models.Model):
 
     name = models.CharField(max_length=150)
     slug = models.SlugField(max_length=160, unique=True, blank=True)
-    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="projects")
+    client = models.ForeignKey(
+        Client, null=True, blank=True, on_delete=models.CASCADE, related_name="projects",
+        help_text="Required for custom systems. SaaS platforms have subscribers instead.",
+    )
     system = models.ForeignKey(
         "systems.System", null=True, blank=True, on_delete=models.SET_NULL, related_name="projects",
         help_text="The system this project builds or changes.",

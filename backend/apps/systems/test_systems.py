@@ -3,6 +3,7 @@ from rest_framework.test import APITestCase
 
 from apps.accounts.models import Role
 from apps.clients.models import Client
+from apps.projects.models import Project
 
 User = get_user_model()
 
@@ -26,6 +27,7 @@ class SystemApiTests(APITestCase):
         res = self.client.post("/api/v1/systems/", {"name": "Watupos", "kind": "saas"}, format="json")
         self.assertEqual(res.status_code, 201)
         sid = res.data["id"]
+        Project.objects.create(name="Watupos build", client=self.acme, system_id=sid, kind="saas")
         res = self.client.post("/api/v1/system-modules/", {"system": sid, "name": "POS"}, format="json")
         self.assertEqual(res.status_code, 201)
         res = self.client.post(
@@ -34,17 +36,14 @@ class SystemApiTests(APITestCase):
             format="json",
         )
         self.assertEqual(res.status_code, 201)
-        res = self.client.get("/api/v1/systems/")
-        self.assertEqual(res.status_code, 200)
-        row = res.data["results"][0]
+        row = self.client.get("/api/v1/systems/").data["results"][0]
         self.assertEqual(row["module_count"], 1)
         self.assertEqual(row["deployment_count"], 1)
 
     def test_finance_can_read_but_not_write(self):
         self.client.force_authenticate(self.fin)
         self.assertEqual(self.client.get("/api/v1/systems/").status_code, 200)
-        res = self.client.post("/api/v1/systems/", {"name": "X"}, format="json")
-        self.assertEqual(res.status_code, 403)
+        self.assertEqual(self.client.post("/api/v1/systems/", {"name": "X"}, format="json").status_code, 403)
 
     def test_role_without_access_is_denied(self):
         self.client.force_authenticate(self.hr)
@@ -53,10 +52,9 @@ class SystemApiTests(APITestCase):
     def test_plan_on_custom_system_is_rejected(self):
         self.client.force_authenticate(self.pm)
         sid = self.client.post("/api/v1/systems/", {"name": "Bespoke", "kind": "custom"}, format="json").data["id"]
+        Project.objects.create(name="Bespoke build", client=self.acme, system_id=sid)
         res = self.client.post(
-            "/api/v1/system-deployments/",
-            {"system": sid, "client": self.acme.id, "plan": "Pro"},
-            format="json",
+            "/api/v1/system-deployments/", {"system": sid, "client": self.acme.id, "plan": "Pro"}, format="json"
         )
         self.assertEqual(res.status_code, 400)
 

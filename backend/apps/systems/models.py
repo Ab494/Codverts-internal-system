@@ -39,7 +39,9 @@ class Module(models.Model):
         IN_PROGRESS = "in_progress", "In progress"
         LIVE = "live", "Live"
 
-    system = models.ForeignKey(System, on_delete=models.CASCADE, related_name="modules")
+    system = models.ForeignKey(
+        System, null=True, blank=True, on_delete=models.CASCADE, related_name="modules"
+    )
     project = models.ForeignKey(
         "projects.Project", null=True, blank=True, on_delete=models.CASCADE, related_name="modules"
     )
@@ -53,9 +55,10 @@ class Module(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["system__name", "name"]
+        ordering = ["project__name", "name"]
         constraints = [
             models.UniqueConstraint(fields=["system", "name"], name="unique_module_name_per_system"),
+            models.UniqueConstraint(fields=["project", "name"], name="unique_module_name_per_project"),
         ]
 
     def __str__(self):
@@ -68,7 +71,9 @@ class Deployment(models.Model):
         SUSPENDED = "suspended", "Suspended"
         DECOMMISSIONED = "decommissioned", "Decommissioned"
 
-    system = models.ForeignKey(System, on_delete=models.CASCADE, related_name="deployments")
+    system = models.ForeignKey(
+        System, null=True, blank=True, on_delete=models.CASCADE, related_name="deployments"
+    )
     project = models.ForeignKey(
         "projects.Project", null=True, blank=True, on_delete=models.CASCADE, related_name="deployments"
     )
@@ -84,7 +89,7 @@ class Deployment(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["system__name", "client__name"]
+        ordering = ["project__name", "client__name"]
 
     def __str__(self):
         return f"{self.system.name} @ {self.client.name}"

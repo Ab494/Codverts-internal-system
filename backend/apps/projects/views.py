@@ -18,11 +18,11 @@ from .serializers import (
 class ProjectViewSet(viewsets.ModelViewSet):
     queryset = Project.objects.select_related(
         "client", "sales_order", "project_manager", "system"
-    ).prefetch_related("project_members__user", "technologies")
+    ).prefetch_related("project_members__user", "technologies", "modules", "deployments")
     permission_classes = [ModuleRolePermission]
     module = "projects"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ["status", "priority", "client", "project_manager", "system"]
+    filterset_fields = ["status", "priority", "client", "project_manager", "system", "kind"]
     search_fields = ["name", "client__name"]
     ordering_fields = ["created_at", "deadline", "updated_at"]
     ordering = ["-created_at"]
