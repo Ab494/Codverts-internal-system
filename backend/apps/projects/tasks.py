@@ -61,12 +61,12 @@ class TaskSerializer(serializers.ModelSerializer):
         module = attrs.get("module", inst.module if inst else None)
         if phase and project and phase.project_id != project.id:
             raise serializers.ValidationError({"phase": "This phase belongs to a different project."})
-        if module:
-            if not project or not project.system_id:
-                raise serializers.ValidationError(
-                    {"module": "Link the project to a system before choosing a module."}
-                )
-            if module.system_id != project.system_id:
+        if module and project:
+            if module.project_id is not None:
+                ok = module.project_id == project.id
+            else:  # legacy module that still hangs off a system
+                ok = bool(project.system_id) and module.system_id == project.system_id
+            if not ok:
                 raise serializers.ValidationError({"module": "This module belongs to a different system."})
         return attrs
 
