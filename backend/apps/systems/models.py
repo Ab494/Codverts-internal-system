@@ -62,7 +62,8 @@ class Module(models.Model):
         ]
 
     def __str__(self):
-        return f"{self.system.name} / {self.name}"
+        owner = self.project or self.system
+        return f"{owner.name} / {self.name}" if owner else self.name
 
 
 class Deployment(models.Model):
@@ -92,4 +93,5 @@ class Deployment(models.Model):
         ordering = ["project__name", "client__name"]
 
     def __str__(self):
-        return f"{self.system.name} @ {self.client.name}"
+        owner = self.project or self.system
+        return f"{owner.name if owner else 'No system'} @ {self.client.name}"
