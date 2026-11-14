@@ -11,7 +11,7 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = InvoiceItem
-        fields = ["id", "description", "quantity", "unit_price", "sort_order", "line_total"]
+        fields = ["id", "description", "module", "quantity", "unit_price", "sort_order", "line_total"]
         read_only_fields = ["id"]
 
 
@@ -52,6 +52,7 @@ class InvoiceListSerializer(serializers.ModelSerializer):
             "client",
             "client_name",
             "status",
+            "invoice_type",
             "issue_date",
             "due_date",
             "total",
@@ -64,6 +65,10 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
     items = InvoiceItemSerializer(many=True)
     payments = PaymentSerializer(many=True, read_only=True)
     client_name = serializers.CharField(source="client.name", read_only=True)
+    client_email = serializers.CharField(source="client.email", read_only=True)
+    client_phone = serializers.CharField(source="client.phone", read_only=True)
+    client_address = serializers.CharField(source="client.address", read_only=True)
+    client_website = serializers.CharField(source="client.website", read_only=True)
     project_name = serializers.CharField(source="project.name", read_only=True, default="")
     subtotal = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     discount_amount = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
@@ -78,11 +83,16 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
             "id",
             "client",
             "client_name",
+            "client_email",
+            "client_phone",
+            "client_address",
+            "client_website",
             "project",
             "project_name",
             "sales_order",
             "reference",
             "status",
+            "invoice_type",
             "issue_date",
             "due_date",
             "tax_percent",

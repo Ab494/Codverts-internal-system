@@ -17,6 +17,12 @@ class Invoice(models.Model):
         OVERDUE = "overdue", "Overdue"
         CANCELLED = "cancelled", "Cancelled"
 
+    class InvoiceType(models.TextChoices):
+        NEW_SYSTEM = "new_system", "New system"
+        UPGRADE = "upgrade", "Upgrade"
+        SERVER_RENEWAL = "server_renewal", "Server renewal"
+        OTHER = "other", "Other"
+
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="invoices")
     project = models.ForeignKey(
         Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="invoices"
@@ -26,6 +32,9 @@ class Invoice(models.Model):
     )
     reference = models.CharField(max_length=30, unique=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    invoice_type = models.CharField(
+        max_length=20, choices=InvoiceType.choices, default=InvoiceType.OTHER
+    )
     issue_date = models.DateField()
     due_date = models.DateField()
     tax_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
@@ -108,6 +117,7 @@ class Invoice(models.Model):
 class InvoiceItem(models.Model):
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="items")
     description = models.CharField(max_length=255)
+    module = models.CharField(max_length=100, blank=True)
     quantity = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("1"))
     unit_price = models.DecimalField(max_digits=12, decimal_places=2)
     sort_order = models.PositiveSmallIntegerField(default=0)

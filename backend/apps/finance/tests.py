@@ -101,3 +101,40 @@ class InvoicePermissionTests(TestCase):
         api = APIClient()
         api.force_authenticate(make_user("fin@example.com", role="Finance"))
         self.assertEqual(api.get(URL + "?unlinked=true").status_code, 200)
+
+
+class InvoiceTypeAndModuleTests(TestCase):
+    def setUp(self):
+        self.api = APIClient()
+        self.api.force_authenticate(make_user("admin@example.com", superuser=True))
+        self.client_obj = Client.objects.create(
+            name="Acme Ltd", email="acme@example.com", phone="+254700000000", address="Nairobi"
+        )
+
+    def test_type_module_and_client_details_round_trip(self):
+        response = self.api.post(
+            URL,
+            {
+                "client": self.client_obj.id,
+                "invoice_type": "new_system",
+                "issue_date": "2026-11-14",
+                "due_date": "2026-11-28",
+                "items": [
+                    {"description": "POS", "module": "POS", "quantity": "1", "unit_price": "1000", "sort_order": 0},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        body = response.json()
+        self.assertEqual(body["invoice_type"], "new_system")
+        self.assertEqual(body["items"][0]["module"], "POS")
+        self.assertEqual(body["client_email"], "acme@example.com")
+        self.assertEqual(body["client_phone"], "+254700000000")
+
+    def test_type_defaults_to_other_and_can_be_filtered(self):
+        make_invoice(self.client_obj)
+        response = self.api.get(URL + "?invoice_type=other")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()["results"]), 1)
+        self.assertEqual(len(self.api.get(URL + "?invoice_type=upgrade").json()["results"]), 0)
