@@ -1,10 +1,11 @@
 import { apiClient } from "./api-client";
 import { PaginatedResponse, Project, ProjectDetail, ProjectTechnicalRecord } from "./types";
 
-export async function fetchProjects(search?: string) {
-  const { data } = await apiClient.get<PaginatedResponse<Project>>("/projects/", {
-    params: search ? { search } : undefined,
-  });
+export async function fetchProjects(search?: string, extra?: { kind?: string }) {
+  const params: Record<string, string> = {};
+  if (search) params.search = search;
+  if (extra?.kind) params.kind = extra.kind;
+  const { data } = await apiClient.get<PaginatedResponse<Project>>("/projects/", { params });
   return data;
 }
 
@@ -31,7 +32,9 @@ export async function createProjectFromSalesOrder(
 }
 
 export interface CreateProjectPayload {
-  client: number;
+  client?: number;
+  kind?: string;
+  based_on?: number;
   name: string;
   description?: string;
   priority?: string;

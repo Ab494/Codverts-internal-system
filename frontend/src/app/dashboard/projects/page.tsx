@@ -7,19 +7,23 @@ import { Plus, Search } from "lucide-react";
 import { fetchProjects } from "@/lib/projects-api";
 import { formatDate } from "@/lib/format";
 import { NewProjectModal } from "@/components/new-project-modal";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/field";
+import { Input, Select } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 
-export default function ProjectsPage() {
+const HEADERS = ["Name", "Type", "Client", "Status", "Priority", "Project manager", "Deadline", "Modules", "Deployments"];
+
+export default function SystemsPage() {
   const [showNew, setShowNew] = useState(false);
   const [search, setSearch] = useState("");
+  const [kind, setKind] = useState("");
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ["projects", search],
-    queryFn: () => fetchProjects(search || undefined),
+    queryKey: ["projects", search, kind],
+    queryFn: () => fetchProjects(search || undefined, kind ? { kind } : undefined),
   });
 
   const rows = data?.results ?? [];
@@ -29,16 +33,23 @@ export default function ProjectsPage() {
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
-            <h1 className="text-[19px] font-semibold text-ink">Projects register</h1>
-            <p className="text-[14px] text-muted">Every project, the system it works on and where it stands.</p>
+            <h1 className="text-[19px] font-semibold text-ink">Systems register</h1>
+            <p className="text-[14px] text-muted">
+              Everything Codverts builds: custom systems for clients and our own SaaS platforms.
+            </p>
           </div>
           <Button onClick={() => setShowNew(true)}>
             <Plus className="h-4 w-4" aria-hidden="true" />
-            New project
+            New system
           </Button>
         </header>
 
-        <div className="flex items-center justify-end px-4 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-3 px-4 py-3">
+          <Select value={kind} onChange={(e) => setKind(e.target.value)} className="w-44">
+            <option value="">All types</option>
+            <option value="custom">Custom</option>
+            <option value="saas">SaaS</option>
+          </Select>
           <div className="relative">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
@@ -46,7 +57,7 @@ export default function ProjectsPage() {
             />
             <Input
               type="search"
-              placeholder="Search projects…"
+              placeholder="Search systems…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-64 pl-9"
@@ -55,7 +66,7 @@ export default function ProjectsPage() {
         </div>
 
         {isError ? (
-          <p className="px-4 pb-4 text-[15px] text-red-600">Failed to load projects.</p>
+          <p className="px-4 pb-4 text-[15px] text-red-600">Failed to load systems.</p>
         ) : isLoading ? (
           <div className="space-y-2 px-4 pb-4">
             {[0, 1, 2, 3].map((i) => (
@@ -64,14 +75,17 @@ export default function ProjectsPage() {
           </div>
         ) : rows.length === 0 ? (
           <div className="px-4 pb-4">
-            <EmptyState title="No projects found" description={search ? "Try a different search." : undefined} />
+            <EmptyState
+              title={search || kind ? "No systems found" : "No systems yet"}
+              description={search || kind ? "Try a different search or type." : "Add the first one with New system."}
+            />
           </div>
         ) : (
           <div className="overflow-x-auto border-t border-line">
             <table className="w-full text-left text-[15px]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
-                  {["Name", "Client", "System", "Status", "Priority", "Project manager", "Deadline"].map((h) => (
+                  {HEADERS.map((h) => (
                     <th key={h} className="whitespace-nowrap px-4 py-3 font-medium">
                       {h}
                     </th>
@@ -88,10 +102,17 @@ export default function ProjectsPage() {
                       >
                         {p.name}
                       </Link>
+                      {p.based_on_name && (
+                        <div className="text-[13px] text-muted">based on {p.based_on_name}</div>
+                      )}
                     </td>
-                    <td className="px-4 py-2.5 text-gray-600">{p.client_name}</td>
+                    <td className="px-4 py-2.5">
+                      <Badge tone={p.kind === "saas" ? "brand" : "neutral"} className="text-[13px]">
+                        {p.kind === "saas" ? "SaaS" : "Custom"}
+                      </Badge>
+                    </td>
                     <td className="px-4 py-2.5 text-gray-600">
-                      {p.system_name || <span className="text-gray-400">No system</span>}
+                      {p.client_name || (p.kind === "saas" ? "SaaS platform" : "-")}
                     </td>
                     <td className="px-4 py-2.5">
                       <StatusBadge status={p.status} className="text-[13px]" />
@@ -101,6 +122,8 @@ export default function ProjectsPage() {
                     </td>
                     <td className="px-4 py-2.5 text-gray-600">{p.project_manager_name || "Unassigned"}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-gray-600">{formatDate(p.deadline)}</td>
+                    <td className="px-4 py-2.5 text-gray-600">{p.module_count}</td>
+                    <td className="px-4 py-2.5 text-gray-600">{p.deployment_count}</td>
                   </tr>
                 ))}
               </tbody>
@@ -110,7 +133,7 @@ export default function ProjectsPage() {
 
         {data && rows.length > 0 && (
           <footer className="border-t border-line px-4 py-3 text-[14px] text-muted">
-            Showing {rows.length} of {data.count} projects
+            Showing {rows.length} of {data.count} systems
           </footer>
         )}
       </section>
