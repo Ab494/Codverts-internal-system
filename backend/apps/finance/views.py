@@ -4,6 +4,7 @@ from rest_framework.decorators import action
 from apps.accounts.permissions import ModuleRolePermission
 from rest_framework.response import Response
 
+from .filters import InvoiceFilter
 from .models import Invoice, Payment
 from .serializers import (
     InvoiceDetailSerializer,
@@ -20,7 +21,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     permission_classes = [ModuleRolePermission]
     module = "finance"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ["status", "client", "project"]
+    filterset_class = InvoiceFilter
     search_fields = ["reference", "client__name"]
     ordering_fields = ["issue_date", "due_date", "created_at"]
     ordering = ["-issue_date"]
