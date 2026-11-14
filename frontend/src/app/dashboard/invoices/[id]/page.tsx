@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { buttonClass } from "@/components/ui/button";
 import { fetchInvoice, recordPayment } from "@/lib/finance-api";
 
 export default function InvoiceDetailPage() {
@@ -42,7 +44,12 @@ export default function InvoiceDetailPage() {
 
   return (
     <div className="p-8">
-      <h1 className="mb-1 text-xl font-semibold text-gray-900">{invoice.reference}</h1>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-gray-900">{invoice.reference}</h1>
+        <Link href={`/dashboard/invoices/${invoice.id}/print`} className={buttonClass("secondary")}>
+          Print / PDF
+        </Link>
+      </div>
       <p className="mb-6 text-sm text-gray-500">
         {invoice.client_name}
         {invoice.project_name ? ` / ${invoice.project_name}` : ""}
