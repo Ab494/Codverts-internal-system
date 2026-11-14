@@ -45,11 +45,12 @@ export default function NewClientPage() {
       >
         <div>
           <label className="mb-1 block text-sm font-medium text-gray-700">
-            Name
+            Company name
           </label>
           <input
             name="name"
             required
+            placeholder="e.g. Acme Ltd"
             value={form.name}
             onChange={handleChange}
             className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none"
