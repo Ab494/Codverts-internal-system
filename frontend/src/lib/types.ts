@@ -164,9 +164,12 @@ export interface ProjectDetail extends Project {
   created_at: string;
 }
 
+export type InvoiceType = "new_system" | "upgrade" | "server_renewal" | "other";
+
 export interface InvoiceItem {
   id?: number;
   description: string;
+  module?: string;
   quantity: string;
   unit_price: string;
   sort_order: number;
@@ -190,6 +193,7 @@ export interface Invoice {
   client: number;
   client_name: string;
   status: "draft" | "unpaid" | "partly_paid" | "paid" | "overdue" | "cancelled";
+  invoice_type: InvoiceType;
   issue_date: string;
   due_date: string;
   total: string;
@@ -198,6 +202,10 @@ export interface Invoice {
 }
 
 export interface InvoiceDetail extends Invoice {
+  client_email: string;
+  client_phone: string;
+  client_address: string;
+  client_website: string;
   project: number | null;
   project_name: string;
   sales_order: number | null;
