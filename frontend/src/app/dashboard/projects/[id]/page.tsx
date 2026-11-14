@@ -20,6 +20,8 @@ import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { HandoverPanel } from "@/components/handover-panel";
 import { ProjectTasks } from "@/components/project-tasks";
 import { PhasesPanel } from "@/components/phases-panel";
+import { ProjectModulesPanel } from "@/components/project-modules-panel";
+import { ProjectDeploymentsPanel } from "@/components/project-deployments-panel";
 
 const PRIORITY_TONE = {
   low: "neutral",
@@ -157,6 +159,8 @@ export default function ProjectDetailPage() {
 
   const tabs = [
     { key: "overview", label: "Overview" },
+    { key: "modules", label: `Modules (${project.module_count ?? 0})` },
+    { key: "deployments", label: `Deployments (${project.deployment_count ?? 0})` },
     { key: "phases", label: "Phases" },
     ...(me?.modules.includes("tasks") ? [{ key: "tasks", label: "Tasks" }] : []),
     { key: "team", label: "Team" },
@@ -192,12 +196,22 @@ export default function ProjectDetailPage() {
         <div className="min-w-0">
           <h1 className="text-[26px] font-semibold leading-tight text-ink">{project.name}</h1>
           <p className="mt-0.5 text-[16px] text-gray-600">
-            {project.client_name}
-            {project.system_name && <span className="text-muted"> · {project.system_name}</span>}
+            {project.client_name || (project.kind === "saas" ? "SaaS platform" : "No client")}
+            {project.based_on_name && (
+              <span className="text-muted">
+                {" · based on "}
+                <Link href={`/dashboard/projects/${project.based_on}`} className="hover:text-ink hover:underline">
+                  {project.based_on_name}
+                </Link>
+              </span>
+            )}
           </p>
           {meta && <p className="mt-1 text-[14px] text-muted">{meta}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <StatusBadge status={project.status} className="px-3 py-1 text-[14px]" />
+            <Badge tone={project.kind === "saas" ? "brand" : "neutral"} className="text-[13px]">
+              {project.kind === "saas" ? "SaaS" : "Custom"}
+            </Badge>
             <Badge tone={PRIORITY_TONE[project.priority as keyof typeof PRIORITY_TONE] ?? "neutral"} className="text-[13px]">
               {cap(project.priority)} priority
             </Badge>
@@ -301,6 +315,10 @@ export default function ProjectDetailPage() {
           </>
         )}
         {active === "phases" && <PhasesPanel projectId={id} />}
+        {active === "modules" && <ProjectModulesPanel projectId={id} />}
+        {active === "deployments" && (
+          <ProjectDeploymentsPanel projectId={id} isSaas={project.kind === "saas"} />
+        )}
         {active === "tasks" && <ProjectTasks projectId={id} />}
         {active === "team" && <ProjectTeam project={project} />}
         {active === "requirements" && <ProjectRequirements project={project} />}

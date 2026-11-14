@@ -135,6 +135,11 @@ export interface Project {
   project_manager_name: string;
   system: number | null;
   system_name: string;
+  kind: "custom" | "saas";
+  based_on: number | null;
+  based_on_name: string;
+  module_count: number;
+  deployment_count: number;
   deadline: string | null;
   updated_at: string;
 }
