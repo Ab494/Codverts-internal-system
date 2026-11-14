@@ -1,15 +1,39 @@
 import { apiClient } from "./api-client";
 import { InvoiceDetail, Invoice, InvoiceItem, PaginatedResponse, Payment } from "./types";
 
-export async function fetchInvoices(search?: string) {
-  const { data } = await apiClient.get<PaginatedResponse<Invoice>>("/invoices/", {
-    params: search ? { search } : undefined,
-  });
+export interface InvoiceListParams {
+  search?: string;
+  unlinked?: boolean;
+  client?: number;
+  status?: string;
+  page?: number;
+  ordering?: string;
+}
+
+/** Accepts a plain search string (old call style) or a params object. */
+export async function fetchInvoices(arg?: string | InvoiceListParams) {
+  const params: InvoiceListParams = typeof arg === "string" ? (arg ? { search: arg } : {}) : (arg ?? {});
+  const { data } = await apiClient.get<PaginatedResponse<Invoice>>("/invoices/", { params });
   return data;
 }
 
 export async function fetchInvoice(id: number) {
   const { data } = await apiClient.get<InvoiceDetail>(`/invoices/${id}/`);
+  return data;
+}
+
+export interface CreateInvoicePayload {
+  client: number;
+  issue_date: string;
+  due_date: string;
+  tax_percent?: string;
+  discount_percent?: string;
+  notes?: string;
+  items: InvoiceItem[];
+}
+
+export async function createInvoice(payload: CreateInvoicePayload) {
+  const { data } = await apiClient.post<InvoiceDetail>("/invoices/", payload);
   return data;
 }
 

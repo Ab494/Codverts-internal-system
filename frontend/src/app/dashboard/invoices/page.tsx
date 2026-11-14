@@ -5,6 +5,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { buttonClass } from "@/components/ui/button";
 import { fetchInvoices } from "@/lib/finance-api";
 
 export default function InvoicesPage() {
@@ -17,7 +18,12 @@ export default function InvoicesPage() {
 
   return (
     <div className="p-8">
-      <h1 className="mb-6 text-xl font-semibold text-gray-900">Invoices</h1>
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-gray-900">Invoices</h1>
+        <Link href="/dashboard/invoices/new" className={buttonClass("primary")}>
+          New invoice
+        </Link>
+      </div>
 
       <input
         type="text"
