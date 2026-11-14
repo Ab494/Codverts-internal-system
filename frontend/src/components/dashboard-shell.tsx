@@ -47,16 +47,9 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales", icon: ShoppingCart },
   {
     label: "Systems",
-    href: "/dashboard/systems",
-    module: "systems",
-    icon: Boxes,
-    section: "Delivery",
-  },
-  {
-    label: "Projects",
     href: "/dashboard/projects",
     module: "projects",
-    icon: FolderKanban,
+    icon: Boxes,
     section: "Delivery",
   },
   {
