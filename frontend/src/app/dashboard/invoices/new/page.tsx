@@ -3,20 +3,44 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { ClientSelect } from "@/components/client-select";
 import { Button, buttonClass } from "@/components/ui/button";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { fetchClient } from "@/lib/clients-api";
 import { createInvoice } from "@/lib/finance-api";
 import { firstError } from "@/lib/errors";
 import { formatMoney } from "@/lib/format";
-import { InvoiceItem } from "@/lib/types";
+import { CORE_MODULES } from "@/lib/project-parts-api";
+import { InvoiceItem, InvoiceType } from "@/lib/types";
 
-const emptyItem = (): InvoiceItem => ({ description: "", quantity: "1", unit_price: "0", sort_order: 0 });
+const TYPE_OPTIONS: { value: InvoiceType; label: string }[] = [
+  { value: "new_system", label: "New system" },
+  { value: "upgrade", label: "Upgrade" },
+  { value: "server_renewal", label: "Server renewal" },
+  { value: "other", label: "Other" },
+];
+
+const GRID = "sm:grid-cols-[1fr_11rem_5rem_8rem_7rem_2.5rem]";
+
+const emptyItem = (): InvoiceItem => ({
+  description: "",
+  module: "",
+  quantity: "1",
+  unit_price: "0",
+  sort_order: 0,
+});
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const lineTotal = (i: InvoiceItem) => (Number(i.quantity) || 0) * (Number(i.unit_price) || 0);
+
+/** Add days to a YYYY-MM-DD string using UTC, so the local timezone cannot shift the date. */
+function addDays(from: string, days: number) {
+  const d = new Date(`${from}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
 
 export default function NewInvoicePage() {
   const router = useRouter();
@@ -24,6 +48,7 @@ export default function NewInvoicePage() {
   const today = new Date().toISOString().slice(0, 10);
 
   const [client, setClient] = useState("");
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>("new_system");
   const [issueDate, setIssueDate] = useState(today);
   const [dueDate, setDueDate] = useState("");
   const [taxPercent, setTaxPercent] = useState("0");
@@ -31,6 +56,12 @@ export default function NewInvoicePage() {
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<InvoiceItem[]>([emptyItem()]);
   const [error, setError] = useState("");
+
+  const { data: clientDetail } = useQuery({
+    queryKey: ["client", client],
+    queryFn: () => fetchClient(Number(client)),
+    enabled: !!client,
+  });
 
   // Same arithmetic as the Invoice model, so the preview matches what is saved.
   const totals = useMemo(() => {
@@ -44,12 +75,13 @@ export default function NewInvoicePage() {
     mutationFn: () =>
       createInvoice({
         client: Number(client),
+        invoice_type: invoiceType,
         issue_date: issueDate,
         due_date: dueDate,
         tax_percent: taxPercent || "0",
         discount_percent: discountPercent || "0",
         notes,
-        items: items.map((item, idx) => ({ ...item, sort_order: idx })),
+        items: items.map((item, idx) => ({ ...item, module: item.module ?? "", sort_order: idx })),
       }),
     onSuccess: (invoice) => {
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
@@ -60,6 +92,17 @@ export default function NewInvoicePage() {
 
   function updateItem(index: number, field: keyof InvoiceItem, value: string) {
     setItems((prev) => prev.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
+  }
+
+  function addCoreModules() {
+    setItems((prev) => {
+      // Drop the untouched starter row so the list does not begin with an empty line.
+      const base = prev.length === 1 && !prev[0].description && Number(prev[0].unit_price) === 0 ? [] : prev;
+      const added = CORE_MODULES.filter((m) => !base.some((i) => i.module === m)).map(
+        (m): InvoiceItem => ({ description: m, module: m, quantity: "1", unit_price: "0", sort_order: 0 }),
+      );
+      return [...base, ...added];
+    });
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -86,28 +129,84 @@ export default function NewInvoicePage() {
         </header>
 
         <form onSubmit={handleSubmit} className="space-y-5 p-4">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Client">
               <ClientSelect value={client} onChange={setClient} />
             </Field>
-            <Field label="Issue date">
-              <Input type="date" required value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
-            </Field>
-            <Field label="Due date">
-              <Input type="date" required value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            <Field label="Invoice type">
+              <Select value={invoiceType} onChange={(e) => setInvoiceType(e.target.value as InvoiceType)}>
+                {TYPE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
             </Field>
           </div>
 
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-sm font-medium text-gray-700">Line items</h2>
-              <Button variant="secondary" size="sm" onClick={() => setItems((p) => [...p, emptyItem()])}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                Add item
-              </Button>
+          {clientDetail && (
+            <dl className="grid gap-x-6 gap-y-1 rounded-card border border-line bg-gray-50 p-3 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-muted">Company</dt>
+                <dd className="text-ink">{clientDetail.name}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Email</dt>
+                <dd className="text-ink">{clientDetail.email || "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Phone</dt>
+                <dd className="text-ink">{clientDetail.phone || "-"}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted">Address</dt>
+                <dd className="text-ink">{clientDetail.address || "-"}</dd>
+              </div>
+            </dl>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Issue date">
+              <Input type="date" required value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
+            </Field>
+            <div>
+              <Field label="Due date">
+                <Input type="date" required value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              </Field>
+              <div className="mt-1.5 flex gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setDueDate(addDays(issueDate, 14))}>
+                  14 days
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setDueDate(addDays(issueDate, 30))}>
+                  30 days
+                </Button>
+              </div>
             </div>
-            <div className="mb-1 hidden grid-cols-[1fr_6rem_9rem_8rem_2.5rem] gap-2 px-1 text-xs font-medium text-muted sm:grid">
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-gray-700">Line items</h2>
+              <div className="flex gap-2">
+                {invoiceType === "new_system" && (
+                  <Button variant="secondary" size="sm" onClick={addCoreModules}>
+                    Add core modules
+                  </Button>
+                )}
+                <Button variant="secondary" size="sm" onClick={() => setItems((p) => [...p, emptyItem()])}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add item
+                </Button>
+              </div>
+            </div>
+            <datalist id="core-modules">
+              {CORE_MODULES.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            <div className={`mb-1 hidden gap-2 px-1 text-xs font-medium text-muted sm:grid ${GRID}`}>
               <span>Description</span>
+              <span>Module</span>
               <span>Qty</span>
               <span>Unit price</span>
               <span className="text-right">Line total</span>
@@ -115,12 +214,19 @@ export default function NewInvoicePage() {
             </div>
             <div className="space-y-2">
               {items.map((item, idx) => (
-                <div key={idx} className="grid items-center gap-2 sm:grid-cols-[1fr_6rem_9rem_8rem_2.5rem]">
+                <div key={idx} className={`grid items-center gap-2 ${GRID}`}>
                   <Input
                     placeholder="Description"
                     required
                     value={item.description}
                     onChange={(e) => updateItem(idx, "description", e.target.value)}
+                  />
+                  <Input
+                    list="core-modules"
+                    placeholder="Module (optional)"
+                    aria-label="Module"
+                    value={item.module ?? ""}
+                    onChange={(e) => updateItem(idx, "module", e.target.value)}
                   />
                   <Input
                     type="number"

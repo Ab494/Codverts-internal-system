@@ -1,5 +1,5 @@
 import { apiClient } from "./api-client";
-import { InvoiceDetail, Invoice, InvoiceItem, PaginatedResponse, Payment } from "./types";
+import { InvoiceDetail, Invoice, InvoiceItem, InvoiceType, PaginatedResponse, Payment } from "./types";
 
 export interface InvoiceListParams {
   search?: string;
@@ -24,6 +24,7 @@ export async function fetchInvoice(id: number) {
 
 export interface CreateInvoicePayload {
   client: number;
+  invoice_type?: InvoiceType;
   issue_date: string;
   due_date: string;
   tax_percent?: string;
