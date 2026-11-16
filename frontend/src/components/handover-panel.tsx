@@ -19,7 +19,6 @@ import {
   updateHandover,
 } from "@/lib/handover-api";
 import { PersonSelect } from "@/components/team-pickers";
-import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -34,6 +33,11 @@ const ACCESS_TYPES: Record<string, string> = {
   repository: "Code repository",
   domain: "Domain / DNS",
   third_party: "Third-party service",
+  application: "Production site",
+  staging: "Staging site",
+  email_gateway: "Email gateway",
+  sms_gateway: "SMS gateway",
+  deployment: "Deployment & docs",
   other: "Other",
 };
 
@@ -237,6 +241,7 @@ function AccessForm({
     access_type: access?.access_type ?? "hosting_panel",
     label: access?.label ?? "",
     url: access?.url ?? "",
+    host: access?.host ?? "",
     username: access?.username ?? "",
     password: "",
     clear_password: false,
@@ -253,6 +258,7 @@ function AccessForm({
         access_type: f.access_type,
         label: f.label,
         url: f.url,
+        host: f.host,
         username: f.username,
         received_from: f.received_from,
         received_via: f.received_via,
@@ -295,6 +301,10 @@ function AccessForm({
         <label className="sm:col-span-2">
           <span className="text-gray-600">URL</span>
           <input type="url" value={f.url} onChange={(e) => set("url", e.target.value)} className={INPUT} placeholder="https://…" />
+        </label>
+        <label>
+          <span className="text-gray-600">Host / IP</span>
+          <input value={f.host} onChange={(e) => set("host", e.target.value)} className={INPUT} placeholder="Server name, IP or hostname" />
         </label>
         <label>
           <span className="text-gray-600">Username</span>
@@ -422,6 +432,7 @@ function AccessRow({
               {access.url}
             </a>
           )}
+          {access.host && <p className="text-gray-600">Host: {access.host}</p>}
           <p className="text-gray-600">
             {access.username ? `User: ${access.username}` : "No username"}
             {access.received_from ? ` · from ${access.received_from}` : ""}
@@ -516,13 +527,8 @@ export function AccessPanel({ projectId }: { projectId: number }) {
 
   return (
     <div className={CARD}>
-      <h2 className="mb-4 font-semibold text-gray-900">Access</h2>
-      <div className="mb-6">
-        <TechnicalRecordPanel projectId={projectId} embedded />
-      </div>
-      <div className="border-t border-line pt-4">
       <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-gray-700">Logins</h3>
+        <h2 className="font-semibold text-gray-900">Access</h2>
         {editing === null && (
           <button type="button" onClick={() => setEditing("new")} className="text-xs text-blue-600 hover:underline">
             Add access
@@ -582,7 +588,6 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           />
         ))}
       </ul>
-      </div>
     </div>
   );
 }
