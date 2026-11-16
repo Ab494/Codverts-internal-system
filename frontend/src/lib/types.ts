@@ -371,6 +371,10 @@ export interface ProjectAccess {
   notes: string;
   has_secret: boolean;
   secret_updated_at: string | null;
+  in_handover: boolean;
+  handed_over_at: string | null;
+  handed_over_to: number | null;
+  handed_over_to_name: string;
   updated_at: string;
 }
 

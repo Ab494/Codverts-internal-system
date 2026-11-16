@@ -57,3 +57,12 @@ export async function revealPassword(id: number) {
   const { data } = await apiClient.post<{ password: string }>(`/project-access/${id}/reveal/`);
   return data;
 }
+
+export async function handOverAccesses(projectId: number, ids: number[], to: number | null) {
+  const { data } = await apiClient.post<{ handed_over: number }>("/project-access/hand-over/", {
+    project: projectId,
+    ids,
+    to,
+  });
+  return data;
+}
