@@ -138,12 +138,7 @@ export default function SystemDetailPage() {
     { key: "phases", label: "Phases" },
     ...(canTasks ? [{ key: "tasks", label: "Tasks" }] : []),
     { key: "team", label: "Team" },
-    ...(canTech
-      ? [
-          { key: "handover", label: "Handover" },
-          { key: "technical", label: "Technical" },
-        ]
-      : []),
+    ...(canTech ? [{ key: "access", label: "Access" }] : []),
   ];
   const active = tabs.some((t) => t.key === tab) ? tab : "overview";
 
@@ -319,8 +314,12 @@ export default function SystemDetailPage() {
         {active === "phases" && <PhasesPanel projectId={id} />}
         {active === "tasks" && <ProjectTasks projectId={id} />}
         {active === "team" && <ProjectTeam project={project} />}
-        {active === "handover" && <HandoverPanel projectId={id} />}
-        {active === "technical" && <TechnicalRecordPanel projectId={id} />}
+        {active === "access" && (
+          <div className="space-y-6">
+            <TechnicalRecordPanel projectId={id} />
+            <HandoverPanel projectId={id} />
+          </div>
+        )}
       </div>
 
       {showInvoice && <CreateInvoiceModal projectId={id} onClose={() => setShowInvoice(false)} />}
