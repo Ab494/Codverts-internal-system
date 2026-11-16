@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
 import {
   apiErrorText,
   fetchTechnicalRecord,
@@ -88,9 +89,9 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
           <h2 className="font-semibold text-gray-900">Technical details</h2>
         )}
         {!editing && !isLoading && !isError && (
-          <button type="button" onClick={startEdit} className="text-xs text-blue-600 hover:underline">
+          <Button variant="info" onClick={startEdit}>
             {record ? "Edit" : "Add details"}
-          </button>
+          </Button>
         )}
       </div>
 

@@ -21,6 +21,7 @@ import {
 import { PersonSelect } from "@/components/team-pickers";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -540,9 +541,9 @@ export function AccessPanel({ projectId }: { projectId: number }) {
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-gray-700">Access details</h3>
         {editing === null && (
-          <button type="button" onClick={() => setEditing("new")} className="text-xs text-blue-600 hover:underline">
+          <Button variant="info" onClick={() => setEditing("new")}>
             Add access
-          </button>
+          </Button>
         )}
       </div>
       <p className="mb-3 text-gray-500">
