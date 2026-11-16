@@ -42,7 +42,7 @@ export function StatTile({
     <>
       <div className="relative min-w-0 flex-1 p-4 text-left">
         <Icon className="absolute right-3 top-3 h-12 w-12 opacity-20" aria-hidden="true" />
-        <div className={cn("font-bold leading-tight", compact ? "truncate pr-10 text-[20px]" : "text-[28px]")}>
+        <div className={cn("font-bold leading-tight", compact ? "break-words pr-10 text-[20px]" : "text-[28px]")}>
           {value}
         </div>
         <div className="mt-1 text-[14px]">{label}</div>
