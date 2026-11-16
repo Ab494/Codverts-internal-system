@@ -17,7 +17,6 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
-import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { AccessPanel, HandoverPanel } from "@/components/handover-panel";
 import { ProjectTasks } from "@/components/project-tasks";
 import { PhasesPanel } from "@/components/phases-panel";
@@ -319,12 +318,7 @@ export default function SystemDetailPage() {
         {active === "phases" && <PhasesPanel projectId={id} />}
         {active === "tasks" && <ProjectTasks projectId={id} />}
         {active === "team" && <ProjectTeam project={project} />}
-        {active === "access" && (
-          <div className="space-y-6">
-            <TechnicalRecordPanel projectId={id} />
-            <AccessPanel projectId={id} />
-          </div>
-        )}
+        {active === "access" && <AccessPanel projectId={id} />}
         {active === "handover" && <HandoverPanel projectId={id} />}
       </div>
 

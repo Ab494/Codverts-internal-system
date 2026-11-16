@@ -19,6 +19,7 @@ import {
   updateHandover,
 } from "@/lib/handover-api";
 import { PersonSelect } from "@/components/team-pickers";
+import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -515,8 +516,13 @@ export function AccessPanel({ projectId }: { projectId: number }) {
 
   return (
     <div className={CARD}>
+      <h2 className="mb-4 font-semibold text-gray-900">Access</h2>
+      <div className="mb-6">
+        <TechnicalRecordPanel projectId={projectId} embedded />
+      </div>
+      <div className="border-t border-line pt-4">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-semibold text-gray-900">Access</h2>
+        <h3 className="text-gray-700">Logins</h3>
         {editing === null && (
           <button type="button" onClick={() => setEditing("new")} className="text-xs text-blue-600 hover:underline">
             Add access
@@ -576,6 +582,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           />
         ))}
       </ul>
+      </div>
     </div>
   );
 }
