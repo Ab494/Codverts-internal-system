@@ -244,6 +244,12 @@ class ProjectAccess(models.Model):
     received_on = models.DateField(null=True, blank=True)
     received_via = models.CharField(max_length=20, choices=ReceivedVia.choices, blank=True)
     verified_on = models.DateField(null=True, blank=True, help_text="Last date this access was tested.")
+    in_handover = models.BooleanField(default=False, help_text="Ticked to be handed over.")
+    handed_over_at = models.DateTimeField(null=True, blank=True, editable=False)
+    handed_over_to = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", editable=False,
+    )
     secret_encrypted = models.TextField(blank=True, editable=False)
     secret_updated_at = models.DateTimeField(null=True, blank=True, editable=False)
     secret_updated_by = models.ForeignKey(

@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
@@ -37,6 +38,7 @@ class ProjectAccessSerializer(serializers.ModelSerializer):
     )
     clear_password = serializers.BooleanField(write_only=True, required=False)
     has_secret = serializers.SerializerMethodField()
+    handed_over_to_name = serializers.SerializerMethodField()
 
     class Meta:
         model = ProjectAccess
@@ -44,9 +46,13 @@ class ProjectAccessSerializer(serializers.ModelSerializer):
             "id", "project", "project_name", "access_type", "label", "url", "username",
             "credentials_reference", "received_from", "received_on", "received_via",
             "verified_on", "notes", "password", "clear_password", "has_secret", "secret_updated_at",
+            "in_handover", "handed_over_at", "handed_over_to", "handed_over_to_name",
             "updated_by", "created_at", "updated_at",
         ]
-        read_only_fields = ["secret_updated_at", "updated_by", "created_at", "updated_at"]
+        read_only_fields = [
+            "secret_updated_at", "handed_over_at", "handed_over_to",
+            "updated_by", "created_at", "updated_at",
+        ]
 
     def validate_credentials_reference(self, value):
         return _reject_secrets(value)
@@ -56,6 +62,9 @@ class ProjectAccessSerializer(serializers.ModelSerializer):
 
     def get_has_secret(self, obj):
         return bool(obj.secret_encrypted)
+
+    def get_handed_over_to_name(self, obj):
+        return obj.handed_over_to.full_name if obj.handed_over_to else ""
 
     def _secret_changes(self, validated_data):
         password = validated_data.pop("password", "")
@@ -157,6 +166,32 @@ class ProjectAccessViewSet(_TechnicalBase):
             return True
         handover = getattr(access.project, "handover", None)
         return bool(handover and user.id in (handover.received_by_id, handover.from_user_id))
+
+    @action(detail=False, methods=["post"], url_path="hand-over")
+    def hand_over(self, request):
+        try:
+            project_id = int(request.data.get("project"))
+            ids = {int(i) for i in (request.data.get("ids") or [])}
+        except (TypeError, ValueError):
+            raise ValidationError("Send the system and the ticked access ids.")
+        if not ids:
+            raise ValidationError("Tick at least one access to hand over.")
+        rows = ProjectAccess.objects.filter(project_id=project_id, id__in=ids)
+        if rows.count() != len(ids):
+            raise ValidationError("Some ticked accesses do not belong to this system.")
+        to_id = request.data.get("to")
+        if to_id in (None, ""):
+            handover = ProjectHandover.objects.filter(project_id=project_id).first()
+            to_id = handover.received_by_id if handover else None
+        elif not get_user_model().objects.filter(pk=to_id).exists():
+            raise ValidationError("That person does not exist.")
+        count = rows.update(
+            in_handover=True,
+            handed_over_at=timezone.now(),
+            handed_over_to_id=to_id,
+            updated_by=request.user,
+        )
+        return Response({"handed_over": count})
 
     @action(detail=True, methods=["post"])
     def reveal(self, request, pk=None):
