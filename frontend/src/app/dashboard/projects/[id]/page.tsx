@@ -139,7 +139,7 @@ export default function SystemDetailPage() {
     { key: "team", label: "Team" },
     ...(canTech
       ? [
-          { key: "access", label: "Access" },
+          { key: "access", label: "Technical details" },
           { key: "handover", label: "Handover" },
         ]
       : []),

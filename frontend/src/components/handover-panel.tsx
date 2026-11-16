@@ -230,16 +230,18 @@ function SentView({ handover, isReceiver, onChanged }: { handover: ProjectHandov
 function AccessForm({
   projectId,
   access,
+  preset,
   onDone,
 }: {
   projectId: number;
   access: ProjectAccess | null;
+  preset?: { access_type: string; label: string } | null;
   onDone: () => void;
 }) {
   const qc = useQueryClient();
   const [f, setF] = useState({
-    access_type: access?.access_type ?? "hosting_panel",
-    label: access?.label ?? "",
+    access_type: access?.access_type ?? preset?.access_type ?? "hosting_panel",
+    label: access?.label ?? preset?.label ?? "",
     url: access?.url ?? "",
     host: access?.host ?? "",
     username: access?.username ?? "",
@@ -500,6 +502,7 @@ function AccessRow({
 export function AccessPanel({ projectId }: { projectId: number }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
+  const [preset, setPreset] = useState<{ access_type: string; label: string } | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [recipient, setRecipient] = useState("");
 
@@ -528,7 +531,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
   return (
     <div className={CARD}>
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-semibold text-gray-900">Access</h2>
+        <h2 className="font-semibold text-gray-900">Technical details</h2>
         {editing === null && (
           <button type="button" onClick={() => setEditing("new")} className="text-xs text-blue-600 hover:underline">
             Add access
@@ -540,10 +543,14 @@ export function AccessPanel({ projectId }: { projectId: number }) {
       </p>
       {editing !== null && (
         <AccessForm
-          key={editing === "new" ? "new" : editing.id}
+          key={editing === "new" ? `new-${preset?.access_type ?? ""}` : editing.id}
           projectId={projectId}
           access={editing === "new" ? null : editing}
-          onDone={() => setEditing(null)}
+          preset={editing === "new" ? preset : null}
+          onDone={() => {
+            setEditing(null);
+            setPreset(null);
+          }}
         />
       )}
       {isLoading && <p className="text-gray-400">Loading…</p>}
@@ -588,6 +595,33 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           />
         ))}
       </ul>
+      {accesses && editing === null && (() => {
+        const STANDARD = ["application", "domain", "ssh", "hosting_panel", "database", "repository", "email_gateway", "sms_gateway", "staging", "deployment"];
+        const missing = STANDARD.filter((t) => !accesses.some((a) => a.access_type === t));
+        if (missing.length === 0) return null;
+        return (
+          <div className="mt-4 border-t border-line pt-3">
+            <p className="mb-2 text-xs text-gray-500">Not recorded yet</p>
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {missing.map((t) => (
+                <li key={t} className="flex items-center justify-between rounded-md border border-dashed border-gray-300 px-3 py-2">
+                  <span className="text-gray-500">{ACCESS_TYPES[t]}</span>
+                  <button
+                    type="button"
+                    className="text-xs text-blue-600 hover:underline"
+                    onClick={() => {
+                      setPreset({ access_type: t, label: ACCESS_TYPES[t] });
+                      setEditing("new");
+                    }}
+                  >
+                    Add
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })()}
     </div>
   );
 }
