@@ -32,6 +32,7 @@ const FIELDS: FieldDef[] = [
   { key: "application_url", label: "Application URL", type: "url" },
   { key: "staging_url", label: "Staging URL", type: "url" },
   { key: "hosting_provider", label: "Hosting provider" },
+  { key: "hosting_panel", label: "Hosting panel" },
   { key: "server_name", label: "Server name" },
   { key: "server_ip", label: "Server IP" },
   { key: "database", label: "Database" },
@@ -39,6 +40,7 @@ const FIELDS: FieldDef[] = [
   { key: "deployment_method", label: "Deployment method", type: "select" },
   { key: "documentation_url", label: "Documentation link", type: "url" },
   { key: "documentation", label: "Technical documentation", type: "textarea", wide: true },
+  { key: "credentials_reference", label: "Credentials reference", wide: true },
 ];
 
 const INPUT = "mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm";
@@ -80,7 +82,7 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
     <div className={embedded ? "text-sm" : "rounded-card border border-line bg-surface p-5 text-sm"}>
       <div className="mb-3 flex items-center justify-between">
         {embedded ? (
-          <h3 className="text-gray-700">Server &amp; hosting</h3>
+          <h3 className="text-gray-700">Technical details</h3>
         ) : (
           <h2 className="font-semibold text-gray-900">Technical details</h2>
         )}

@@ -19,6 +19,7 @@ import {
   updateHandover,
 } from "@/lib/handover-api";
 import { PersonSelect } from "@/components/team-pickers";
+import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -530,8 +531,13 @@ export function AccessPanel({ projectId }: { projectId: number }) {
 
   return (
     <div className={CARD}>
+      <h2 className="mb-4 font-semibold text-gray-900">Technical details</h2>
+      <div className="mb-6">
+        <TechnicalRecordPanel projectId={projectId} embedded />
+      </div>
+      <div className="border-t border-line pt-4">
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-semibold text-gray-900">Technical details</h2>
+        <h3 className="text-gray-700">Access details</h3>
         {editing === null && (
           <button type="button" onClick={() => setEditing("new")} className="text-xs text-blue-600 hover:underline">
             Add access
@@ -595,33 +601,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           />
         ))}
       </ul>
-      {accesses && editing === null && (() => {
-        const STANDARD = ["application", "domain", "ssh", "hosting_panel", "database", "repository", "email_gateway", "sms_gateway", "staging", "deployment"];
-        const missing = STANDARD.filter((t) => !accesses.some((a) => a.access_type === t));
-        if (missing.length === 0) return null;
-        return (
-          <div className="mt-4 border-t border-line pt-3">
-            <p className="mb-2 text-xs text-gray-500">Not recorded yet</p>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {missing.map((t) => (
-                <li key={t} className="flex items-center justify-between rounded-md border border-dashed border-gray-300 px-3 py-2">
-                  <span className="text-gray-500">{ACCESS_TYPES[t]}</span>
-                  <button
-                    type="button"
-                    className="text-xs text-blue-600 hover:underline"
-                    onClick={() => {
-                      setPreset({ access_type: t, label: ACCESS_TYPES[t] });
-                      setEditing("new");
-                    }}
-                  >
-                    Add
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        );
-      })()}
+      </div>
     </div>
   );
 }
