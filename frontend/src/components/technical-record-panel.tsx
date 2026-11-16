@@ -47,6 +47,13 @@ const FIELDS: FieldDef[] = [
 
 const INPUT = "mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm";
 
+const GROUPS: [string, string[]][] = [
+  ["Domain & URLs", ["domain_name", "application_url", "staging_url"]],
+  ["Hosting & server", ["hosting_provider", "hosting_panel", "server_name", "server_ip", "database"]],
+  ["Stack & deployment", ["technology_stack", "deployment_method"]],
+  ["Documentation", ["documentation_url", "credentials_reference", "documentation"]],
+];
+
 function valueOf(record: unknown, key: string) {
   const v = (record as Record<string, unknown> | null)?.[key];
   return v === null || v === undefined ? "" : String(v);
@@ -84,7 +91,7 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
     <div className={embedded ? "text-sm" : "rounded-card border border-line bg-surface p-5 text-sm"}>
       <div className="mb-3 flex items-center justify-between">
         {embedded ? (
-          <h3 className="text-gray-700">Technical details</h3>
+          <h3 className="text-gray-700">System details</h3>
         ) : (
           <h2 className="font-semibold text-gray-900">Technical details</h2>
         )}
@@ -103,29 +110,39 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
       )}
 
       {!isLoading && !isError && !editing && record && (
-        <dl className="grid grid-cols-2 gap-4">
-          {FIELDS.map((f) => {
-            const v = valueOf(record, f.key);
-            let shown: React.ReactNode = v || "—";
-            if (v && f.type === "url") {
-              shown = (
-                <a href={v} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
-                  {v}
-                </a>
-              );
-            } else if (v && f.type === "select") {
-              shown = DEPLOYMENT_OPTIONS[v] ?? v;
-            } else if (v && f.type === "textarea") {
-              shown = <span className="whitespace-pre-wrap">{v}</span>;
-            }
-            return (
-              <div key={f.key} className={f.wide ? "col-span-2" : ""}>
-                <dt className="text-gray-500">{f.label}</dt>
-                <dd className="break-words font-medium text-gray-900">{shown}</dd>
-              </div>
-            );
-          })}
-        </dl>
+        <div className="space-y-5">
+          {GROUPS.map(([title, keys]) => (
+            <div key={title}>
+              <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{title}</h4>
+              <dl className="grid gap-x-6 gap-y-3 rounded-md border border-line p-4 sm:grid-cols-2 lg:grid-cols-3">
+                {keys.map((key) => {
+                  const f = FIELDS.find((x) => x.key === key)!;
+                  const v = valueOf(record, key);
+                  let shown: React.ReactNode = v || "—";
+                  if (v && f.type === "url") {
+                    shown = (
+                      <a href={v} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+                        {v}
+                      </a>
+                    );
+                  } else if (v && f.type === "select") {
+                    shown = DEPLOYMENT_OPTIONS[v] ?? v;
+                  } else if (v && f.type === "textarea") {
+                    shown = (
+                      <div className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-3 font-normal">{v}</div>
+                    );
+                  }
+                  return (
+                    <div key={key} className={f.wide ? "sm:col-span-2 lg:col-span-3" : ""}>
+                      <dt className="text-gray-500">{f.label}</dt>
+                      <dd className="break-words font-medium text-gray-900">{shown}</dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </div>
+          ))}
+        </div>
       )}
 
       {editing && (
