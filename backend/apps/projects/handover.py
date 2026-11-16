@@ -43,7 +43,7 @@ class ProjectAccessSerializer(serializers.ModelSerializer):
     class Meta:
         model = ProjectAccess
         fields = [
-            "id", "project", "project_name", "access_type", "label", "url", "username",
+            "id", "project", "project_name", "access_type", "label", "url", "host", "username",
             "credentials_reference", "received_from", "received_on", "received_via",
             "verified_on", "notes", "password", "clear_password", "has_secret", "secret_updated_at",
             "in_handover", "handed_over_at", "handed_over_to", "handed_over_to_name",

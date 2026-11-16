@@ -221,6 +221,11 @@ class ProjectAccess(models.Model):
         REPOSITORY = "repository", "Code repository"
         DOMAIN = "domain", "Domain / DNS"
         THIRD_PARTY = "third_party", "Third-party service"
+        APPLICATION = "application", "Production site"
+        STAGING = "staging", "Staging site"
+        EMAIL_GATEWAY = "email_gateway", "Email gateway"
+        SMS_GATEWAY = "sms_gateway", "SMS gateway"
+        DEPLOYMENT = "deployment", "Deployment & docs"
         OTHER = "other", "Other"
 
     class ReceivedVia(models.TextChoices):
@@ -234,6 +239,7 @@ class ProjectAccess(models.Model):
     access_type = models.CharField(max_length=20, choices=AccessType.choices, default=AccessType.OTHER)
     label = models.CharField(max_length=100, help_text="e.g. CyberPanel, Production SSH.")
     url = models.URLField(blank=True)
+    host = models.CharField(max_length=253, blank=True, help_text="Server name, IP or hostname.")
     username = models.CharField(max_length=150, blank=True)
     credentials_reference = models.CharField(
         max_length=200,
