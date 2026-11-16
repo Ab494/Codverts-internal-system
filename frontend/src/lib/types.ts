@@ -362,6 +362,7 @@ export interface ProjectAccess {
   access_type: string;
   label: string;
   url: string;
+  host: string;
   username: string;
   credentials_reference: string;
   received_from: string;
