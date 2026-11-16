@@ -11,6 +11,7 @@ import {
   deleteAccess,
   fetchAccesses,
   fetchHandover,
+  handOverAccesses,
   returnHandover,
   revealPassword,
   saveAccess,
@@ -359,10 +360,14 @@ function AccessForm({
 
 function AccessRow({
   access,
+  selected,
+  onToggle,
   onEdit,
   onDelete,
 }: {
   access: ProjectAccess;
+  selected: boolean;
+  onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -399,7 +404,15 @@ function AccessRow({
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
+        <div className="flex min-w-0 gap-3">
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4"
+            checked={selected}
+            onChange={onToggle}
+            aria-label={`Select ${access.label} for handover`}
+          />
+          <div className="min-w-0">
           <p className="font-medium text-gray-900">
             {access.label} <span className="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600">{ACCESS_TYPES[access.access_type] ?? access.access_type}</span>
           </p>
@@ -421,7 +434,13 @@ function AccessRow({
               Mark verified today
             </button>
           </p>
+          {access.in_handover && access.handed_over_at && (
+            <p className="text-xs text-green-700">
+              Handed over{access.handed_over_to_name ? ` to ${access.handed_over_to_name}` : ""} on {fmtDate(access.handed_over_at)}
+            </p>
+          )}
           {access.notes && <p className="mt-1 whitespace-pre-wrap text-gray-700">{access.notes}</p>}
+          </div>
         </div>
         <div className="flex items-center gap-1">
           <button type="button" aria-label={`Edit ${access.label}`} onClick={onEdit} className="rounded p-1 text-gray-500 hover:bg-gray-100">
@@ -469,6 +488,8 @@ function AccessRow({
 export function HandoverPanel({ projectId }: { projectId: number }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [recipient, setRecipient] = useState("");
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const meId = (me as { id?: number } | undefined)?.id;
@@ -495,6 +516,17 @@ export function HandoverPanel({ projectId }: { projectId: number }) {
   const remove = useMutation({
     mutationFn: (id: number) => deleteAccess(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["project-access", projectId] }),
+  });
+
+  const allIds = accesses?.map((a) => a.id) ?? [];
+  const chosen = selected.filter((id) => allIds.includes(id));
+  const toggle = (id: number) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const handOver = useMutation({
+    mutationFn: () => handOverAccesses(projectId, chosen, recipient ? Number(recipient) : null),
+    onSuccess: () => {
+      setSelected([]);
+      qc.invalidateQueries({ queryKey: ["project-access", projectId] });
+    },
   });
 
   const isReceiver = meId === undefined || (handover ? meId === handover.received_by : false);
@@ -549,11 +581,37 @@ export function HandoverPanel({ projectId }: { projectId: number }) {
           <p className="text-gray-400">No access recorded yet.</p>
         )}
         {remove.isError && <p className="text-xs text-red-600">{apiErrorText(remove.error)}</p>}
+        {accesses && accesses.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
+            <label className="flex items-center gap-2 text-gray-700">
+              <input
+                type="checkbox"
+                checked={allIds.length > 0 && chosen.length === allIds.length}
+                onChange={(e) => setSelected(e.target.checked ? allIds : [])}
+              />
+              Select all
+            </label>
+            <span className="text-xs text-gray-500">{chosen.length} selected</span>
+            {chosen.length > 0 && (
+              <>
+                <div className="w-52">
+                  <PersonSelect value={recipient} onChange={setRecipient} emptyLabel="Handover receiver" />
+                </div>
+                <button type="button" className={BTN} disabled={handOver.isPending} onClick={() => handOver.mutate()}>
+                  {handOver.isPending ? "Handing over…" : "Hand over selected"}
+                </button>
+              </>
+            )}
+            {handOver.isError && <span className="text-xs text-red-600">{apiErrorText(handOver.error)}</span>}
+          </div>
+        )}
         <ul className="divide-y divide-line">
           {accesses?.map((a) => (
             <AccessRow
               key={a.id}
               access={a}
+              selected={chosen.includes(a.id)}
+              onToggle={() => toggle(a.id)}
               onEdit={() => setEditing(a)}
               onDelete={() => {
                 if (window.confirm(`Delete the access entry "${a.label}"? The stored password is deleted with it.`)) remove.mutate(a.id);
