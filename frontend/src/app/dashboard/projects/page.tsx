@@ -3,8 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Search } from "lucide-react";
-import { fetchProjects } from "@/lib/projects-api";
+import { Activity, Boxes, CalendarClock, Cloud, Plus, Search } from "lucide-react";
+import { fetchProjects, fetchProjectsSummary } from "@/lib/projects-api";
 import { formatDate } from "@/lib/format";
 import { NewProjectModal } from "@/components/new-project-modal";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Select } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { StatTile } from "@/components/ui/stat-tile";
 
 const HEADERS = ["Name", "Type", "Client", "Status", "Priority", "Project manager", "Deadline", "Modules", "Deployments"];
 
@@ -26,10 +27,33 @@ export default function SystemsPage() {
     queryFn: () => fetchProjects(search || undefined, kind ? { kind } : undefined),
   });
 
+  const { data: summary } = useQuery({
+    queryKey: ["projects", "summary"],
+    queryFn: fetchProjectsSummary,
+  });
+
   const rows = data?.results ?? [];
 
   return (
     <div className="p-4 sm:p-6">
+      <div className="mb-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatTile icon={Boxes} color="teal" label="Systems" value={summary?.total ?? "-"} hint="In the register" />
+        <StatTile icon={Activity} color="green" label="Active" value={summary?.active ?? "-"} hint="Being built or run" />
+        <StatTile
+          icon={Cloud}
+          color="purple"
+          label="Custom / SaaS"
+          value={summary ? `${summary.custom} / ${summary.saas}` : "-"}
+          hint="By type"
+        />
+        <StatTile
+          icon={CalendarClock}
+          color="red"
+          label="Overdue"
+          value={summary?.overdue ?? "-"}
+          hint="Past deadline, not finished"
+        />
+      </div>
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>

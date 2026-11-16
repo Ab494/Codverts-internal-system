@@ -9,6 +9,23 @@ export async function fetchProjects(search?: string, extra?: { kind?: string }) 
   return data;
 }
 
+export interface ProjectsSummary {
+  total: number;
+  planning: number;
+  active: number;
+  on_hold: number;
+  completed: number;
+  cancelled: number;
+  custom: number;
+  saas: number;
+  overdue: number;
+}
+
+export async function fetchProjectsSummary() {
+  const { data } = await apiClient.get<ProjectsSummary>("/projects/summary/");
+  return data;
+}
+
 export async function fetchProject(id: number) {
   const { data } = await apiClient.get<ProjectDetail>(`/projects/${id}/`);
   return data;
