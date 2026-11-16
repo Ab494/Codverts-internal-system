@@ -20,6 +20,7 @@ import {
 } from "@/lib/handover-api";
 import { PersonSelect } from "@/components/team-pickers";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
+import { Modal } from "@/components/ui/modal";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -284,7 +285,7 @@ function AccessForm({
         e.preventDefault();
         save.mutate();
       }}
-      className="space-y-3 rounded-md border border-gray-200 bg-gray-50 p-4"
+      className="space-y-3"
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <label>
@@ -548,16 +549,25 @@ export function AccessPanel({ projectId }: { projectId: number }) {
         Everything needed to run this system. Tick what is being handed over, then press Hand over selected.
       </p>
       {editing !== null && (
-        <AccessForm
-          key={editing === "new" ? `new-${preset?.access_type ?? ""}` : editing.id}
-          projectId={projectId}
-          access={editing === "new" ? null : editing}
-          preset={editing === "new" ? preset : null}
-          onDone={() => {
+        <Modal
+          title={editing === "new" ? "Add access" : `Edit ${editing.label}`}
+          size="lg"
+          onClose={() => {
             setEditing(null);
             setPreset(null);
           }}
-        />
+        >
+          <AccessForm
+            key={editing === "new" ? `new-${preset?.access_type ?? ""}` : editing.id}
+            projectId={projectId}
+            access={editing === "new" ? null : editing}
+            preset={editing === "new" ? preset : null}
+            onDone={() => {
+              setEditing(null);
+              setPreset(null);
+            }}
+          />
+        </Modal>
       )}
       {isLoading && <p className="text-gray-400">Loading…</p>}
       {isError && <p className="text-red-600">Could not load the access entries.</p>}

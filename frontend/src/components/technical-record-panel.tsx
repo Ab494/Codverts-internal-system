@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Modal } from "@/components/ui/modal";
 import {
   apiErrorText,
   fetchTechnicalRecord,
@@ -127,6 +128,7 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
       )}
 
       {editing && (
+        <Modal title="Edit technical details" size="lg" onClose={() => setEditing(false)}>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             {FIELDS.map((f) => (
@@ -188,6 +190,7 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
             </button>
           </div>
         </div>
+        </Modal>
       )}
     </div>
   );
