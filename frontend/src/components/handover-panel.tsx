@@ -545,7 +545,7 @@ export function HandoverPanel({ projectId }: { projectId: number }) {
         {isError && <p className="text-red-600">Could not load the handover.</p>}
         {!isLoading && !isError && !handover && (
           <div>
-            <p className="mb-3 text-gray-500">No handover recorded. Start one when you are passing this project to someone.</p>
+            <p className="mb-3 text-gray-500">No handover recorded. Start one when you are passing this system to someone.</p>
             <button type="button" className={BTN} disabled={start.isPending} onClick={() => start.mutate()}>
               {start.isPending ? "Starting…" : "Start handover"}
             </button>

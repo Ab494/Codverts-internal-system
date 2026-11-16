@@ -186,7 +186,7 @@ export default function DashboardHome() {
           </>
         )}
         {projects && (
-          <StatCard icon={FolderKanban} title="Active projects" color="#2e9b78" value={projects.active}
+          <StatCard icon={FolderKanban} title="Active systems" color="#2e9b78" value={projects.active}
             hint={`${projects.on_hold} on hold`} href="/dashboard/projects" />
         )}
         {finance && (
@@ -199,7 +199,7 @@ export default function DashboardHome() {
         {team && <StatCard icon={Users} title="Team size" color="#ffc107" value={team.total} href="/dashboard/team" />}
         {handovers && handovers.waiting_for_me > 0 && (
           <StatCard icon={ClipboardCheck} title="Handovers waiting for you" value={handovers.waiting_for_me}
-            hint="Open the project to review" href="/dashboard/projects" color="#0d6efd" />
+            hint="Open the system to review" href="/dashboard/projects" color="#0d6efd" />
         )}
         {tasks && (
           <StatCard icon={ListChecks} title="My open tasks" color="#6f42c1" value={tasks.mine.open}
@@ -291,9 +291,9 @@ export default function DashboardHome() {
         )}
 
         {projects && (
-          <Panel title="Recent projects" href="/dashboard/projects">
+          <Panel title="Recent systems" href="/dashboard/projects">
             {projects.recent.length === 0 ? (
-              <Empty text="No projects yet." />
+              <Empty text="No systems yet." />
             ) : (
               <ul className="divide-y divide-line">
                 {projects.recent.map((p) => (

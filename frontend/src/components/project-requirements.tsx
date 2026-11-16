@@ -86,7 +86,7 @@ export function ProjectRequirements({ project }: { project: ProjectDetail }) {
             onChange={(e) => setText(e.target.value)}
             rows={6}
             className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-            placeholder="What the client needs this project to do. Use - for bullets and **bold** for emphasis."
+            placeholder="What the client needs this system to do. Use - for bullets and **bold** for emphasis."
           />
           <div>
             <p className="mb-2 text-gray-500">Technologies</p>

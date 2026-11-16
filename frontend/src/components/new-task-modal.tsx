@@ -80,7 +80,7 @@ export function NewTaskModal({
         >
           {!projectId && (
             <label className="block">
-              <span className="text-gray-600">Project</span>
+              <span className="text-gray-600">System</span>
               <select
                 required
                 value={project}
@@ -91,7 +91,7 @@ export function NewTaskModal({
                 }}
                 className={INPUT}
               >
-                <option value="">Select a project</option>
+                <option value="">Select a system</option>
                 {projects?.results.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}

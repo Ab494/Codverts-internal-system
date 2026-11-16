@@ -78,7 +78,7 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div>
           <h2 className="text-[17px] font-semibold text-ink">Phases</h2>
-          <p className="text-[14px] text-muted">The stages of this project, and the payment due as each one completes.</p>
+          <p className="text-[14px] text-muted">The stages of this system, and the payment due as each one completes.</p>
         </div>
         <div className="flex items-center gap-2">
           {phases.length === 0 && !isLoading && (

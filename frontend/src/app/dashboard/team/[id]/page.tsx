@@ -123,9 +123,9 @@ export default function TeamMemberPage() {
             </div>
           </Section>
 
-          <Section title="Assigned projects">
+          <Section title="Assigned systems">
             {m.projects.length === 0 ? (
-              <p className="text-sm text-gray-400">No projects to show.</p>
+              <p className="text-sm text-gray-400">No systems to show.</p>
             ) : (
               <ul className="divide-y divide-gray-100">
                 {m.projects.map((project) => (

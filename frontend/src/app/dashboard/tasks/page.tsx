@@ -112,7 +112,7 @@ export default function TasksPage() {
           />
         </div>
         <select value={project} onChange={(e) => setProject(e.target.value)} className={SELECT}>
-          <option value="">All projects</option>
+          <option value="">All systems</option>
           {projects?.results.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
