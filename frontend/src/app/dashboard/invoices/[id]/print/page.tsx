@@ -23,7 +23,8 @@ const num = (v: string | number) =>
 const PRINT_CSS = `
 @page { size: A4; margin: 0; }
 @media print {
-  html, body { margin: 0 !important; background: #fff !important; }
+  html, body { margin: 0 !important; background: #fff !important; background-image: none !important; }
+  html::before, html::after, body::before, body::after { content: none !important; display: none !important; background: none !important; }
   body > *:not(#invoice-print-root) { display: none !important; }
 }
 `;
@@ -35,12 +36,12 @@ function InvoiceDocument({ invoice, contact }: { invoice: InvoiceDetail; contact
   const showPaymentDetails = COMPANY.bank || COMPANY.mpesa;
 
   return (
-    <div className="box-border flex min-h-[285mm] flex-col bg-white p-[14mm] text-[14px] leading-6 text-ink tabular-nums [-webkit-print-color-adjust:exact] [print-color-adjust:exact] [-webkit-box-decoration-break:clone] [box-decoration-break:clone]">
-      <header className="flex items-start justify-between gap-8 border-b-2 border-ink pb-5">
+    <div className="box-border flex min-h-[295mm] flex-col bg-white p-[12mm] text-[13.5px] leading-[22px] text-ink tabular-nums [-webkit-print-color-adjust:exact] [print-color-adjust:exact] [-webkit-box-decoration-break:clone] [box-decoration-break:clone]">
+      <header className="flex items-start justify-between gap-8 border-b-2 border-ink pb-4">
         <div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.jpg" alt={COMPANY.name} className="h-16 w-auto" />
-          <p className="mt-3 text-[17px] font-bold">{COMPANY.name}</p>
+          <img src="/logo.jpg" alt={COMPANY.name} className="h-12 w-auto" />
+          <p className="mt-2 text-[17px] font-bold">{COMPANY.name}</p>
           <div className="mt-0.5 text-[12.5px] leading-5 text-gray-700">
             {COMPANY.offices.map((o) => (
               <p key={o.label}>
@@ -77,7 +78,7 @@ function InvoiceDocument({ invoice, contact }: { invoice: InvoiceDetail; contact
         </div>
       </header>
 
-      <section className="mt-6">
+      <section className="mt-5">
         <p className="text-[13px] font-semibold text-gray-600">Bill to</p>
         <p className="mt-0.5 text-[16px] font-bold">{invoice.client_name}</p>
         {contact && (
@@ -91,7 +92,7 @@ function InvoiceDocument({ invoice, contact }: { invoice: InvoiceDetail; contact
         {invoice.client_email && <p>{invoice.client_email}</p>}
       </section>
 
-      <table className="mt-7 w-full border-collapse text-left">
+      <table className="mt-5 w-full border-collapse text-left">
         <thead>
           <tr className="bg-gray-100 text-[12.5px] font-semibold text-gray-700">
             <th className="px-3 py-2">Description</th>
@@ -103,15 +104,15 @@ function InvoiceDocument({ invoice, contact }: { invoice: InvoiceDetail; contact
         <tbody>
           {invoice.items.map((item, idx) => (
             <tr key={item.id ?? idx} className="break-inside-avoid border-b border-gray-200 align-top">
-              <td className="px-3 py-2.5">
+              <td className="px-3 py-1.5">
                 <p className="font-medium">{item.description}</p>
                 {item.module && item.module !== item.description && (
                   <p className="text-[12.5px] text-gray-600">{item.module}</p>
                 )}
               </td>
-              <td className="px-3 py-2.5 text-right">{Number(item.quantity)}</td>
-              <td className="px-3 py-2.5 text-right">{num(item.unit_price)}</td>
-              <td className="px-3 py-2.5 text-right">{num(item.line_total ?? 0)}</td>
+              <td className="px-3 py-1.5 text-right">{Number(item.quantity)}</td>
+              <td className="px-3 py-1.5 text-right">{num(item.unit_price)}</td>
+              <td className="px-3 py-1.5 text-right">{num(item.line_total ?? 0)}</td>
             </tr>
           ))}
         </tbody>
@@ -159,7 +160,7 @@ function InvoiceDocument({ invoice, contact }: { invoice: InvoiceDetail; contact
         </section>
       )}
 
-      <div className="mt-auto pt-10">
+      <div className="mt-auto pt-6">
         <section className="break-inside-avoid border-t-2 border-ink pt-4 text-[12.5px] leading-5">
           <p className="text-gray-700">
             Payment is due by <span className="font-semibold text-ink">{formatDate(invoice.due_date)}</span>. Please
@@ -170,10 +171,10 @@ function InvoiceDocument({ invoice, contact }: { invoice: InvoiceDetail; contact
               {COMPANY.bank && (
                 <div>
                   <p className="font-semibold">Bank transfer</p>
-                  <p>{COMPANY.bank.bankName}</p>
+                  <p>{COMPANY.bank.bankName}{COMPANY.bank.branch ? `, ${COMPANY.bank.branch}` : ""}</p>
                   <p>Account name: {COMPANY.bank.accountName}</p>
                   <p>Account number: {COMPANY.bank.accountNumber}</p>
-                  {COMPANY.bank.branch && <p>Branch: {COMPANY.bank.branch}</p>}
+                  
                 </div>
               )}
               {COMPANY.mpesa && (
