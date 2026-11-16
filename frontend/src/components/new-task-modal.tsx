@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiErrorText, fetchProject, fetchProjects } from "@/lib/projects-api";
+import { apiErrorText, fetchProjects } from "@/lib/projects-api";
 import { createTask, fetchPhases } from "@/lib/tasks-api";
-import { fetchSystemModules } from "@/lib/systems-api";
+import { fetchProjectModules } from "@/lib/project-parts-api";
 import { PRIORITY_LABEL } from "@/lib/task-ui";
 import { PersonSelect } from "@/components/team-pickers";
 
@@ -36,21 +36,15 @@ export function NewTaskModal({
   });
 
   const projectId_ = project ? Number(project) : null;
-  const { data: projectDetail } = useQuery({
-    queryKey: ["project", projectId_],
-    queryFn: () => fetchProject(projectId_!),
-    enabled: projectId_ !== null,
-  });
-  const systemId = projectDetail?.system ?? null;
   const { data: phases } = useQuery({
     queryKey: ["phases", projectId_],
     queryFn: () => fetchPhases(projectId_!),
     enabled: projectId_ !== null,
   });
   const { data: modules } = useQuery({
-    queryKey: ["system-modules", systemId],
-    queryFn: () => fetchSystemModules(systemId!),
-    enabled: systemId !== null,
+    queryKey: ["project-modules", projectId_],
+    queryFn: () => fetchProjectModules(projectId_!),
+    enabled: projectId_ !== null,
   });
 
   const create = useMutation({
@@ -152,13 +146,13 @@ export function NewTaskModal({
                 <select
                   value={module}
                   onChange={(e) => setModule(e.target.value)}
-                  disabled={systemId === null}
+                  disabled={projectId_ === null}
                   className={INPUT}
                 >
                   <option value="">
-                    {systemId === null ? "Link the project to a system first" : modules && modules.results.length === 0 ? "No modules yet" : "No module"}
+                    {projectId_ === null ? "Pick a system first" : modules && modules.length === 0 ? "No modules yet" : "No module"}
                   </option>
-                  {modules?.results.map((m) => (
+                  {modules?.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
                     </option>
