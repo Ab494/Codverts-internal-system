@@ -1,5 +1,5 @@
 import { apiClient } from "./api-client";
-import { Deployment, PaginatedResponse, Project, System, SystemModule } from "./types";
+import { Deployment, SystemModule } from "./types";
 
 export interface ModulePayload {
   system: number;
