@@ -35,6 +35,28 @@ class ProjectViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        from django.db.models import Count, Q
+        from django.utils import timezone
+        from rest_framework.response import Response
+
+        open_states = [Project.Status.PLANNING, Project.Status.ACTIVE, Project.Status.ON_HOLD]
+        agg = Project.objects.aggregate(
+            total=Count("id"),
+            planning=Count("id", filter=Q(status=Project.Status.PLANNING)),
+            active=Count("id", filter=Q(status=Project.Status.ACTIVE)),
+            on_hold=Count("id", filter=Q(status=Project.Status.ON_HOLD)),
+            completed=Count("id", filter=Q(status=Project.Status.COMPLETED)),
+            cancelled=Count("id", filter=Q(status=Project.Status.CANCELLED)),
+            custom=Count("id", filter=Q(kind="custom")),
+            saas=Count("id", filter=Q(kind="saas")),
+            overdue=Count(
+                "id", filter=Q(status__in=open_states, deadline__lt=timezone.localdate())
+            ),
+        )
+        return Response(agg)
+
     @action(detail=False, methods=["post"], url_path="from-sales-order")
     def from_sales_order(self, request):
         serializer = ProjectCreateFromSalesOrderSerializer(
