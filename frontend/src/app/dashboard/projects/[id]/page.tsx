@@ -18,7 +18,7 @@ import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
-import { HandoverPanel } from "@/components/handover-panel";
+import { AccessPanel, HandoverPanel } from "@/components/handover-panel";
 import { ProjectTasks } from "@/components/project-tasks";
 import { PhasesPanel } from "@/components/phases-panel";
 import { ProjectModulesPanel } from "@/components/project-modules-panel";
@@ -138,7 +138,12 @@ export default function SystemDetailPage() {
     { key: "phases", label: "Phases" },
     ...(canTasks ? [{ key: "tasks", label: "Tasks" }] : []),
     { key: "team", label: "Team" },
-    ...(canTech ? [{ key: "access", label: "Access" }] : []),
+    ...(canTech
+      ? [
+          { key: "access", label: "Access" },
+          { key: "handover", label: "Handover" },
+        ]
+      : []),
   ];
   const active = tabs.some((t) => t.key === tab) ? tab : "overview";
 
@@ -317,9 +322,10 @@ export default function SystemDetailPage() {
         {active === "access" && (
           <div className="space-y-6">
             <TechnicalRecordPanel projectId={id} />
-            <HandoverPanel projectId={id} />
+            <AccessPanel projectId={id} />
           </div>
         )}
+        {active === "handover" && <HandoverPanel projectId={id} />}
       </div>
 
       {showInvoice && <CreateInvoiceModal projectId={id} onClose={() => setShowInvoice(false)} />}

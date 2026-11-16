@@ -123,7 +123,7 @@ function DraftForm({ handover, onChanged }: { handover: ProjectHandover; onChang
       <label className="block">
         <span className="text-gray-600">Notes</span>
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className={INPUT} />
-        <span className="mt-1 block text-xs text-gray-500">Do not write passwords here. Add them to an access entry below.</span>
+        <span className="mt-1 block text-xs text-gray-500">Do not write passwords here. Add them to an access entry on the Access tab.</span>
       </label>
       {error && <p className="text-xs text-red-600">{apiErrorText(error)}</p>}
       <div className="flex gap-2">
@@ -180,7 +180,7 @@ function SentView({ handover, isReceiver, onChanged }: { handover: ProjectHandov
       {handover.status === "handed_over" && isReceiver && (
         <div className="space-y-3 rounded-md border border-gray-200 bg-gray-50 p-4">
           <p className="text-gray-700">
-            Check the access entries below. Reveal each password, log in, and confirm it works before accepting.
+            Check the access entries on the Access tab. Reveal each password, log in, and confirm it works before accepting.
           </p>
           {returning ? (
             <>
@@ -485,11 +485,103 @@ function AccessRow({
   );
 }
 
-export function HandoverPanel({ projectId }: { projectId: number }) {
+export function AccessPanel({ projectId }: { projectId: number }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [recipient, setRecipient] = useState("");
+
+  const { data: accesses, isLoading, isError } = useQuery({
+    queryKey: ["project-access", projectId],
+    queryFn: () => fetchAccesses(projectId),
+    retry: false,
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: number) => deleteAccess(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["project-access", projectId] }),
+  });
+
+  const allIds = accesses?.map((a) => a.id) ?? [];
+  const chosen = selected.filter((id) => allIds.includes(id));
+  const toggle = (id: number) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const handOver = useMutation({
+    mutationFn: () => handOverAccesses(projectId, chosen, recipient ? Number(recipient) : null),
+    onSuccess: () => {
+      setSelected([]);
+      qc.invalidateQueries({ queryKey: ["project-access", projectId] });
+    },
+  });
+
+  return (
+    <div className={CARD}>
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="font-semibold text-gray-900">Access</h2>
+        {editing === null && (
+          <button type="button" onClick={() => setEditing("new")} className="text-xs text-blue-600 hover:underline">
+            Add access
+          </button>
+        )}
+      </div>
+      <p className="mb-3 text-gray-500">
+        Everything needed to run this system. Tick what is being handed over, then press Hand over selected.
+      </p>
+      {editing !== null && (
+        <AccessForm
+          key={editing === "new" ? "new" : editing.id}
+          projectId={projectId}
+          access={editing === "new" ? null : editing}
+          onDone={() => setEditing(null)}
+        />
+      )}
+      {isLoading && <p className="text-gray-400">Loading…</p>}
+      {isError && <p className="text-red-600">Could not load the access entries.</p>}
+      {accesses && accesses.length === 0 && editing === null && <p className="text-gray-400">No access recorded yet.</p>}
+      {remove.isError && <p className="text-xs text-red-600">{apiErrorText(remove.error)}</p>}
+      {accesses && accesses.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
+          <label className="flex items-center gap-2 text-gray-700">
+            <input
+              type="checkbox"
+              checked={allIds.length > 0 && chosen.length === allIds.length}
+              onChange={(e) => setSelected(e.target.checked ? allIds : [])}
+            />
+            Select all
+          </label>
+          <span className="text-xs text-gray-500">{chosen.length} selected</span>
+          {chosen.length > 0 && (
+            <>
+              <div className="w-52">
+                <PersonSelect value={recipient} onChange={setRecipient} emptyLabel="Handover receiver" />
+              </div>
+              <button type="button" className={BTN} disabled={handOver.isPending} onClick={() => handOver.mutate()}>
+                {handOver.isPending ? "Handing over…" : "Hand over selected"}
+              </button>
+            </>
+          )}
+          {handOver.isError && <span className="text-xs text-red-600">{apiErrorText(handOver.error)}</span>}
+        </div>
+      )}
+      <ul className="divide-y divide-line">
+        {accesses?.map((a) => (
+          <AccessRow
+            key={a.id}
+            access={a}
+            selected={chosen.includes(a.id)}
+            onToggle={() => toggle(a.id)}
+            onEdit={() => setEditing(a)}
+            onDelete={() => {
+              if (window.confirm(`Delete the access entry "${a.label}"? The stored password is deleted with it.`)) remove.mutate(a.id);
+            }}
+          />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function HandoverPanel({ projectId }: { projectId: number }) {
+  const qc = useQueryClient();
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const meId = (me as { id?: number } | undefined)?.id;
@@ -513,112 +605,53 @@ export function HandoverPanel({ projectId }: { projectId: number }) {
   };
 
   const start = useMutation({ mutationFn: () => createHandover(projectId), onSuccess: changed });
-  const remove = useMutation({
-    mutationFn: (id: number) => deleteAccess(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["project-access", projectId] }),
-  });
-
-  const allIds = accesses?.map((a) => a.id) ?? [];
-  const chosen = selected.filter((id) => allIds.includes(id));
-  const toggle = (id: number) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-  const handOver = useMutation({
-    mutationFn: () => handOverAccesses(projectId, chosen, recipient ? Number(recipient) : null),
-    onSuccess: () => {
-      setSelected([]);
-      qc.invalidateQueries({ queryKey: ["project-access", projectId] });
-    },
-  });
 
   const isReceiver = meId === undefined || (handover ? meId === handover.received_by : false);
   const badge = handover ? STATUS[handover.status] : null;
+  const included = accesses?.filter((a) => a.in_handover) ?? [];
 
   return (
     <div className={CARD}>
-      <h2 className="mb-4 font-semibold text-gray-900">Handover &amp; access</h2>
-
-      <div className="mb-6">
-        <div className="mb-3 flex items-center gap-2">
-          <h3 className="text-gray-700">Handover</h3>
-          {badge && <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.style}`}>{badge.label}</span>}
-        </div>
-        {isLoading && <p className="text-gray-400">Loading…</p>}
-        {isError && <p className="text-red-600">Could not load the handover.</p>}
-        {!isLoading && !isError && !handover && (
-          <div>
-            <p className="mb-3 text-gray-500">No handover recorded. Start one when you are passing this system to someone.</p>
-            <button type="button" className={BTN} disabled={start.isPending} onClick={() => start.mutate()}>
-              {start.isPending ? "Starting…" : "Start handover"}
-            </button>
-            {start.isError && <p className="mt-2 text-xs text-red-600">{apiErrorText(start.error)}</p>}
-          </div>
-        )}
-        {handover && (handover.status === "draft" || handover.status === "returned") && (
-          <DraftForm key={`${handover.id}-${handover.status}`} handover={handover} onChanged={changed} />
-        )}
-        {handover && (handover.status === "handed_over" || handover.status === "accepted") && (
-          <SentView key={`${handover.id}-${handover.status}`} handover={handover} isReceiver={isReceiver} onChanged={changed} />
-        )}
+      <div className="mb-3 flex items-center gap-2">
+        <h2 className="font-semibold text-gray-900">Handover</h2>
+        {badge && <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.style}`}>{badge.label}</span>}
       </div>
-
-      <div className="border-t border-line pt-4">
-        <div className="mb-2 flex items-center justify-between">
-          <h3 className="text-gray-700">Access entries</h3>
-          {editing === null && (
-            <button type="button" onClick={() => setEditing("new")} className="text-xs text-blue-600 hover:underline">
-              Add access
-            </button>
-          )}
+      {isLoading && <p className="text-gray-400">Loading…</p>}
+      {isError && <p className="text-red-600">Could not load the handover.</p>}
+      {!isLoading && !isError && !handover && (
+        <div>
+          <p className="mb-3 text-gray-500">No handover recorded. Start one when you are passing this system to someone.</p>
+          <button type="button" className={BTN} disabled={start.isPending} onClick={() => start.mutate()}>
+            {start.isPending ? "Starting…" : "Start handover"}
+          </button>
+          {start.isError && <p className="mt-2 text-xs text-red-600">{apiErrorText(start.error)}</p>}
         </div>
-        {editing !== null && (
-          <AccessForm
-            key={editing === "new" ? "new" : editing.id}
-            projectId={projectId}
-            access={editing === "new" ? null : editing}
-            onDone={() => setEditing(null)}
-          />
+      )}
+      {handover && (handover.status === "draft" || handover.status === "returned") && (
+        <DraftForm key={`${handover.id}-${handover.status}`} handover={handover} onChanged={changed} />
+      )}
+      {handover && (handover.status === "handed_over" || handover.status === "accepted") && (
+        <SentView key={`${handover.id}-${handover.status}`} handover={handover} isReceiver={isReceiver} onChanged={changed} />
+      )}
+
+      <div className="mt-6 border-t border-line pt-4">
+        <h3 className="mb-2 text-gray-700">Access included in this handover</h3>
+        {included.length === 0 ? (
+          <p className="text-gray-400">Nothing ticked yet. Tick entries on the Access tab and press Hand over selected.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {included.map((a) => (
+              <li key={a.id} className="py-2">
+                <span className="font-medium text-gray-900">{a.label}</span>{" "}
+                <span className="text-xs text-gray-500">{ACCESS_TYPES[a.access_type] ?? a.access_type}</span>
+                <p className="text-xs text-green-700">
+                  Handed over{a.handed_over_to_name ? ` to ${a.handed_over_to_name}` : ""}
+                  {a.handed_over_at ? ` on ${fmtDate(a.handed_over_at)}` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
         )}
-        {accesses && accesses.length === 0 && editing === null && (
-          <p className="text-gray-400">No access recorded yet.</p>
-        )}
-        {remove.isError && <p className="text-xs text-red-600">{apiErrorText(remove.error)}</p>}
-        {accesses && accesses.length > 0 && (
-          <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
-            <label className="flex items-center gap-2 text-gray-700">
-              <input
-                type="checkbox"
-                checked={allIds.length > 0 && chosen.length === allIds.length}
-                onChange={(e) => setSelected(e.target.checked ? allIds : [])}
-              />
-              Select all
-            </label>
-            <span className="text-xs text-gray-500">{chosen.length} selected</span>
-            {chosen.length > 0 && (
-              <>
-                <div className="w-52">
-                  <PersonSelect value={recipient} onChange={setRecipient} emptyLabel="Handover receiver" />
-                </div>
-                <button type="button" className={BTN} disabled={handOver.isPending} onClick={() => handOver.mutate()}>
-                  {handOver.isPending ? "Handing over…" : "Hand over selected"}
-                </button>
-              </>
-            )}
-            {handOver.isError && <span className="text-xs text-red-600">{apiErrorText(handOver.error)}</span>}
-          </div>
-        )}
-        <ul className="divide-y divide-line">
-          {accesses?.map((a) => (
-            <AccessRow
-              key={a.id}
-              access={a}
-              selected={chosen.includes(a.id)}
-              onToggle={() => toggle(a.id)}
-              onEdit={() => setEditing(a)}
-              onDelete={() => {
-                if (window.confirm(`Delete the access entry "${a.label}"? The stored password is deleted with it.`)) remove.mutate(a.id);
-              }}
-            />
-          ))}
-        </ul>
       </div>
     </div>
   );
