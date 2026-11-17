@@ -18,6 +18,7 @@ import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
 import { AccessPanel } from "@/components/handover-panel";
+import { fetchHandover } from "@/lib/handover-api";
 import { ProjectTasks } from "@/components/project-tasks";
 import { PhasesPanel } from "@/components/phases-panel";
 import { ProjectModulesPanel } from "@/components/project-modules-panel";
@@ -118,6 +119,12 @@ export default function SystemDetailPage() {
     enabled: !Number.isNaN(id),
   });
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
+  const { data: myHandover } = useQuery({
+    queryKey: ["project-handover", id],
+    queryFn: () => fetchHandover(id),
+    enabled: !!me && !me.modules.includes("technical") && !Number.isNaN(id),
+    retry: false,
+  });
 
   if (isLoading) return <div className="p-6 text-sm text-muted">Loading…</div>;
   if (isError || !project) return <div className="p-6 text-sm text-red-600">System not found.</div>;
@@ -129,7 +136,13 @@ export default function SystemDetailPage() {
   ].filter((l) => l.href);
 
   const canTasks = !!me?.modules.includes("tasks");
-  const canTech = !!me?.modules.includes("technical");
+  const meId = (me as { id?: number } | undefined)?.id;
+  const isReceiver =
+    !!myHandover &&
+    meId !== undefined &&
+    myHandover.received_by === meId &&
+    (myHandover.status === "handed_over" || myHandover.status === "accepted");
+  const canTech = !!me?.modules.includes("technical") || isReceiver;
   const tabs = [
     { key: "overview", label: "Overview" },
     { key: "modules", label: `Modules (${project.module_count ?? 0})` },

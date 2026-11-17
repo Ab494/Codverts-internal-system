@@ -71,7 +71,15 @@ function fmtDate(s: string | null) {
   return s ? new Date(s).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
 }
 
-function DraftForm({ handover, onChanged }: { handover: ProjectHandover; onChanged: () => void }) {
+function DraftForm({
+  handover,
+  onChanged,
+  selectedIds = [],
+}: {
+  handover: ProjectHandover;
+  onChanged: () => void;
+  selectedIds?: number[];
+}) {
   const [receiver, setReceiver] = useState(handover.received_by ? String(handover.received_by) : "");
   const [date, setDate] = useState(handover.handover_date ?? new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState(handover.notes);
@@ -89,7 +97,13 @@ function DraftForm({ handover, onChanged }: { handover: ProjectHandover; onChang
   const save = useMutation({ mutationFn: () => updateHandover(handover.id, payload()), onSuccess: onChanged });
   const send = useMutation({
     mutationFn: async () => {
-      await updateHandover(handover.id, payload());
+      if (selectedIds.length > 0) {
+        await handOverAccesses(handover.project, selectedIds, receiver ? Number(receiver) : null);
+      }
+      await updateHandover(handover.id, {
+        ...payload(),
+        ...(selectedIds.length > 0 ? { access_received: true } : {}),
+      });
       return submitHandover(handover.id);
     },
     onSuccess: onChanged,
@@ -554,7 +568,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
   const [preset, setPreset] = useState<{ access_type: string; label: string } | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-  const [recipient, setRecipient] = useState("");
+  const [seeded, setSeeded] = useState(false);
 
   const { data: accesses, isLoading, isError } = useQuery({
     queryKey: ["project-access", projectId],
@@ -576,13 +590,12 @@ export function AccessPanel({ projectId }: { projectId: number }) {
   const allIds = accesses?.map((a) => a.id) ?? [];
   const chosen = selected.filter((id) => allIds.includes(id));
   const toggle = (id: number) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-  const handOver = useMutation({
-    mutationFn: () => handOverAccesses(projectId, chosen, recipient ? Number(recipient) : null),
-    onSuccess: () => {
-      setSelected([]);
-      qc.invalidateQueries({ queryKey: ["project-access", projectId] });
-    },
-  });
+  useEffect(() => {
+    if (!seeded && accesses) {
+      setSelected(accesses.filter((a) => a.in_handover).map((a) => a.id));
+      setSeeded(true);
+    }
+  }, [accesses, seeded]);
 
   return (
     <div className={CARD}>
@@ -602,7 +615,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
         )}
       </div>
       <p className="mb-3 text-gray-500">
-        Everything needed to run this system. Tick what is being handed over, then press Hand over selected.
+        Everything needed to run this system. Tick what is being handed over, then press Hand over below.
       </p>
       <HandoverSummary
         credentials={technical?.credentials_reference ?? ""}
@@ -645,16 +658,8 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           </label>
           <span className="text-xs text-gray-500">{chosen.length} selected</span>
           {chosen.length > 0 && (
-            <>
-              <div className="w-52">
-                <PersonSelect value={recipient} onChange={setRecipient} emptyLabel="Handover receiver" />
-              </div>
-              <button type="button" className={BTN} disabled={handOver.isPending} onClick={() => handOver.mutate()}>
-                {handOver.isPending ? "Handing over…" : "Hand over selected"}
-              </button>
-            </>
+            <span className="text-xs text-gray-500">Ticked logins are sent when you press Hand over below.</span>
           )}
-          {handOver.isError && <span className="text-xs text-red-600">{apiErrorText(handOver.error)}</span>}
         </div>
       )}
       <ul className="divide-y divide-line">
@@ -672,14 +677,22 @@ export function AccessPanel({ projectId }: { projectId: number }) {
         ))}
       </ul>
       <div className="mt-6 border-t border-line pt-4">
-        <HandoverPanel projectId={projectId} embedded />
+        <HandoverPanel projectId={projectId} embedded selectedIds={chosen} />
       </div>
       </div>
     </div>
   );
 }
 
-export function HandoverPanel({ projectId, embedded = false }: { projectId: number; embedded?: boolean }) {
+export function HandoverPanel({
+  projectId,
+  embedded = false,
+  selectedIds = [],
+}: {
+  projectId: number;
+  embedded?: boolean;
+  selectedIds?: number[];
+}) {
   const qc = useQueryClient();
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -727,7 +740,7 @@ export function HandoverPanel({ projectId, embedded = false }: { projectId: numb
         </div>
       )}
       {handover && (handover.status === "draft" || handover.status === "returned") && (
-        <DraftForm key={`${handover.id}-${handover.status}`} handover={handover} onChanged={changed} />
+        <DraftForm key={`${handover.id}-${handover.status}`} handover={handover} onChanged={changed} selectedIds={selectedIds} />
       )}
       {handover && (handover.status === "handed_over" || handover.status === "accepted") && (
         <SentView key={`${handover.id}-${handover.status}`} handover={handover} isReceiver={isReceiver} onChanged={changed} />
