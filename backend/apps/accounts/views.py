@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .models import Role
-from .permissions import ModuleRolePermission, modules_for, user_role_slugs
+from .permissions import ModuleRolePermission, modules_for, user_codes, user_role_slugs
 from .serializers import RoleSerializer, UserSerializer
 
 User = get_user_model()
@@ -27,6 +27,7 @@ class MeView(APIView):
                 "is_superuser": user.is_superuser,
                 "roles": sorted(user_role_slugs(user)),
                 "modules": modules_for(user),
+                "permissions": sorted(user_codes(user)),
             }
         )
 

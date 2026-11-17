@@ -9,16 +9,21 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.permissions import (
-    FULL_ACCESS_ROLES,
-    MODULE_ACCESS,
     ModuleRolePermission,
     can_read_module,
+    has_code,
     user_role_slugs,
 )
 
 from .models import ProjectAccess, ProjectHandover, ProjectMember, ProjectSecretLog
 from .vault import decrypt, encrypt
-from .technical import SECRET_PATTERN, TechnicalOrReceiverPermission, is_receiver, received_project_ids
+from .technical import (
+    SECRET_PATTERN,
+    TechnicalOrReceiverPermission,
+    deny_if_pending_receiver,
+    is_receiver,
+    received_project_ids,
+)
 
 NO_SECRETS = "Never store passwords or tokens here. Keep them in your password manager and note where."
 S = ProjectHandover.Status
@@ -162,14 +167,24 @@ class ProjectAccessViewSet(_TechnicalBase):
             return qs.filter(in_handover=True, project_id__in=received_project_ids(self.request.user))
         return qs
 
+    def perform_create(self, serializer):
+        deny_if_pending_receiver(self.request.user, serializer.validated_data["project"].id)
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        deny_if_pending_receiver(self.request.user, serializer.instance.project_id)
+        super().perform_update(serializer)
+
+    def perform_destroy(self, instance):
+        deny_if_pending_receiver(self.request.user, instance.project_id)
+        super().perform_destroy(instance)
+
     def _can_reveal(self, user, access):
         if access.in_handover and is_receiver(user, access.project_id):
             return True
         if not can_read_module(user, "technical"):
             return False
-        if user.is_superuser:
-            return True
-        if user_role_slugs(user) & (FULL_ACCESS_ROLES | MODULE_ACCESS["technical"]["write"]):
+        if has_code(user, "technical.reveal"):
             return True
         if ProjectMember.objects.filter(project=access.project, user=user).exists():
             return True
@@ -185,6 +200,9 @@ class ProjectAccessViewSet(_TechnicalBase):
             raise ValidationError("Send the system and the ticked access ids.")
         if not ids:
             raise ValidationError("Tick at least one access to hand over.")
+        if not has_code(request.user, "technical.handover"):
+            raise PermissionDenied("Your role cannot hand over access.")
+        deny_if_pending_receiver(request.user, project_id)
         rows = ProjectAccess.objects.filter(project_id=project_id, id__in=ids)
         if rows.count() != len(ids):
             raise ValidationError("Some ticked accesses do not belong to this system.")

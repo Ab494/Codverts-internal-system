@@ -2,6 +2,7 @@ import re
 
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, serializers, viewsets
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import SAFE_METHODS
 
 from apps.accounts.permissions import ModuleRolePermission, can_read_module
@@ -51,6 +52,15 @@ def is_receiver(user, project_id):
     return received_project_ids(user).filter(project_id=project_id).exists()
 
 
+def deny_if_pending_receiver(user, project_id):
+    """Someone receiving a waiting handover is read-only on that system until they accept."""
+    waiting = ProjectHandover.objects.filter(
+        project_id=project_id, received_by=user, status=ProjectHandover.Status.HANDED_OVER
+    ).exclude(from_user=user)
+    if waiting.exists():
+        raise PermissionDenied("You are receiving this system. It is read-only until you accept the handover.")
+
+
 class TechnicalOrReceiverPermission(ModuleRolePermission):
     """Role rules as usual, plus read-only access for people receiving a sent handover."""
 
@@ -83,7 +93,13 @@ class ProjectTechnicalRecordViewSet(viewsets.ModelViewSet):
         return qs.filter(project_id__in=received_project_ids(self.request.user))
 
     def perform_create(self, serializer):
+        deny_if_pending_receiver(self.request.user, serializer.validated_data["project"].id)
         serializer.save(updated_by=self.request.user)
 
     def perform_update(self, serializer):
+        deny_if_pending_receiver(self.request.user, serializer.instance.project_id)
         serializer.save(updated_by=self.request.user)
+
+    def perform_destroy(self, instance):
+        deny_if_pending_receiver(self.request.user, instance.project_id)
+        super().perform_destroy(instance)

@@ -1,12 +1,10 @@
-from apps.accounts.permissions import FULL_ACCESS_ROLES, user_role_slugs
+from apps.accounts.permissions import has_code
 
 
 def is_hr_or_admin(user):
     if not user or not user.is_authenticated:
         return False
-    if user.is_superuser:
-        return True
-    return bool(user_role_slugs(user) & (FULL_ACCESS_ROLES | {"hr"}))
+    return has_code(user, "organization.edit")
 
 
 def is_supervisor_of(user, profile):

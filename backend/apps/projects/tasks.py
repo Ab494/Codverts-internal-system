@@ -12,6 +12,7 @@ from apps.accounts.permissions import (
     MODULE_ACCESS,
     ModuleRolePermission,
     can_read_module,
+    has_code,
     user_role_slugs,
 )
 
@@ -21,9 +22,7 @@ ASSIGNEE_EDITABLE = {"status", "progress"}
 
 
 def can_write_tasks(user):
-    if user.is_superuser:
-        return True
-    return bool(user_role_slugs(user) & (FULL_ACCESS_ROLES | MODULE_ACCESS["tasks"]["write"]))
+    return has_code(user, "tasks.edit")
 
 
 class TaskReadPermission(BasePermission):

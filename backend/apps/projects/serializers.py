@@ -3,16 +3,14 @@ from rest_framework import serializers
 
 from apps.organization.models import Skill
 from apps.sales.models import SalesOrder
-from apps.accounts.permissions import FULL_ACCESS_ROLES, MODULE_ACCESS, user_role_slugs
+from apps.accounts.permissions import has_code
 from apps.systems.models import System
 
 from .models import Project, ProjectActivity, ProjectDocument, ProjectMember
 
 
 def _can_write_systems(user):
-    if user.is_superuser:
-        return True
-    return bool(user_role_slugs(user) & (FULL_ACCESS_ROLES | MODULE_ACCESS["systems"]["write"]))
+    return has_code(user, "systems.edit")
 
 
 class ProjectMemberSerializer(serializers.ModelSerializer):
