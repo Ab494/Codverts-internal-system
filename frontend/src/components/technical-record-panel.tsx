@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { Code, Cloud, Database, Download, ExternalLink, FileText, Globe, Pencil } from "lucide-react";
 import {
   apiErrorText,
   fetchTechnicalRecord,
@@ -52,6 +53,53 @@ function valueOf(record: unknown, key: string) {
   return v === null || v === undefined ? "" : String(v);
 }
 
+function InfoCard({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="overflow-hidden rounded-card border border-line">
+      <h3 className="flex items-center gap-2 border-b border-line bg-gray-50 px-4 py-2.5 text-[15px] font-semibold text-ink">
+        <Icon className="h-4 w-4" />
+        {title}
+      </h3>
+      <dl className="divide-y divide-line px-4">{children}</dl>
+    </section>
+  );
+}
+
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-2 text-[15px]">
+      <dt className="text-muted">{label}</dt>
+      <dd className="break-words text-right font-medium text-ink">{children}</dd>
+    </div>
+  );
+}
+
+function ExtLink({ href, text }: { href: string; text: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-info hover:underline">
+      {text}
+      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+    </a>
+  );
+}
+
+function downloadText(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function TechnicalRecordPanel({ projectId, embedded = false }: { projectId: number; embedded?: boolean }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
@@ -82,14 +130,19 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
 
   return (
     <div className={embedded ? "text-sm" : "rounded-card border border-line bg-surface p-5 text-sm"}>
-      <div className="mb-3 flex items-center justify-between">
-        {embedded ? (
-          <span />
-        ) : (
-          <h2 className="font-semibold text-gray-900">Technical details</h2>
-        )}
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-card bg-gray-100 text-ink">
+            <Code className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="text-[17px] font-semibold text-ink">Technical details</h2>
+            <p className="text-[14px] text-muted">System configuration and access information</p>
+          </div>
+        </div>
         {!editing && !isLoading && !isError && (
           <Button variant="info" onClick={startEdit}>
+            <Pencil className="h-4 w-4" aria-hidden="true" />
             {record ? "Edit" : "Add details"}
           </Button>
         )}
@@ -102,39 +155,61 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
         <p className="text-gray-400">No technical details recorded yet.</p>
       )}
 
-      {!isLoading && !isError && !editing && record && (
-        <div>
-          <dl className="divide-y divide-line">
-            {FIELDS.filter((f) => f.type !== "textarea").map((f) => {
-              const v = valueOf(record, f.key);
-              let shown: React.ReactNode = v || "-";
-              if (v && f.type === "url") {
-                shown = (
-                  <a href={v} target="_blank" rel="noopener noreferrer" className="text-info hover:underline">
-                    {v}
-                  </a>
-                );
-              } else if (v && f.type === "select") {
-                shown = DEPLOYMENT_OPTIONS[v] ?? v;
-              }
-              return (
-                <div key={f.key} className="flex items-start justify-between gap-4 py-2.5 text-[15px]">
-                  <dt className="text-muted">{f.label}</dt>
-                  <dd className="break-words text-right font-medium text-ink">{shown}</dd>
-                </div>
-              );
-            })}
-          </dl>
-          {valueOf(record, "documentation") && (
-            <div className="mt-4 border-t border-line pt-3">
-              <p className="mb-1 text-[15px] text-muted">Technical documentation</p>
-              <div className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-3 text-[15px] text-ink">
-                {valueOf(record, "documentation")}
-              </div>
+      {!isLoading && !isError && !editing && record && (() => {
+        const v = (k: string) => valueOf(record, k);
+        const dash = (k: string) => v(k) || "-";
+        const doc = v("documentation");
+        return (
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <InfoCard icon={Globe} title="System & Application">
+                <InfoRow label="Domain">
+                  {v("domain_name") ? <ExtLink href={`https://${v("domain_name")}`} text={v("domain_name")} /> : "-"}
+                </InfoRow>
+                <InfoRow label="Application URL">
+                  {v("application_url") ? <ExtLink href={v("application_url")} text={v("application_url")} /> : "-"}
+                </InfoRow>
+                <InfoRow label="Staging URL">
+                  {v("staging_url") ? <ExtLink href={v("staging_url")} text={v("staging_url")} /> : "-"}
+                </InfoRow>
+              </InfoCard>
+              <InfoCard icon={Cloud} title="Hosting & Infrastructure">
+                <InfoRow label="Hosting provider">{dash("hosting_provider")}</InfoRow>
+                <InfoRow label="Hosting panel">{dash("hosting_panel")}</InfoRow>
+                <InfoRow label="Server name">{dash("server_name")}</InfoRow>
+                <InfoRow label="Server IP">{dash("server_ip")}</InfoRow>
+              </InfoCard>
+              <InfoCard icon={Database} title="Server & Database">
+                <InfoRow label="Database">{dash("database")}</InfoRow>
+                <InfoRow label="Technology stack">{dash("technology_stack")}</InfoRow>
+                <InfoRow label="Deployment method">
+                  {v("deployment_method") ? DEPLOYMENT_OPTIONS[v("deployment_method")] ?? v("deployment_method") : "-"}
+                </InfoRow>
+              </InfoCard>
+              <InfoCard icon={FileText} title="Documentation">
+                <InfoRow label="Documentation link">
+                  {v("documentation_url") ? <ExtLink href={v("documentation_url")} text={v("documentation_url")} /> : "-"}
+                </InfoRow>
+                <InfoRow label="Technical documentation">
+                  {doc ? (
+                    <Button variant="secondary" size="sm" onClick={() => downloadText("technical-documentation.txt", doc)}>
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      Download Docs
+                    </Button>
+                  ) : (
+                    "-"
+                  )}
+                </InfoRow>
+              </InfoCard>
             </div>
-          )}
-        </div>
-      )}
+            {v("credentials_reference") && (
+              <p className="text-[15px] text-muted">
+                Credentials reference: <span className="font-medium text-ink">{v("credentials_reference")}</span>
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {editing && (
         <Modal title="Edit technical details" size="lg" onClose={() => setEditing(false)}>

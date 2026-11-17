@@ -22,6 +22,7 @@ import { PersonSelect } from "@/components/team-pickers";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { ShieldCheck } from "lucide-react";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -533,13 +534,15 @@ export function AccessPanel({ projectId }: { projectId: number }) {
 
   return (
     <div className={CARD}>
-      <h2 className="mb-4 font-semibold text-gray-900">Technical details</h2>
       <div className="mb-6">
         <TechnicalRecordPanel projectId={projectId} embedded />
       </div>
       <div className="border-t border-line pt-4">
       <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-gray-700">Access details</h3>
+        <h3 className="flex items-center gap-2 text-[17px] font-semibold text-ink">
+          <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+          Access &amp; Handover
+        </h3>
         {editing === null && (
           <Button variant="info" onClick={() => setEditing("new")}>
             Add access
