@@ -2,10 +2,11 @@ import re
 
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, serializers, viewsets
+from rest_framework.permissions import SAFE_METHODS
 
-from apps.accounts.permissions import ModuleRolePermission
+from apps.accounts.permissions import ModuleRolePermission, can_read_module
 
-from .models import ProjectTechnicalRecord
+from .models import ProjectHandover, ProjectTechnicalRecord
 
 SECRET_PATTERN = re.compile(r"(password|passwd|pwd|secret|token)\s*[:=]", re.IGNORECASE)
 
@@ -36,16 +37,50 @@ class ProjectTechnicalRecordSerializer(serializers.ModelSerializer):
         return value
 
 
+SENT_STATES = (ProjectHandover.Status.HANDED_OVER, ProjectHandover.Status.ACCEPTED)
+
+
+def received_project_ids(user):
+    """Systems whose handover was sent to this user."""
+    return ProjectHandover.objects.filter(received_by=user, status__in=SENT_STATES).values_list(
+        "project_id", flat=True
+    )
+
+
+def is_receiver(user, project_id):
+    return received_project_ids(user).filter(project_id=project_id).exists()
+
+
+class TechnicalOrReceiverPermission(ModuleRolePermission):
+    """Role rules as usual, plus read-only access for people receiving a sent handover."""
+
+    def has_permission(self, request, view):
+        if super().has_permission(request, view):
+            return True
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if request.method not in SAFE_METHODS:
+            return False
+        return received_project_ids(user).exists()
+
+
 class ProjectTechnicalRecordViewSet(viewsets.ModelViewSet):
     queryset = ProjectTechnicalRecord.objects.select_related(
         "project", "credentials_holder", "updated_by"
     )
     serializer_class = ProjectTechnicalRecordSerializer
-    permission_classes = [ModuleRolePermission]
+    permission_classes = [TechnicalOrReceiverPermission]
     module = "technical"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ["project", "hosting_provider", "deployment_method"]
     search_fields = ["project__name", "domain_name", "server_name", "server_ip"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if can_read_module(self.request.user, "technical"):
+            return qs
+        return qs.filter(project_id__in=received_project_ids(self.request.user))
 
     def perform_create(self, serializer):
         serializer.save(updated_by=self.request.user)

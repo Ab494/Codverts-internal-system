@@ -18,7 +18,7 @@ from apps.accounts.permissions import (
 
 from .models import ProjectAccess, ProjectHandover, ProjectMember, ProjectSecretLog
 from .vault import decrypt, encrypt
-from .technical import SECRET_PATTERN
+from .technical import SECRET_PATTERN, TechnicalOrReceiverPermission, is_receiver, received_project_ids
 
 NO_SECRETS = "Never store passwords or tokens here. Keep them in your password manager and note where."
 S = ProjectHandover.Status
@@ -149,13 +149,22 @@ class ProjectAccessViewSet(_TechnicalBase):
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ["project", "access_type"]
     search_fields = ["label", "url", "username", "project__name"]
+    permission_classes = [TechnicalOrReceiverPermission]
 
     def get_permissions(self):
         if self.action == "reveal":
             return [IsAuthenticated()]
         return super().get_permissions()
 
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self.action in ("list", "retrieve") and not can_read_module(self.request.user, "technical"):
+            return qs.filter(in_handover=True, project_id__in=received_project_ids(self.request.user))
+        return qs
+
     def _can_reveal(self, user, access):
+        if access.in_handover and is_receiver(user, access.project_id):
+            return True
         if not can_read_module(user, "technical"):
             return False
         if user.is_superuser:
@@ -191,6 +200,14 @@ class ProjectAccessViewSet(_TechnicalBase):
             handed_over_to_id=to_id,
             updated_by=request.user,
         )
+        handover = ProjectHandover.objects.filter(project_id=project_id).first()
+        if not (handover and handover.status == S.ACCEPTED):
+            ProjectAccess.objects.filter(project_id=project_id).exclude(id__in=ids).update(
+                in_handover=False, handed_over_at=None, handed_over_to=None
+            )
+        if handover and handover.status in (S.DRAFT, S.RETURNED) and not handover.access_received:
+            handover.access_received = True
+            handover.save(update_fields=["access_received", "updated_at"])
         return Response({"handed_over": count})
 
     @action(detail=True, methods=["post"])
@@ -212,6 +229,13 @@ class ProjectHandoverViewSet(_TechnicalBase):
     serializer_class = ProjectHandoverSerializer
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["project", "status", "received_by", "from_user"]
+    permission_classes = [TechnicalOrReceiverPermission]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self.action in ("list", "retrieve") and not can_read_module(self.request.user, "technical"):
+            return qs.filter(received_by=self.request.user, status__in=(S.HANDED_OVER, S.ACCEPTED))
+        return qs
 
     def get_permissions(self):
         if self.action in ("accept", "send_back"):
@@ -258,6 +282,9 @@ class ProjectHandoverViewSet(_TechnicalBase):
         self._receiver_only(request, h)
         if request.data.get("verified") is not True:
             raise ValidationError("Confirm that you tested the access before accepting.")
+        checklist = (h.access_received, h.source_code_received, h.database_received, h.documentation_received)
+        if not (h.project.accesses.filter(in_handover=True).exists() or any(checklist)):
+            raise ValidationError("Nothing was handed over: no ticked logins and no checklist items.")
         h.status = S.ACCEPTED
         h.verified_working = True
         h.accepted_at = timezone.now()
