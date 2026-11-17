@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, Boxes, CalendarClock, Cloud, Plus, Search } from "lucide-react";
+import { Activity, Boxes, CalendarClock, Cloud, Eye, Plus, Search } from "lucide-react";
 import { fetchProjects, fetchProjectsSummary } from "@/lib/projects-api";
 import { formatDate } from "@/lib/format";
 import { NewProjectModal } from "@/components/new-project-modal";
@@ -15,7 +15,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { StatTile } from "@/components/ui/stat-tile";
 
-const HEADERS = ["Name", "Type", "Client", "Status", "Priority", "Project manager", "Deadline", "Modules", "Deployments"];
+const HEADERS = [
+  "Name",
+  "Type",
+  "Client",
+  "Status",
+  "Priority",
+  "Project manager",
+  "Deadline",
+  "Modules",
+  "Deployments",
+  "Actions",
+];
 
 export default function SystemsPage() {
   const [showNew, setShowNew] = useState(false);
@@ -120,12 +131,7 @@ export default function SystemsPage() {
                 {rows.map((p) => (
                   <tr key={p.id} className="border-b border-line last:border-0 even:bg-gray-50/60 hover:bg-brand-50/40">
                     <td className="px-4 py-2.5">
-                      <Link
-                        href={`/dashboard/projects/${p.id}`}
-                        className="font-medium text-ink hover:text-brand-700 hover:underline"
-                      >
-                        {p.name}
-                      </Link>
+                      <span className="font-medium text-ink">{p.name}</span>
                       {p.based_on_name && (
                         <div className="text-[13px] text-muted">based on {p.based_on_name}</div>
                       )}
@@ -148,6 +154,16 @@ export default function SystemsPage() {
                     <td className="whitespace-nowrap px-4 py-2.5 text-gray-600">{formatDate(p.deadline)}</td>
                     <td className="px-4 py-2.5 text-gray-600">{p.module_count}</td>
                     <td className="px-4 py-2.5 text-gray-600">{p.deployment_count}</td>
+                    <td className="px-4 py-2.5">
+                      <Link
+                        href={`/dashboard/projects/${p.id}`}
+                        aria-label={`View ${p.name}`}
+                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-control border border-brand-200 bg-brand-50 px-3 py-1.5 text-[13px] font-medium text-brand-700 transition-colors hover:border-brand-300 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+                      >
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                        View
+                      </Link>
+                    </td>
                   </tr>
                 ))}
               </tbody>
