@@ -22,7 +22,7 @@ import { PersonSelect } from "@/components/team-pickers";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { Check, Circle, ListChecks, Lock, ShieldCheck } from "lucide-react";
+import { ListChecks, Lock, ShieldCheck } from "lucide-react";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -132,7 +132,7 @@ function DraftForm({ handover, onChanged }: { handover: ProjectHandover; onChang
       <label className="block">
         <span className="text-gray-600">Notes</span>
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className={INPUT} />
-        <span className="mt-1 block text-xs text-gray-500">Do not write passwords here. Add them to an access entry on the Access tab.</span>
+        <span className="mt-1 block text-xs text-gray-500">Do not write passwords here. Add them to an access entry above.</span>
       </label>
       {error && <p className="text-xs text-red-600">{apiErrorText(error)}</p>}
       <div className="flex gap-2">
@@ -189,7 +189,7 @@ function SentView({ handover, isReceiver, onChanged }: { handover: ProjectHandov
       {handover.status === "handed_over" && isReceiver && (
         <div className="space-y-3 rounded-md border border-gray-200 bg-gray-50 p-4">
           <p className="text-gray-700">
-            Check the access entries on the Access tab. Reveal each password, log in, and confirm it works before accepting.
+            Check the access entries above. Reveal each password, log in, and confirm it works before accepting.
           </p>
           {returning ? (
             <>
@@ -526,19 +526,15 @@ function SummaryTile({
 function HandoverSummary({
   credentials,
   accesses,
-  handover,
 }: {
   credentials: string;
   accesses: ProjectAccess[] | undefined;
-  handover: ProjectHandover | null | undefined;
 }) {
   const list = accesses ?? [];
   const withSecret = list.filter((a) => a.has_secret).length;
   const verified = list.filter((a) => a.verified_on).length;
-  const done = handover ? CHECKS.filter(([k]) => Boolean(handover[k])).length : 0;
-  const badge = handover ? STATUS[handover.status] : null;
   return (
-    <div className="mb-4 grid gap-3 md:grid-cols-3">
+    <div className="mb-4 grid gap-3 md:grid-cols-2">
       <SummaryTile icon={Lock} title="Credentials reference">
         <p className={credentials ? "font-medium text-ink" : "text-gray-400"}>{credentials || "Not set"}</p>
         <p className="text-xs text-gray-500">Where the logins are kept</p>
@@ -548,28 +544,6 @@ function HandoverSummary({
         <p className="text-xs text-gray-500">
           {withSecret} with password · {verified} verified
         </p>
-      </SummaryTile>
-      <SummaryTile icon={Check} title="Handover checklist">
-        {handover ? (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={done === CHECKS.length ? "font-medium text-green-700" : "font-medium text-ink"}>
-                {done} of {CHECKS.length} completed
-              </span>
-              {badge && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.style}`}>{badge.label}</span>}
-            </div>
-            <ul className="mt-1 grid grid-cols-2 gap-x-3 text-xs">
-              {CHECKS.map(([key, label]) => (
-                <li key={key} className={`flex items-center gap-1 ${handover[key] ? "text-gray-900" : "text-gray-400"}`}>
-                  {handover[key] ? <Check className="h-3 w-3 text-green-600" /> : <Circle className="h-3 w-3" />}
-                  {label}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="text-gray-400">No handover started. Start one on the Handover tab.</p>
-        )}
       </SummaryTile>
     </div>
   );
@@ -591,11 +565,6 @@ export function AccessPanel({ projectId }: { projectId: number }) {
   const { data: technical } = useQuery({
     queryKey: ["project-technical", projectId],
     queryFn: () => fetchTechnicalRecord(projectId),
-    retry: false,
-  });
-  const { data: handoverRecord } = useQuery({
-    queryKey: ["project-handover", projectId],
-    queryFn: () => fetchHandover(projectId),
     retry: false,
   });
 
@@ -638,7 +607,6 @@ export function AccessPanel({ projectId }: { projectId: number }) {
       <HandoverSummary
         credentials={technical?.credentials_reference ?? ""}
         accesses={accesses}
-        handover={handoverRecord}
       />
       {editing !== null && (
         <Modal
@@ -703,12 +671,15 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           />
         ))}
       </ul>
+      <div className="mt-6 border-t border-line pt-4">
+        <HandoverPanel projectId={projectId} embedded />
+      </div>
       </div>
     </div>
   );
 }
 
-export function HandoverPanel({ projectId }: { projectId: number }) {
+export function HandoverPanel({ projectId, embedded = false }: { projectId: number; embedded?: boolean }) {
   const qc = useQueryClient();
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -739,9 +710,9 @@ export function HandoverPanel({ projectId }: { projectId: number }) {
   const included = accesses?.filter((a) => a.in_handover) ?? [];
 
   return (
-    <div className={CARD}>
+    <div className={embedded ? "text-sm" : CARD}>
       <div className="mb-3 flex items-center gap-2">
-        <h2 className="font-semibold text-gray-900">Handover</h2>
+        <h2 className={embedded ? "text-[17px] font-semibold text-ink" : "font-semibold text-gray-900"}>Handover</h2>
         {badge && <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.style}`}>{badge.label}</span>}
       </div>
       {isLoading && <p className="text-gray-400">Loading…</p>}
@@ -762,6 +733,7 @@ export function HandoverPanel({ projectId }: { projectId: number }) {
         <SentView key={`${handover.id}-${handover.status}`} handover={handover} isReceiver={isReceiver} onChanged={changed} />
       )}
 
+      {!embedded && (
       <div className="mt-6 border-t border-line pt-4">
         <h3 className="mb-2 text-gray-700">Access included in this handover</h3>
         {included.length === 0 ? (
@@ -781,6 +753,7 @@ export function HandoverPanel({ projectId }: { projectId: number }) {
           </ul>
         )}
       </div>
+      )}
     </div>
   );
 }

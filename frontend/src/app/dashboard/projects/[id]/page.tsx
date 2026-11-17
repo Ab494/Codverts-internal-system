@@ -17,7 +17,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
-import { AccessPanel, HandoverPanel } from "@/components/handover-panel";
+import { AccessPanel } from "@/components/handover-panel";
 import { ProjectTasks } from "@/components/project-tasks";
 import { PhasesPanel } from "@/components/phases-panel";
 import { ProjectModulesPanel } from "@/components/project-modules-panel";
@@ -137,12 +137,7 @@ export default function SystemDetailPage() {
     { key: "phases", label: "Phases" },
     ...(canTasks ? [{ key: "tasks", label: "Tasks" }] : []),
     { key: "team", label: "Team" },
-    ...(canTech
-      ? [
-          { key: "access", label: "Technical details" },
-          { key: "handover", label: "Handover" },
-        ]
-      : []),
+    ...(canTech ? [{ key: "access", label: "Technical details" }] : []),
   ];
   const active = tabs.some((t) => t.key === tab) ? tab : "overview";
 
@@ -319,7 +314,6 @@ export default function SystemDetailPage() {
         {active === "tasks" && <ProjectTasks projectId={id} />}
         {active === "team" && <ProjectTeam project={project} />}
         {active === "access" && <AccessPanel projectId={id} />}
-        {active === "handover" && <HandoverPanel projectId={id} />}
       </div>
 
       {showInvoice && <CreateInvoiceModal projectId={id} onClose={() => setShowInvoice(false)} />}
