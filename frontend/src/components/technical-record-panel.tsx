@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { Code, Cloud, Database, Download, ExternalLink, FileText, Globe, Pencil } from "lucide-react";
+import { Code, Cloud, Database, Download, ExternalLink, Eye, EyeOff, FileText, Globe, Pencil } from "lucide-react";
 import {
   apiErrorText,
   fetchTechnicalRecord,
@@ -63,19 +63,19 @@ function InfoCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="overflow-hidden rounded-card border border-line">
+    <section className="flex h-full flex-col overflow-hidden rounded-card border border-line">
       <h3 className="flex items-center gap-2 border-b border-line bg-gray-50 px-4 py-2.5 text-[15px] font-semibold text-ink">
         <Icon className="h-4 w-4" />
         {title}
       </h3>
-      <dl className="divide-y divide-line px-4">{children}</dl>
+      <dl className="flex-1 divide-y divide-line px-4">{children}</dl>
     </section>
   );
 }
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-2 text-[15px]">
+    <div className="-mx-4 flex items-start justify-between gap-4 px-4 py-2 text-[15px] transition-colors hover:bg-gray-50">
       <dt className="text-muted">{label}</dt>
       <dd className="break-words text-right font-medium text-ink">{children}</dd>
     </div>
@@ -103,6 +103,7 @@ function downloadText(name: string, text: string) {
 export function TechnicalRecordPanel({ projectId, embedded = false }: { projectId: number; embedded?: boolean }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [showDoc, setShowDoc] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
 
   const { data: record, isLoading, isError } = useQuery({
@@ -192,21 +193,27 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
                 </InfoRow>
                 <InfoRow label="Technical documentation">
                   {doc ? (
-                    <Button variant="secondary" size="sm" onClick={() => downloadText("technical-documentation.txt", doc)}>
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      Download Docs
-                    </Button>
+                    <span className="inline-flex flex-wrap justify-end gap-2">
+                      <Button variant="secondary" size="sm" onClick={() => setShowDoc(!showDoc)}>
+                        {showDoc ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+                        {showDoc ? "Hide" : "Preview"}
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => downloadText("technical-documentation.txt", doc)}>
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        Download Docs
+                      </Button>
+                    </span>
                   ) : (
                     "-"
                   )}
                 </InfoRow>
+                {doc && showDoc && (
+                  <div className="py-3">
+                    <div className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-3 text-[14px] text-ink">{doc}</div>
+                  </div>
+                )}
               </InfoCard>
             </div>
-            {v("credentials_reference") && (
-              <p className="text-[15px] text-muted">
-                Credentials reference: <span className="font-medium text-ink">{v("credentials_reference")}</span>
-              </p>
-            )}
           </div>
         );
       })()}

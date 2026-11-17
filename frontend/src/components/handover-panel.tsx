@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
 import { fetchMe } from "@/lib/auth";
-import { apiErrorText } from "@/lib/projects-api";
+import { apiErrorText, fetchTechnicalRecord } from "@/lib/projects-api";
 import {
   acceptHandover,
   createHandover,
@@ -22,7 +22,7 @@ import { PersonSelect } from "@/components/team-pickers";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
-import { ShieldCheck } from "lucide-react";
+import { Check, Circle, ListChecks, Lock, ShieldCheck } from "lucide-react";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -419,7 +419,7 @@ function AccessRow({
   }
 
   return (
-    <li className="py-3">
+    <li className="py-3 transition-colors hover:bg-gray-50/60">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 gap-3">
           <input
@@ -503,6 +503,78 @@ function AccessRow({
   );
 }
 
+function SummaryTile({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-card border border-line p-3 transition-colors hover:bg-gray-50">
+      <div className="mb-1 flex items-center gap-2 text-[14px] text-muted">
+        <Icon className="h-4 w-4" />
+        {title}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function HandoverSummary({
+  credentials,
+  accesses,
+  handover,
+}: {
+  credentials: string;
+  accesses: ProjectAccess[] | undefined;
+  handover: ProjectHandover | null | undefined;
+}) {
+  const list = accesses ?? [];
+  const withSecret = list.filter((a) => a.has_secret).length;
+  const verified = list.filter((a) => a.verified_on).length;
+  const done = handover ? CHECKS.filter(([k]) => Boolean(handover[k])).length : 0;
+  const badge = handover ? STATUS[handover.status] : null;
+  return (
+    <div className="mb-4 grid gap-3 md:grid-cols-3">
+      <SummaryTile icon={Lock} title="Credentials reference">
+        <p className={credentials ? "font-medium text-ink" : "text-gray-400"}>{credentials || "Not set"}</p>
+        <p className="text-xs text-gray-500">Where the logins are kept</p>
+      </SummaryTile>
+      <SummaryTile icon={ListChecks} title="Access records">
+        <p className="text-[20px] font-bold leading-tight text-ink">{list.length}</p>
+        <p className="text-xs text-gray-500">
+          {withSecret} with password · {verified} verified
+        </p>
+      </SummaryTile>
+      <SummaryTile icon={Check} title="Handover checklist">
+        {handover ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={done === CHECKS.length ? "font-medium text-green-700" : "font-medium text-ink"}>
+                {done} of {CHECKS.length} completed
+              </span>
+              {badge && <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.style}`}>{badge.label}</span>}
+            </div>
+            <ul className="mt-1 grid grid-cols-2 gap-x-3 text-xs">
+              {CHECKS.map(([key, label]) => (
+                <li key={key} className={`flex items-center gap-1 ${handover[key] ? "text-gray-900" : "text-gray-400"}`}>
+                  {handover[key] ? <Check className="h-3 w-3 text-green-600" /> : <Circle className="h-3 w-3" />}
+                  {label}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p className="text-gray-400">No handover started. Start one on the Handover tab.</p>
+        )}
+      </SummaryTile>
+    </div>
+  );
+}
+
 export function AccessPanel({ projectId }: { projectId: number }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
@@ -513,6 +585,17 @@ export function AccessPanel({ projectId }: { projectId: number }) {
   const { data: accesses, isLoading, isError } = useQuery({
     queryKey: ["project-access", projectId],
     queryFn: () => fetchAccesses(projectId),
+    retry: false,
+  });
+
+  const { data: technical } = useQuery({
+    queryKey: ["project-technical", projectId],
+    queryFn: () => fetchTechnicalRecord(projectId),
+    retry: false,
+  });
+  const { data: handoverRecord } = useQuery({
+    queryKey: ["project-handover", projectId],
+    queryFn: () => fetchHandover(projectId),
     retry: false,
   });
 
@@ -552,6 +635,11 @@ export function AccessPanel({ projectId }: { projectId: number }) {
       <p className="mb-3 text-gray-500">
         Everything needed to run this system. Tick what is being handed over, then press Hand over selected.
       </p>
+      <HandoverSummary
+        credentials={technical?.credentials_reference ?? ""}
+        accesses={accesses}
+        handover={handoverRecord}
+      />
       {editing !== null && (
         <Modal
           title={editing === "new" ? "Add access" : `Edit ${editing.label}`}
