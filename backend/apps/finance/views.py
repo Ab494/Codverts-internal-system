@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from .filters import InvoiceFilter
 from .models import Invoice, Payment
+from .pagination import InvoicePagination
 from .serializers import (
     InvoiceDetailSerializer,
     InvoiceFromProjectSerializer,
@@ -20,10 +21,11 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     )
     permission_classes = [ModuleRolePermission]
     module = "finance"
+    pagination_class = InvoicePagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_class = InvoiceFilter
     search_fields = ["reference", "client__name"]
-    ordering_fields = ["issue_date", "due_date", "created_at"]
+    ordering_fields = ["reference", "status", "client__name", "issue_date", "due_date", "created_at"]
     ordering = ["-issue_date"]
 
     def get_serializer_class(self):

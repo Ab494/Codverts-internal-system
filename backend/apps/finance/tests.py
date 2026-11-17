@@ -138,3 +138,29 @@ class InvoiceTypeAndModuleTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["results"]), 1)
         self.assertEqual(len(self.api.get(URL + "?invoice_type=upgrade").json()["results"]), 0)
+
+
+class InvoicePaginationTests(TestCase):
+    def setUp(self):
+        self.api = APIClient()
+        self.api.force_authenticate(make_user("pager@example.com", superuser=True))
+        self.client_obj = Client.objects.create(name="Acme Ltd")
+
+    def test_page_size_param_is_respected(self):
+        for _ in range(3):
+            make_invoice(self.client_obj)
+        body = self.api.get(URL + "?page_size=2").json()
+        self.assertEqual(body["count"], 3)
+        self.assertEqual(len(body["results"]), 2)
+
+    def test_page_size_is_capped(self):
+        for _ in range(105):
+            make_invoice(self.client_obj)
+        body = self.api.get(URL + "?page_size=1000").json()
+        self.assertEqual(body["count"], 105)
+        self.assertEqual(len(body["results"]), 100)
+
+    def test_list_can_be_sorted_by_the_register_columns(self):
+        make_invoice(self.client_obj)
+        for field in ("reference", "-reference", "client__name", "-client__name", "status", "-due_date"):
+            self.assertEqual(self.api.get(URL + f"?ordering={field}").status_code, 200, field)
