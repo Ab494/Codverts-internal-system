@@ -54,16 +54,41 @@ def user_role_slugs(user):
     return cached
 
 
+def user_codes(user):
+    """Permission codes granted to the user through their roles (cached per request)."""
+    if not user or not user.is_authenticated:
+        return set()
+    cached = getattr(user, "_perm_codes", None)
+    if cached is None:
+        from .catalogue import all_codes
+        from .models import RolePermission
+
+        if user.is_superuser or user_role_slugs(user) & FULL_ACCESS_ROLES:
+            cached = set(all_codes())
+        else:
+            cached = set(RolePermission.objects.filter(role__users=user).values_list("code", flat=True))
+        user._perm_codes = cached
+    return cached
+
+
+def has_code(user, code):
+    return code in user_codes(user)
+
+
+def write_action(method, module):
+    from .catalogue import MODULE_ACTIONS
+
+    wanted = {"POST": "create", "DELETE": "delete"}.get(method, "edit")
+    return wanted if wanted in MODULE_ACTIONS.get(module, []) else "edit"
+
+
 def can_read_module(user, module):
     if user.is_superuser:
         return True
     roles = user_role_slugs(user)
     if roles & FULL_ACCESS_ROLES:
         return True
-    rule = MODULE_ACCESS.get(module)
-    if rule is None:
-        return False
-    return bool(roles & (rule["read"] | rule["write"]))
+    return has_code(user, f"{module}.view") or has_code(user, f"{module}.edit")
 
 
 def modules_for(user):
@@ -95,5 +120,5 @@ class ModuleRolePermission(BasePermission):
             return True
 
         if request.method in SAFE_METHODS:
-            return bool(roles & (rule["read"] | rule["write"]))
-        return bool(roles & rule["write"])
+            return can_read_module(user, module)
+        return has_code(user, f"{module}.{write_action(request.method, module)}")
