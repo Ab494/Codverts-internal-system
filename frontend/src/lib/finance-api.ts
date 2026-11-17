@@ -7,6 +7,7 @@ export interface InvoiceListParams {
   client?: number;
   status?: string;
   page?: number;
+  page_size?: number;
   ordering?: string;
 }
 
