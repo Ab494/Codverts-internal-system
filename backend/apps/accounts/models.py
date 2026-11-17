@@ -111,3 +111,19 @@ class User(AbstractBaseUser, PermissionsMixin):
         if super().has_perm(perm, obj):
             return True
         return self.is_active and perm in self.get_role_permissions()
+
+
+class RolePermission(models.Model):
+    """One permission code (for example technical.reveal) granted to a role."""
+
+    role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="grants")
+    code = models.CharField(max_length=60)
+
+    class Meta:
+        ordering = ["role", "code"]
+        constraints = [
+            models.UniqueConstraint(fields=["role", "code"], name="unique_role_permission_code"),
+        ]
+
+    def __str__(self):
+        return f"{self.role.name}: {self.code}"
