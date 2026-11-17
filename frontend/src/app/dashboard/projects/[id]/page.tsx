@@ -4,16 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Boxes, CalendarClock, ExternalLink, ListChecks, Server, UserCheck, Users } from "lucide-react";
+import { ArrowLeft, Boxes, CalendarClock, ExternalLink, ListChecks, Server, UserCheck, Users } from "lucide-react";
 import { fetchProject } from "@/lib/projects-api";
 import { fetchMe } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatTile } from "@/components/ui/stat-tile";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { CreateInvoiceModal } from "@/components/create-invoice-modal";
 import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
@@ -24,18 +22,7 @@ import { PhasesPanel } from "@/components/phases-panel";
 import { ProjectModulesPanel } from "@/components/project-modules-panel";
 import { ProjectDeploymentsPanel } from "@/components/project-deployments-panel";
 
-const PRIORITY_TONE = {
-  low: "neutral",
-  medium: "info",
-  high: "warning",
-  critical: "danger",
-} as const;
-
 const H2 = "mb-3 text-[17px] font-semibold text-ink";
-
-function cap(s: string) {
-  return s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-}
 
 function remaining(deadline: string | null, status: string): { text: string; late: boolean } | null {
   if (!deadline) return null;
@@ -160,41 +147,24 @@ export default function SystemDetailPage() {
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const members = project.project_members.length;
   const due = remaining(project.deadline, project.status);
-  const dates =
-    project.start_date || project.deadline ? `${formatDate(project.start_date)} → ${formatDate(project.deadline)}` : "";
-  const meta = [project.sales_order_reference, dates].filter(Boolean).join(" · ");
 
   return (
     <div className="p-4 sm:p-6">
-      <Link href="/dashboard/projects" className="text-[14px] text-muted hover:text-ink">
-        ← Systems
-      </Link>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <Link
+            href="/dashboard/projects"
+            className="inline-flex shrink-0 items-center gap-2 rounded-control border border-line bg-surface px-3.5 py-2 text-[14px] font-medium text-gray-700 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back to Systems
+          </Link>
 
-      <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-[26px] font-semibold leading-tight text-ink">{project.name}</h1>
-          <p className="mt-0.5 text-[16px] text-gray-600">
-            {project.client_name || (project.kind === "saas" ? "SaaS platform" : "No client")}
-            {project.based_on_name && (
-              <span className="text-muted">
-                {" · based on "}
-                <Link href={`/dashboard/projects/${project.based_on}`} className="hover:text-ink hover:underline">
-                  {project.based_on_name}
-                </Link>
-              </span>
-            )}
-          </p>
-          {meta && <p className="mt-1 text-[14px] text-muted">{meta}</p>}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <StatusBadge status={project.status} className="px-3 py-1 text-[14px]" />
-            <Badge tone={project.kind === "saas" ? "brand" : "neutral"} className="text-[13px]">
-              {project.kind === "saas" ? "SaaS" : "Custom"}
-            </Badge>
-            <Badge tone={PRIORITY_TONE[project.priority as keyof typeof PRIORITY_TONE] ?? "neutral"} className="text-[13px]">
-              {cap(project.priority)} priority
-            </Badge>
-          </div>
+          <h1 className="truncate text-[26px] font-semibold leading-tight text-ink">
+            {project.name}
+          </h1>
         </div>
+
         <div className="flex items-center gap-2">
           <Button variant="danger" onClick={() => setShowInvoice(true)}>
             Create Invoice
@@ -202,7 +172,6 @@ export default function SystemDetailPage() {
           <ActionsMenu links={links} />
         </div>
       </div>
-
       <div className="mt-5 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
         {hasTasks && (
           <StatTile
