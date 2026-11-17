@@ -15,17 +15,27 @@ from .serializers import (
 )
 
 
+from apps.accounts.permissions import can_read_module as _can_read_module
+from .technical import TechnicalOrReceiverPermission, received_project_ids
+
+
 class ProjectViewSet(viewsets.ModelViewSet):
     queryset = Project.objects.select_related(
         "client", "sales_order", "project_manager", "system"
     ).prefetch_related("project_members__user", "technologies", "modules", "deployments")
-    permission_classes = [ModuleRolePermission]
+    permission_classes = [TechnicalOrReceiverPermission]
     module = "projects"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["status", "priority", "client", "project_manager", "system", "kind"]
     search_fields = ["name", "client__name"]
     ordering_fields = ["created_at", "deadline", "updated_at"]
     ordering = ["-created_at"]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if _can_read_module(self.request.user, "projects"):
+            return qs
+        return qs.filter(id__in=received_project_ids(self.request.user))
 
     def get_serializer_class(self):
         if self.action == "list":
@@ -38,6 +48,10 @@ class ProjectViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["get"])
     def summary(self, request):
         from django.db.models import Count, Q
+        from rest_framework.exceptions import PermissionDenied
+
+        if not _can_read_module(request.user, "projects"):
+            raise PermissionDenied("Your role does not have access to this action.")
         from django.utils import timezone
         from rest_framework.response import Response
 
