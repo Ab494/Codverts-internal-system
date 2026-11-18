@@ -125,6 +125,11 @@ class ModuleRolePermission(BasePermission):
         if roles & FULL_ACCESS_ROLES:
             return True
 
+        codes = getattr(view, "action_codes", None) or {}
+        specific = codes.get(getattr(view, "action", None)) or codes.get(request.method)
+        if specific:
+            return has_code(user, specific)
+
         if request.method in SAFE_METHODS:
             return can_read_module(user, module)
         return has_code(user, f"{module}.{write_action(request.method, module)}")
