@@ -1,9 +1,6 @@
 from decimal import Decimal
 
-from django.db import transaction
 from rest_framework import serializers
-
-from apps.projects.models import Project
 
 from .models import Invoice, InvoiceItem, Payment
 
@@ -158,34 +155,3 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
         instance.refresh_status()
         return instance
 
-
-class InvoiceFromProjectSerializer(serializers.Serializer):
-    project = serializers.PrimaryKeyRelatedField(queryset=Project.objects.all())
-    issue_date = serializers.DateField()
-    due_date = serializers.DateField()
-    items = InvoiceItemSerializer(many=True)
-
-    def save(self, **kwargs):
-        user = self.context["request"].user
-        project = self.validated_data["project"]
-
-        with transaction.atomic():
-            invoice = Invoice.objects.create(
-                client=project.client or _require_client(),
-                project=project,
-                sales_order=project.sales_order,
-                issue_date=self.validated_data["issue_date"],
-                due_date=self.validated_data["due_date"],
-                created_by=user,
-            )
-            for item_data in self.validated_data["items"]:
-                InvoiceItem.objects.create(invoice=invoice, **item_data)
-            invoice.refresh_status()
-
-        return invoice
-
-
-def _require_client():
-    raise serializers.ValidationError(
-        {"project": "This system has no client, so an invoice cannot be created from it. Create the invoice from the Invoices page instead."}
-    )

@@ -281,3 +281,11 @@ class PaymentValidationTests(TestCase):
     def test_payment_on_a_fully_paid_invoice_is_rejected(self):
         self.assertEqual(self.pay("1000.00").status_code, 201)
         self.assertEqual(self.pay("1.00").status_code, 400)
+
+
+class FromProjectEndpointRemovedTests(TestCase):
+    def test_from_project_endpoint_is_gone(self):
+        api = APIClient()
+        api.force_authenticate(make_user("gone@example.com", superuser=True))
+        response = api.post(URL + "from-project/", {}, format="json")
+        self.assertIn(response.status_code, (404, 405))

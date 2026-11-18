@@ -40,18 +40,6 @@ export async function createInvoice(payload: CreateInvoicePayload) {
   return data;
 }
 
-export interface CreateInvoiceFromProjectPayload {
-  project: number;
-  issue_date: string;
-  due_date: string;
-  items: InvoiceItem[];
-}
-
-export async function createInvoiceFromProject(payload: CreateInvoiceFromProjectPayload) {
-  const { data } = await apiClient.post<InvoiceDetail>("/invoices/from-project/", payload);
-  return data;
-}
-
 export interface RecordPaymentPayload {
   invoice: number;
   amount: string;

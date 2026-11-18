@@ -1,8 +1,6 @@
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import filters, status, viewsets
-from rest_framework.decorators import action
+from rest_framework import filters, viewsets
 from apps.accounts.permissions import ModuleRolePermission
-from rest_framework.response import Response
 
 from .filters import InvoiceFilter
 from .models import Invoice, Payment
@@ -10,7 +8,6 @@ from .pagination import InvoicePagination
 from .services import refresh_overdue
 from .serializers import (
     InvoiceDetailSerializer,
-    InvoiceFromProjectSerializer,
     InvoiceListSerializer,
     PaymentSerializer,
 )
@@ -43,18 +40,6 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         if self.action == "list":
             return InvoiceListSerializer
         return InvoiceDetailSerializer
-
-    @action(detail=False, methods=["post"], url_path="from-project")
-    def from_project(self, request):
-        serializer = InvoiceFromProjectSerializer(
-            data=request.data, context={"request": request}
-        )
-        serializer.is_valid(raise_exception=True)
-        invoice = serializer.save()
-        return Response(
-            InvoiceDetailSerializer(invoice, context={"request": request}).data,
-            status=status.HTTP_201_CREATED,
-        )
 
 
 class PaymentViewSet(viewsets.ModelViewSet):
