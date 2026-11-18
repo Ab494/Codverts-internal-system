@@ -14,6 +14,11 @@ class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AuditLogSerializer
     permission_classes = [ModuleRolePermission]
     module = "administration"
+    action_codes = {
+        "list": "administration.access_audit",
+        "retrieve": "administration.access_audit",
+        "model_labels": "administration.access_audit",
+    }
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["action", "model_label", "actor"]
     search_fields = ["object_repr", "actor__email"]

@@ -12,7 +12,14 @@ from rest_framework.views import APIView
 
 from .catalogue import CATALOGUE
 from .models import Role
-from .permissions import FULL_ACCESS_ROLES, ModuleRolePermission, modules_for, user_codes, user_role_slugs
+from .permissions import (
+    FULL_ACCESS_ROLES,
+    ModuleRolePermission,
+    has_code,
+    modules_for,
+    user_codes,
+    user_role_slugs,
+)
 from .serializers import RoleSerializer, UserSerializer
 
 User = get_user_model()
@@ -54,6 +61,13 @@ class UserViewSet(viewsets.ModelViewSet):
     pagination_class = UserPagination
     permission_classes = [ModuleRolePermission]
     module = "administration"
+    action_codes = {
+        "list": "administration.access_users",
+        "retrieve": "administration.access_users",
+        "create": "administration.add_users",
+        "update": ("administration.edit_users", "administration.toggle_users"),
+        "partial_update": ("administration.edit_users", "administration.toggle_users"),
+    }
     http_method_names = ["get", "post", "patch", "head", "options"]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["is_active"]
@@ -67,12 +81,27 @@ class UserViewSet(viewsets.ModelViewSet):
             qs = qs.filter(is_superuser=False)
         return qs
 
+    def perform_update(self, serializer):
+        user = self.request.user
+        if set(self.request.data.keys()) - {"is_active"} and not has_code(user, "administration.edit_users"):
+            raise PermissionDenied("You can only activate or deactivate users.")
+        serializer.save()
+
 
 class RoleViewSet(viewsets.ModelViewSet):
     queryset = Role.objects.annotate(user_count=Count("users")).prefetch_related("grants").order_by("name")
     serializer_class = RoleSerializer
     permission_classes = [ModuleRolePermission]
     module = "administration"
+    action_codes = {
+        "list": "administration.access_roles",
+        "retrieve": "administration.access_roles",
+        "catalogue": "administration.access_roles",
+        "create": "administration.add_roles",
+        "update": ("administration.edit_role_names", "administration.edit_role_permissions"),
+        "partial_update": ("administration.edit_role_names", "administration.edit_role_permissions"),
+        "destroy": "administration.delete_roles",
+    }
 
     def _protect(self, role):
         if role.slug in FULL_ACCESS_ROLES:
@@ -97,6 +126,11 @@ class RoleViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         self._protect(serializer.instance)
+        data, user = self.request.data, self.request.user
+        if "name" in data and data["name"] != serializer.instance.name and not has_code(user, "administration.edit_role_names"):
+            raise PermissionDenied("You cannot rename roles.")
+        if "permission_codes" in data and not has_code(user, "administration.edit_role_permissions"):
+            raise PermissionDenied("You cannot change role permissions.")
         with transaction.atomic():
             serializer.save()
             self._guard()
