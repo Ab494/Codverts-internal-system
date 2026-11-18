@@ -17,6 +17,12 @@ class ClientViewSet(viewsets.ModelViewSet):
     queryset = Client.objects.select_related("account_manager").prefetch_related("contacts")
     permission_classes = [ModuleRolePermission]
     module = "clients"
+    action_codes = {
+        "create": "clients.add_client",
+        "update": "clients.edit_client",
+        "partial_update": "clients.edit_client",
+        "destroy": "clients.delete_client",
+    }
     pagination_class = ClientPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["status", "industry", "account_manager"]
@@ -38,6 +44,12 @@ class ClientContactViewSet(viewsets.ModelViewSet):
     serializer_class = ClientContactSerializer
     permission_classes = [ModuleRolePermission]
     module = "clients"
+    action_codes = {
+        "create": "clients.add_contacts",
+        "update": "clients.edit_contacts",
+        "partial_update": "clients.edit_contacts",
+        "destroy": "clients.edit_contacts",
+    }
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["client", "is_primary"]
 
@@ -47,6 +59,12 @@ class ClientDocumentViewSet(viewsets.ModelViewSet):
     serializer_class = ClientDocumentSerializer
     permission_classes = [ModuleRolePermission]
     module = "clients"
+    action_codes = {
+        "create": "clients.edit_client",
+        "update": "clients.edit_client",
+        "partial_update": "clients.edit_client",
+        "destroy": "clients.edit_client",
+    }
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["client"]
 
@@ -59,6 +77,12 @@ class ClientActivityViewSet(viewsets.ModelViewSet):
     serializer_class = ClientActivitySerializer
     permission_classes = [ModuleRolePermission]
     module = "clients"
+    action_codes = {
+        "create": "clients.add_notes",
+        "update": "clients.add_notes",
+        "partial_update": "clients.add_notes",
+        "destroy": "clients.add_notes",
+    }
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["client", "activity_type"]
     ordering = ["-occurred_at"]

@@ -29,6 +29,14 @@ class DepartmentViewSet(viewsets.ModelViewSet):
     serializer_class = DepartmentSerializer
     permission_classes = [ModuleRolePermission]
     module = "organization"
+    action_codes = {
+        "list": "organization.access_departments",
+        "retrieve": "organization.access_departments",
+        "create": "organization.add_departments",
+        "update": "organization.edit_departments",
+        "partial_update": "organization.edit_departments",
+        "destroy": "organization.edit_departments",
+    }
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ["name"]
     ordering = ["name"]
@@ -39,6 +47,12 @@ class SkillViewSet(viewsets.ModelViewSet):
     serializer_class = SkillSerializer
     permission_classes = [ModuleRolePermission]
     module = "team"
+    action_codes = {
+        "create": "organization.manage_skills",
+        "update": "organization.manage_skills",
+        "partial_update": "organization.manage_skills",
+        "destroy": "organization.manage_skills",
+    }
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ["name"]
     ordering = ["name"]
@@ -53,6 +67,11 @@ class EmployeeProfileViewSet(viewsets.ModelViewSet):
     serializer_class = EmployeeProfileSerializer
     permission_classes = [ModuleRolePermission]
     module = "organization"
+    action_codes = {
+        "create": "team.edit_profiles",
+        "update": "team.edit_profiles",
+        "partial_update": "team.edit_profiles",
+    }
     http_method_names = ["get", "post", "patch", "head", "options"]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["department", "employment_type", "employment_status"]
@@ -73,6 +92,10 @@ class TeamViewSet(viewsets.ReadOnlyModelViewSet):
 
     permission_classes = [ModuleRolePermission]
     module = "team"
+    action_codes = {
+        "list": "team.access",
+        "retrieve": "team.view_profiles",
+    }
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["department", "employment_type", "employment_status"]
     search_fields = [

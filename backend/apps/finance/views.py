@@ -19,6 +19,14 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     )
     permission_classes = [ModuleRolePermission]
     module = "finance"
+    action_codes = {
+        "list": ("finance.access_invoices", "finance.access_payments"),
+        "retrieve": ("finance.access_invoices", "finance.access_payments"),
+        "create": "finance.create_invoice",
+        "update": "finance.edit_invoice",
+        "partial_update": "finance.edit_invoice",
+        "destroy": "finance.delete_invoice",
+    }
     pagination_class = InvoicePagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_class = InvoiceFilter
@@ -47,6 +55,14 @@ class PaymentViewSet(viewsets.ModelViewSet):
     serializer_class = PaymentSerializer
     permission_classes = [ModuleRolePermission]
     module = "finance"
+    action_codes = {
+        "list": "finance.access_payments",
+        "retrieve": "finance.access_payments",
+        "create": "finance.record_payment",
+        "update": "finance.edit_payment",
+        "partial_update": "finance.edit_payment",
+        "destroy": "finance.delete_payment",
+    }
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["invoice", "method"]
 
