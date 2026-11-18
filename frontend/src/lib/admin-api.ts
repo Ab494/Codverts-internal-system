@@ -1,5 +1,5 @@
 import { apiClient } from "./api-client";
-import { AdminUser, AuditLog, Department, PaginatedResponse, Role } from "./types";
+import { AdminUser, AuditLog, Department, PaginatedResponse, PermissionGroup, Role } from "./types";
 
 export interface UsersQuery {
   search?: string;
@@ -26,6 +26,27 @@ export async function setUserActive(id: number, is_active: boolean) {
 
 export async function fetchRoles() {
   const { data } = await apiClient.get<PaginatedResponse<Role>>("/roles/");
+  return data;
+}
+
+export async function fetchPermissionCatalogue() {
+  const { data } = await apiClient.get<PermissionGroup[]>("/roles/catalogue/");
+  return data;
+}
+
+export interface RolePayload {
+  name: string;
+  description: string;
+  permission_codes: string[];
+}
+
+export async function createRole(payload: RolePayload) {
+  const { data } = await apiClient.post<Role>("/roles/", payload);
+  return data;
+}
+
+export async function updateRole(id: number, payload: Partial<RolePayload>) {
+  const { data } = await apiClient.patch<Role>(`/roles/${id}/`, payload);
   return data;
 }
 
