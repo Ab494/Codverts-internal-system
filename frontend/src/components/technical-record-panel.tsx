@@ -100,7 +100,15 @@ function downloadText(name: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
-export function TechnicalRecordPanel({ projectId, embedded = false }: { projectId: number; embedded?: boolean }) {
+export function TechnicalRecordPanel({
+  projectId,
+  embedded = false,
+  readOnly = false,
+}: {
+  projectId: number;
+  embedded?: boolean;
+  readOnly?: boolean;
+}) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [showDoc, setShowDoc] = useState(false);
@@ -141,7 +149,7 @@ export function TechnicalRecordPanel({ projectId, embedded = false }: { projectI
             <p className="text-[14px] text-muted">System configuration and access information</p>
           </div>
         </div>
-        {!editing && !isLoading && !isError && (
+        {!editing && !isLoading && !isError && !readOnly && (
           <Button variant="info" onClick={startEdit}>
             <Pencil className="h-4 w-4" aria-hidden="true" />
             {record ? "Edit" : "Add details"}

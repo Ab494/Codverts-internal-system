@@ -22,6 +22,7 @@ import { PersonSelect } from "@/components/team-pickers";
 import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { useCan } from "@/lib/use-can";
 import { ListChecks, Lock, ShieldCheck } from "lucide-react";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
@@ -392,12 +393,16 @@ function AccessForm({
 function AccessRow({
   access,
   selected,
+  canEdit,
+  canHand,
   onToggle,
   onEdit,
   onDelete,
 }: {
   access: ProjectAccess;
   selected: boolean;
+  canEdit: boolean;
+  canHand: boolean;
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -436,13 +441,15 @@ function AccessRow({
     <li className="py-3 transition-colors hover:bg-gray-50/60">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 h-4 w-4"
-            checked={selected}
-            onChange={onToggle}
-            aria-label={`Select ${access.label} for handover`}
-          />
+          {canHand && (
+            <input
+              type="checkbox"
+              className="mt-1 h-4 w-4"
+              checked={selected}
+              onChange={onToggle}
+              aria-label={`Select ${access.label} for handover`}
+            />
+          )}
           <div className="min-w-0">
           <p className="font-medium text-gray-900">
             {access.label} <span className="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600">{ACCESS_TYPES[access.access_type] ?? access.access_type}</span>
@@ -461,10 +468,14 @@ function AccessRow({
           </p>
           <p className="text-xs text-gray-500">
             {access.verified_on ? `Verified ${fmtDate(access.verified_on)}` : "Not verified yet"}
-            {" · "}
-            <button type="button" onClick={() => verify.mutate()} disabled={verify.isPending} className="text-blue-600 hover:underline">
-              Mark verified today
-            </button>
+            {canEdit && (
+              <>
+                {" · "}
+                <button type="button" onClick={() => verify.mutate()} disabled={verify.isPending} className="text-blue-600 hover:underline">
+                  Mark verified today
+                </button>
+              </>
+            )}
           </p>
           {access.in_handover && access.handed_over_at && (
             <p className="text-xs text-green-700">
@@ -475,12 +486,16 @@ function AccessRow({
           </div>
         </div>
         <div className="flex items-center gap-1">
-          <button type="button" aria-label={`Edit ${access.label}`} onClick={onEdit} className="rounded p-1 text-gray-500 hover:bg-gray-100">
-            <Pencil className="h-4 w-4" />
-          </button>
-          <button type="button" aria-label={`Delete ${access.label}`} onClick={onDelete} className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-red-600">
-            <Trash2 className="h-4 w-4" />
-          </button>
+          {canEdit && (
+            <>
+              <button type="button" aria-label={`Edit ${access.label}`} onClick={onEdit} className="rounded p-1 text-gray-500 hover:bg-gray-100">
+                <Pencil className="h-4 w-4" />
+              </button>
+              <button type="button" aria-label={`Delete ${access.label}`} onClick={onDelete} className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-red-600">
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -565,6 +580,20 @@ function HandoverSummary({
 
 export function AccessPanel({ projectId }: { projectId: number }) {
   const qc = useQueryClient();
+  const { can } = useCan();
+  const { data: meData } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
+  const { data: handoverState } = useQuery({
+    queryKey: ["project-handover", projectId],
+    queryFn: () => fetchHandover(projectId),
+    retry: false,
+  });
+  const waiting =
+    !!handoverState &&
+    handoverState.status === "handed_over" &&
+    handoverState.received_by === meData?.id &&
+    handoverState.from_user !== meData?.id;
+  const canEdit = can("technical.edit") && !waiting;
+  const canHand = can("technical.handover") && !waiting;
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
   const [preset, setPreset] = useState<{ access_type: string; label: string } | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -600,7 +629,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
   return (
     <div className={CARD}>
       <div className="mb-6">
-        <TechnicalRecordPanel projectId={projectId} embedded />
+        <TechnicalRecordPanel projectId={projectId} embedded readOnly={!canEdit} />
       </div>
       <div className="border-t border-line pt-4">
       <div className="mb-3 flex items-center justify-between">
@@ -609,9 +638,11 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           Access &amp; Handover
         </h3>
         {editing === null && (
-          <Button variant="info" onClick={() => setEditing("new")}>
-            Add access
-          </Button>
+          canEdit && (
+            <Button variant="info" onClick={() => setEditing("new")}>
+              Add access
+            </Button>
+          )
         )}
       </div>
       <p className="mb-3 text-gray-500">
@@ -646,7 +677,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
       {isError && <p className="text-red-600">Could not load the access entries.</p>}
       {accesses && accesses.length === 0 && editing === null && <p className="text-gray-400">No access recorded yet.</p>}
       {remove.isError && <p className="text-xs text-red-600">{apiErrorText(remove.error)}</p>}
-      {accesses && accesses.length > 0 && (
+      {accesses && accesses.length > 0 && canHand && (
         <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
           <label className="flex items-center gap-2 text-gray-700">
             <input
@@ -668,6 +699,8 @@ export function AccessPanel({ projectId }: { projectId: number }) {
             key={a.id}
             access={a}
             selected={chosen.includes(a.id)}
+            canEdit={canEdit}
+            canHand={canHand}
             onToggle={() => toggle(a.id)}
             onEdit={() => setEditing(a)}
             onDelete={() => {
@@ -694,6 +727,7 @@ export function HandoverPanel({
   selectedIds?: number[];
 }) {
   const qc = useQueryClient();
+  const { can } = useCan();
 
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const meId = (me as { id?: number } | undefined)?.id;
@@ -730,7 +764,7 @@ export function HandoverPanel({
       </div>
       {isLoading && <p className="text-gray-400">Loading…</p>}
       {isError && <p className="text-red-600">Could not load the handover.</p>}
-      {!isLoading && !isError && !handover && (
+      {!isLoading && !isError && !handover && can("technical.handover") && (
         <div>
           <p className="mb-3 text-gray-500">No handover recorded. Start one when you are passing this system to someone.</p>
           <button type="button" className={BTN} disabled={start.isPending} onClick={() => start.mutate()}>
@@ -739,7 +773,7 @@ export function HandoverPanel({
           {start.isError && <p className="mt-2 text-xs text-red-600">{apiErrorText(start.error)}</p>}
         </div>
       )}
-      {handover && (handover.status === "draft" || handover.status === "returned") && (
+      {handover && (handover.status === "draft" || handover.status === "returned") && can("technical.handover") && (
         <DraftForm key={`${handover.id}-${handover.status}`} handover={handover} onChanged={changed} selectedIds={selectedIds} />
       )}
       {handover && (handover.status === "handed_over" || handover.status === "accepted") && (
