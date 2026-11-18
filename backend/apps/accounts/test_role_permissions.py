@@ -21,7 +21,11 @@ class CatalogueTests(TestCase):
         self.assertEqual({c for v in FORWARD.values() for c in v}, set(all_codes()))
         # 0005 is a frozen snapshot: it covers every code that existed then, not later modules.
         converted = {c for v in CONVERT.FORWARD.values() for c in v}
-        self.assertEqual(converted, {c for c in all_codes() if not c.startswith("meetings.")})
+        dropped = {
+            "sales.access_leads", "sales.add_leads", "sales.edit_leads", "sales.delete_leads",
+            "sales.access_opportunities", "sales.add_opportunities", "sales.edit_opportunities",
+        }
+        self.assertEqual(converted - dropped, {c for c in all_codes() if not c.startswith("meetings.")})
 
 
 class RoleSeedParityTests(TestCase):
