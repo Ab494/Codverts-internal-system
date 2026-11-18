@@ -1,5 +1,7 @@
 "use client";
 
+import { Can } from "@/components/can";
+
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -38,9 +40,11 @@ export function ProjectTeam({ project }: { project: ProjectDetail }) {
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold text-ink">Team</h2>
         {!adding && (
-          <button type="button" onClick={() => setAdding(true)} className="text-xs text-blue-600 hover:underline">
-            Assign developer
-          </button>
+          <Can code="projects.edit">
+            <button type="button" onClick={() => setAdding(true)} className="text-xs text-blue-600 hover:underline">
+              Assign developer
+            </button>
+          </Can>
         )}
       </div>
 

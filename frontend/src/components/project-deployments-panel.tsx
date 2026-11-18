@@ -1,5 +1,7 @@
 "use client";
 
+import { Can } from "@/components/can";
+
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -166,10 +168,12 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
             {isSaas ? "The clients subscribed to this platform." : "Where this system runs for its client."}
           </p>
         </div>
-        <Button onClick={() => setForm("new")}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add deployment
-        </Button>
+        <Can code="systems.create">
+          <Button onClick={() => setForm("new")}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add deployment
+          </Button>
+        </Can>
       </header>
 
       {isSaas && deployments.length > 0 && (
@@ -236,9 +240,11 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
                   )}
                   <td className={TD}>
                     <div className="flex justify-end">
-                      <Button variant="info" size="sm" onClick={() => setForm(d)}>
-                        Edit
-                      </Button>
+                      <Can code="systems.edit">
+                        <Button variant="info" size="sm" onClick={() => setForm(d)}>
+                          Edit
+                        </Button>
+                      </Can>
                     </div>
                   </td>
                 </tr>

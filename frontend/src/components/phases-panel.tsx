@@ -1,5 +1,7 @@
 "use client";
 
+import { Can } from "@/components/can";
+
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -86,10 +88,12 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
               {useTemplate.isPending ? "Adding…" : "Use default phases"}
             </Button>
           )}
-          <Button onClick={() => setForm("new")}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add phase
-          </Button>
+          <Can code="projects.create">
+            <Button onClick={() => setForm("new")}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add phase
+            </Button>
+          </Can>
         </div>
       </header>
 
@@ -157,19 +161,23 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
                   </td>
                   <td className={TD}>
                     <div className="flex justify-end gap-1.5">
-                      <Button variant="info" size="sm" onClick={() => setForm(p)}>
-                        Edit
-                      </Button>
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        disabled={remove.isPending}
-                        onClick={() => {
-                          if (window.confirm(`Delete the phase "${p.name}"?`)) remove.mutate(p.id);
-                        }}
-                      >
-                        Delete
-                      </Button>
+                      <Can code="projects.edit">
+                        <Button variant="info" size="sm" onClick={() => setForm(p)}>
+                          Edit
+                        </Button>
+                      </Can>
+                      <Can code="projects.delete">
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={remove.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Delete the phase "${p.name}"?`)) remove.mutate(p.id);
+                          }}
+                        >
+                          Delete
+                        </Button>
+                      </Can>
                     </div>
                   </td>
                 </tr>

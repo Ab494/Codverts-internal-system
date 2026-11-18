@@ -1,5 +1,7 @@
 "use client";
 
+import { Can } from "@/components/can";
+
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -151,14 +153,18 @@ export function ProjectModulesPanel({ projectId }: { projectId: number }) {
         </div>
         <div className="flex items-center gap-2">
           {!isLoading && missing.length > 0 && (
-            <Button variant="secondary" disabled={addCore.isPending} onClick={() => addCore.mutate()}>
-              {addCore.isPending ? "Adding…" : modules.length === 0 ? "Use the five core modules" : "Add missing core modules"}
-            </Button>
+            <Can code="systems.create">
+              <Button variant="secondary" disabled={addCore.isPending} onClick={() => addCore.mutate()}>
+                {addCore.isPending ? "Adding…" : modules.length === 0 ? "Use the five core modules" : "Add missing core modules"}
+              </Button>
+            </Can>
           )}
-          <Button onClick={() => setForm("new")}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add module
-          </Button>
+          <Can code="systems.create">
+            <Button onClick={() => setForm("new")}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add module
+            </Button>
+          </Can>
         </div>
       </header>
 
@@ -200,9 +206,11 @@ export function ProjectModulesPanel({ projectId }: { projectId: number }) {
                   <td className={`${TD} text-gray-600`}>{m.owner_name || "Unassigned"}</td>
                   <td className={TD}>
                     <div className="flex justify-end">
-                      <Button variant="info" size="sm" onClick={() => setForm(m)}>
-                        Edit
-                      </Button>
+                      <Can code="systems.edit">
+                        <Button variant="info" size="sm" onClick={() => setForm(m)}>
+                          Edit
+                        </Button>
+                      </Can>
                     </div>
                   </td>
                 </tr>
