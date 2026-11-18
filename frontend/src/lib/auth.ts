@@ -27,6 +27,7 @@ export interface Me {
   is_superuser: boolean;
   roles: string[];
   modules: string[];
+  permissions: string[];
 }
 
 export async function fetchMe() {

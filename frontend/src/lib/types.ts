@@ -229,6 +229,13 @@ export interface Role extends RoleBrief {
   description: string;
   is_system: boolean;
   user_count: number;
+  permissions: string[];
+}
+
+export interface PermissionGroup {
+  module: string;
+  label: string;
+  actions: { code: string; label: string }[];
 }
 
 export interface AdminUser {
