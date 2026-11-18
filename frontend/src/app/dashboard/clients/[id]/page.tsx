@@ -28,31 +28,31 @@ export default function ClientDetailPage() {
   return (
     <div className="p-8">
       <div className="mb-7 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-4">
+        <div className="min-w-0">
+          <h1 className="truncate text-[26px] font-semibold leading-tight text-ink">
+            {client.name}
+          </h1>
+          <p className="mt-1 text-sm text-gray-500">
+            {client.industry || "No industry set"}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
           <Link
             href="/dashboard/clients"
-            className="inline-flex shrink-0 items-center gap-2 rounded-control border border-line bg-surface px-3.5 py-2 text-[14px] font-medium text-gray-700 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4" />
             Back to Clients
           </Link>
 
-          <div className="min-w-0">
-            <h1 className="truncate text-[26px] font-semibold leading-tight text-ink">
-              {client.name}
-            </h1>
-            <p className="mt-1 text-sm text-gray-500">
-              {client.industry || "No industry set"}
-            </p>
-          </div>
+          <Link
+            href={`/dashboard/clients/${client.id}/edit`}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition-colors hover:bg-brand-700"
+          >
+            Edit Client
+          </Link>
         </div>
-
-        <Link
-          href={`/dashboard/clients/${client.id}/edit`}
-          className={buttonClass("secondary")}
-        >
-          Edit
-        </Link>
       </div>
 
       <section className="max-w-5xl rounded-xl border border-gray-200 bg-white p-6">
