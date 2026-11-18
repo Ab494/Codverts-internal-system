@@ -88,7 +88,7 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
               {useTemplate.isPending ? "Adding…" : "Use default phases"}
             </Button>
           )}
-          <Can code="projects.create">
+          <Can code="systems.add_phases">
             <Button onClick={() => setForm("new")}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Add phase
@@ -161,12 +161,12 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
                   </td>
                   <td className={TD}>
                     <div className="flex justify-end gap-1.5">
-                      <Can code="projects.edit">
+                      <Can code="systems.edit_phases">
                         <Button variant="info" size="sm" onClick={() => setForm(p)}>
                           Edit
                         </Button>
                       </Can>
-                      <Can code="projects.delete">
+                      <Can code="systems.delete_phases">
                         <Button
                           variant="danger"
                           size="sm"

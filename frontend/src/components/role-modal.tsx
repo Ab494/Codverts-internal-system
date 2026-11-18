@@ -66,7 +66,6 @@ export function RoleModal({
     save.mutate();
   }
 
-  const shown = open ? groups?.find((g) => g.module === open) : null;
   const title =
     mode === "new" ? "Add role" : mode === "details" ? `Edit ${role!.name}` : `Edit roles: ${role!.name}`;
 
@@ -86,40 +85,40 @@ export function RoleModal({
                 This role always has every permission and cannot be changed.
               </p>
             )}
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid items-start gap-3 sm:grid-cols-3">
               {groups?.map((g) => {
                 const on = locked ? g.actions.length : g.actions.filter((a) => codes.includes(a.code)).length;
+                const isOpen = open === g.module;
                 return (
-                  <button
-                    key={g.module}
-                    type="button"
-                    onClick={() => setOpen(open === g.module ? null : g.module)}
-                    className={cn(
-                      "flex items-center justify-between rounded-control bg-info px-3 py-2.5 text-left text-sm font-medium text-white transition-colors hover:bg-info-dark",
-                      open === g.module && "ring-2 ring-offset-2 ring-info",
+                  <div key={g.module} className="overflow-hidden rounded-control bg-info text-white">
+                    <button
+                      type="button"
+                      onClick={() => setOpen(isOpen ? null : g.module)}
+                      className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm font-medium transition-colors hover:bg-info-dark"
+                    >
+                      <span>{g.label}</span>
+                      {on > 0 && <span className="ml-2 rounded-full bg-white/25 px-2 py-0.5 text-xs">{on}</span>}
+                    </button>
+                    {isOpen && (
+                      <div className="space-y-2 border-t border-white/20 px-3 py-3">
+                        {g.actions.map((a) => (
+                          <label key={a.code} className="flex items-start gap-2 text-xs font-bold">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5"
+                              checked={locked || codes.includes(a.code)}
+                              disabled={locked}
+                              onChange={() => toggle(a.code)}
+                            />
+                            {a.label}
+                          </label>
+                        ))}
+                      </div>
                     )}
-                  >
-                    <span>{g.label}</span>
-                    {on > 0 && <span className="ml-2 rounded-full bg-white/25 px-2 py-0.5 text-xs">{on}</span>}
-                  </button>
+                  </div>
                 );
               })}
             </div>
-            {shown && (
-              <div className="mt-3 grid gap-2 rounded-control bg-info/10 p-4 sm:grid-cols-2">
-                {shown.actions.map((a) => (
-                  <label key={a.code} className="flex items-center gap-2 text-sm text-ink">
-                    <input
-                      type="checkbox"
-                      checked={locked || codes.includes(a.code)}
-                      disabled={locked}
-                      onChange={() => toggle(a.code)}
-                    />
-                    {a.label}
-                  </label>
-                ))}
-              </div>
-            )}
           </div>
         )}
 

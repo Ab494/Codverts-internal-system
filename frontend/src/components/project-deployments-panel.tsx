@@ -168,7 +168,7 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
             {isSaas ? "The clients subscribed to this platform." : "Where this system runs for its client."}
           </p>
         </div>
-        <Can code="systems.create">
+        <Can code="systems.add_deployments">
           <Button onClick={() => setForm("new")}>
             <Plus className="h-4 w-4" aria-hidden="true" />
             Add deployment
@@ -240,7 +240,7 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
                   )}
                   <td className={TD}>
                     <div className="flex justify-end">
-                      <Can code="systems.edit">
+                      <Can code="systems.edit_deployments">
                         <Button variant="info" size="sm" onClick={() => setForm(d)}>
                           Edit
                         </Button>

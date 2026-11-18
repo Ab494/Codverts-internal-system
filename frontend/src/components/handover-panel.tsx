@@ -592,7 +592,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
     handoverState.status === "handed_over" &&
     handoverState.received_by === meData?.id &&
     handoverState.from_user !== meData?.id;
-  const canEdit = can("technical.edit") && !waiting;
+  const canEdit = can("technical.edit_access") && !waiting;
   const canHand = can("technical.handover") && !waiting;
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
   const [preset, setPreset] = useState<{ access_type: string; label: string } | null>(null);

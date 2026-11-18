@@ -153,13 +153,13 @@ export function ProjectModulesPanel({ projectId }: { projectId: number }) {
         </div>
         <div className="flex items-center gap-2">
           {!isLoading && missing.length > 0 && (
-            <Can code="systems.create">
+            <Can code="systems.add_modules">
               <Button variant="secondary" disabled={addCore.isPending} onClick={() => addCore.mutate()}>
                 {addCore.isPending ? "Adding…" : modules.length === 0 ? "Use the five core modules" : "Add missing core modules"}
               </Button>
             </Can>
           )}
-          <Can code="systems.create">
+          <Can code="systems.add_modules">
             <Button onClick={() => setForm("new")}>
               <Plus className="h-4 w-4" aria-hidden="true" />
               Add module
@@ -206,7 +206,7 @@ export function ProjectModulesPanel({ projectId }: { projectId: number }) {
                   <td className={`${TD} text-gray-600`}>{m.owner_name || "Unassigned"}</td>
                   <td className={TD}>
                     <div className="flex justify-end">
-                      <Can code="systems.edit">
+                      <Can code="systems.edit_modules">
                         <Button variant="info" size="sm" onClick={() => setForm(m)}>
                           Edit
                         </Button>
