@@ -39,19 +39,19 @@ class PermissionSpotTests(TestCase):
         return self.api.post(url, data or {}, format="json", **H)
 
     def test_reveal_needs_the_reveal_code(self):
-        revealer = user_with(["technical.view", "technical.reveal"], "rev@test.local")
-        viewer = user_with(["technical.view"], "view@test.local")
+        revealer = user_with(["technical.access", "technical.reveal_passwords"], "rev@test.local")
+        viewer = user_with(["technical.access"], "view@test.local")
         self.assertEqual(self.post(revealer, f"{ACCESS}{self.access}/reveal/").status_code, 200)
         self.assertEqual(self.post(viewer, f"{ACCESS}{self.access}/reveal/").status_code, 403)
 
     def test_project_member_can_still_reveal(self):
-        member = user_with(["technical.view"], "mem@test.local")
+        member = user_with(["technical.access"], "mem@test.local")
         ProjectMember.objects.create(project=self.project, user=member, role=ProjectMember.Role.DEVELOPER)
         self.assertEqual(self.post(member, f"{ACCESS}{self.access}/reveal/").status_code, 200)
 
     def test_hand_over_needs_the_handover_code(self):
-        editor = user_with(["technical.view", "technical.edit"], "ed@test.local")
-        sender = user_with(["technical.view", "technical.edit", "technical.handover"], "send@test.local")
+        editor = user_with(["technical.access", "technical.edit_access"], "ed@test.local")
+        sender = user_with(["technical.access", "technical.edit_access", "technical.hand_over_access"], "send@test.local")
         body = {"project": self.project.id, "ids": [self.access]}
         self.assertEqual(self.post(editor, HAND_OVER, body).status_code, 403)
         self.assertEqual(self.post(sender, HAND_OVER, body).status_code, 200)

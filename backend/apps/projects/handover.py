@@ -158,6 +158,13 @@ class ProjectAccessViewSet(_TechnicalBase):
     filterset_fields = ["project", "access_type"]
     search_fields = ["label", "url", "username", "project__name"]
     permission_classes = [TechnicalOrReceiverPermission]
+    action_codes = {
+        "create": "technical.add_access",
+        "update": "technical.edit_access",
+        "partial_update": "technical.edit_access",
+        "destroy": "technical.delete_access",
+        "hand_over": "technical.hand_over_access",
+    }
 
     def get_permissions(self):
         if self.action == "reveal":
@@ -187,7 +194,7 @@ class ProjectAccessViewSet(_TechnicalBase):
             return True
         if not can_read_module(user, "technical"):
             return False
-        if has_code(user, "technical.reveal"):
+        if has_code(user, "technical.reveal_passwords"):
             return True
         if ProjectMember.objects.filter(project=access.project, user=user).exists():
             return True
@@ -208,7 +215,7 @@ class ProjectAccessViewSet(_TechnicalBase):
         technical = list(dict.fromkeys(technical))
         if not ids and not technical:
             raise ValidationError("Tick at least one access or technical detail to hand over.")
-        if not has_code(request.user, "technical.handover"):
+        if not has_code(request.user, "technical.hand_over_access"):
             raise PermissionDenied("Your role cannot hand over access.")
         deny_if_pending_receiver(request.user, project_id)
         rows = ProjectAccess.objects.filter(project_id=project_id, id__in=ids)
@@ -274,6 +281,13 @@ class ProjectHandoverViewSet(_TechnicalBase):
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["project", "status", "received_by", "from_user"]
     permission_classes = [TechnicalOrReceiverPermission]
+    action_codes = {
+        "create": "handover.start",
+        "update": "handover.start",
+        "partial_update": "handover.start",
+        "destroy": "handover.start",
+        "submit": "handover.start",
+    }
 
     def get_queryset(self):
         qs = super().get_queryset()

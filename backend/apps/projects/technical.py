@@ -102,6 +102,12 @@ class ProjectTechnicalRecordViewSet(viewsets.ModelViewSet):
     serializer_class = ProjectTechnicalRecordSerializer
     permission_classes = [TechnicalOrReceiverPermission]
     module = "technical"
+    action_codes = {
+        "create": "technical.edit_record",
+        "update": "technical.edit_record",
+        "partial_update": "technical.edit_record",
+        "destroy": "technical.edit_record",
+    }
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ["project", "hosting_provider", "deployment_method"]
     search_fields = ["project__name", "domain_name", "server_name", "server_ip"]
