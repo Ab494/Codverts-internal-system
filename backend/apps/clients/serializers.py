@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 
 from .models import Client, ClientActivity, ClientContact, ClientDocument
@@ -67,8 +68,19 @@ class ClientListSerializer(serializers.ModelSerializer):
         ]
 
 
+class PrimaryContactInputSerializer(serializers.Serializer):
+    """The contact person saved together with a client."""
+
+    first_name = serializers.CharField(max_length=100)
+    last_name = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    job_title = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    email = serializers.EmailField(required=False, allow_blank=True)
+    phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
+
+
 class ClientDetailSerializer(serializers.ModelSerializer):
     contacts = ClientContactSerializer(many=True, read_only=True)
+    primary_contact = PrimaryContactInputSerializer(write_only=True, required=False)
     account_manager_name = serializers.CharField(
         source="account_manager.full_name", read_only=True, default=""
     )
@@ -90,7 +102,30 @@ class ClientDetailSerializer(serializers.ModelSerializer):
             "notes",
             "created_by",
             "contacts",
+            "primary_contact",
             "created_at",
             "updated_at",
         ]
         read_only_fields = ["id", "slug", "created_by", "created_at", "updated_at"]
+
+    @transaction.atomic
+    def create(self, validated_data):
+        contact = validated_data.pop("primary_contact", None)
+        client = super().create(validated_data)
+        if contact:
+            ClientContact.objects.create(client=client, is_primary=True, **contact)
+        return client
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        contact = validated_data.pop("primary_contact", None)
+        client = super().update(instance, validated_data)
+        if contact:
+            existing = client.contacts.filter(is_primary=True).first()
+            if existing:
+                for field, value in contact.items():
+                    setattr(existing, field, value)
+                existing.save()
+            else:
+                ClientContact.objects.create(client=client, is_primary=True, **contact)
+        return client
