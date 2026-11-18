@@ -593,7 +593,9 @@ export function AccessPanel({ projectId }: { projectId: number }) {
     handoverState.received_by === meData?.id &&
     handoverState.from_user !== meData?.id;
   const canEdit = can("technical.edit_access") && !waiting;
-  const canHand = can("technical.handover") && !waiting;
+  const canHand = can("technical.hand_over_access") && !waiting;
+  const canAdd = can("technical.add_access") && !waiting;
+  const canRecord = can("technical.edit_record") && !waiting;
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
   const [preset, setPreset] = useState<{ access_type: string; label: string } | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
@@ -629,7 +631,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
   return (
     <div className={CARD}>
       <div className="mb-6">
-        <TechnicalRecordPanel projectId={projectId} embedded readOnly={!canEdit} />
+        <TechnicalRecordPanel projectId={projectId} embedded readOnly={!canRecord} />
       </div>
       <div className="border-t border-line pt-4">
       <div className="mb-3 flex items-center justify-between">
@@ -638,7 +640,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           Access &amp; Handover
         </h3>
         {editing === null && (
-          canEdit && (
+          canAdd && (
             <Button variant="info" onClick={() => setEditing("new")}>
               Add access
             </Button>
@@ -764,7 +766,7 @@ export function HandoverPanel({
       </div>
       {isLoading && <p className="text-gray-400">Loading…</p>}
       {isError && <p className="text-red-600">Could not load the handover.</p>}
-      {!isLoading && !isError && !handover && can("technical.handover") && (
+      {!isLoading && !isError && !handover && can("handover.start") && (
         <div>
           <p className="mb-3 text-gray-500">No handover recorded. Start one when you are passing this system to someone.</p>
           <button type="button" className={BTN} disabled={start.isPending} onClick={() => start.mutate()}>
@@ -773,7 +775,7 @@ export function HandoverPanel({
           {start.isError && <p className="mt-2 text-xs text-red-600">{apiErrorText(start.error)}</p>}
         </div>
       )}
-      {handover && (handover.status === "draft" || handover.status === "returned") && can("technical.handover") && (
+      {handover && (handover.status === "draft" || handover.status === "returned") && can("handover.start") && (
         <DraftForm key={`${handover.id}-${handover.status}`} handover={handover} onChanged={changed} selectedIds={selectedIds} />
       )}
       {handover && (handover.status === "handed_over" || handover.status === "accepted") && (
