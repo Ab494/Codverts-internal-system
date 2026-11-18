@@ -1,0 +1,332 @@
+import shutil
+import tempfile
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.accounts.models import Role, RolePermission
+from apps.clients.models import Client
+from apps.projects.models import Project, Task
+
+from .models import Meeting, MeetingActivity, MeetingAttendee
+
+User = get_user_model()
+H = {"HTTP_HOST": "127.0.0.1"}
+MEETINGS = "/api/v1/meetings/"
+AGENDA = "/api/v1/meeting-agenda/"
+ATTACH = "/api/v1/meeting-attachments/"
+TASKS = "/api/v1/tasks/"
+
+ALL = [
+    "meetings.access", "meetings.view_all", "meetings.add_meeting", "meetings.edit_own",
+    "meetings.edit_all", "meetings.cancel_meeting", "meetings.delete_meeting",
+    "meetings.manage_attendees", "meetings.record_minutes", "meetings.manage_actions",
+    "meetings.upload_documents", "meetings.view_reports",
+]
+
+
+def rows(response):
+    data = response.json()
+    return data["results"] if isinstance(data, dict) else data
+
+
+def make_user(email, role_name, codes):
+    role = Role.objects.create(name=role_name)
+    for code in codes:
+        RolePermission.objects.create(role=role, code=code)
+    user = User.objects.create_user(email=email, password="x")
+    user.roles.add(role)
+    return user
+
+
+class MeetingTestBase(TestCase):
+    def setUp(self):
+        self.api = APIClient()
+        self.pm = make_user("pm@test.local", "Mtg PM", ALL)
+        self.dev = make_user("dev@test.local", "Mtg Dev", ["meetings.access", "tasks.access"])
+        self.dev2 = make_user("dev2@test.local", "Mtg Dev Two", ["meetings.access"])
+        self.bystander = make_user("by@test.local", "Mtg Bystander", ["meetings.access"])
+        self.outsider = make_user("out@test.local", "Mtg Outsider", [])
+        self.project = Project.objects.create(name="POS", client=Client.objects.create(name="Acme"))
+
+    def as_(self, user):
+        self.api.force_authenticate(user=user)
+
+    def payload(self, **extra):
+        start = timezone.now() + timedelta(days=1)
+        data = {
+            "title": "Sprint planning",
+            "meeting_type": "planning",
+            "start_at": start.isoformat(),
+            "end_at": (start + timedelta(hours=1)).isoformat(),
+            "invitees": [
+                {"user": self.dev.id, "attendance_type": "required"},
+                {"user": self.dev2.id, "attendance_type": "optional"},
+            ],
+            "agenda": [{"title": "Review backlog", "duration_minutes": 20}, {"title": "Assign work"}],
+        }
+        data.update(extra)
+        return data
+
+    def create(self, **extra):
+        self.as_(self.pm)
+        r = self.api.post(MEETINGS, self.payload(**extra), format="json", **H)
+        self.assertEqual(r.status_code, 201, r.content)
+        return r.json()
+
+
+class MeetingCrudTests(MeetingTestBase):
+    def test_create_with_attendees_and_agenda_without_project(self):
+        m = self.create()
+        self.assertEqual(len(m["attendees"]), 2)
+        self.assertEqual([a["order"] for a in m["agenda_items"]], [1, 2])
+        self.assertEqual(m["projects"], [])
+        self.assertEqual(m["organizer"], self.pm.id)
+        self.assertEqual(m["status"], "scheduled")
+        self.assertTrue(MeetingActivity.objects.filter(meeting_id=m["id"], action="created").exists())
+
+    def test_project_is_optional_but_linkable(self):
+        m = self.create(projects=[self.project.id])
+        self.assertEqual(m["projects"], [self.project.id])
+        self.assertEqual(m["project_list"][0]["name"], "POS")
+
+    def test_end_before_start_is_rejected(self):
+        self.as_(self.pm)
+        start = timezone.now() + timedelta(days=1)
+        data = self.payload(end_at=(start - timedelta(hours=1)).isoformat(), start_at=start.isoformat())
+        r = self.api.post(MEETINGS, data, format="json", **H)
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(Meeting.objects.count(), 0)
+
+    def test_invalid_timezone_is_rejected(self):
+        self.as_(self.pm)
+        r = self.api.post(MEETINGS, self.payload(timezone="Mars/Olympus"), format="json", **H)
+        self.assertEqual(r.status_code, 400)
+
+    def test_duplicate_invitee_is_rejected(self):
+        self.as_(self.pm)
+        dup = [{"user": self.dev.id}, {"user": self.dev.id}]
+        r = self.api.post(MEETINGS, self.payload(invitees=dup), format="json", **H)
+        self.assertEqual(r.status_code, 400)
+
+    def test_create_requires_permission(self):
+        self.as_(self.dev)
+        r = self.api.post(MEETINGS, self.payload(), format="json", **H)
+        self.assertEqual(r.status_code, 403)
+
+    def test_delete_requires_permission(self):
+        m = self.create()
+        self.as_(self.dev)
+        self.assertEqual(self.api.delete(f"{MEETINGS}{m['id']}/", **H).status_code, 403)
+        self.as_(self.pm)
+        self.assertEqual(self.api.delete(f"{MEETINGS}{m['id']}/", **H).status_code, 204)
+
+    def test_reschedule_counts_and_logs(self):
+        m = self.create()
+        start = timezone.now() + timedelta(days=2)
+        r = self.api.patch(
+            f"{MEETINGS}{m['id']}/",
+            {"start_at": start.isoformat(), "end_at": (start + timedelta(hours=2)).isoformat()},
+            format="json", **H,
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["reschedule_count"], 1)
+        self.assertTrue(MeetingActivity.objects.filter(meeting_id=m["id"], action="rescheduled").exists())
+
+    def test_cancel_logs_and_locks_the_meeting(self):
+        m = self.create()
+        self.as_(self.dev)
+        self.assertEqual(self.api.post(f"{MEETINGS}{m['id']}/cancel/", {}, format="json", **H).status_code, 403)
+        self.as_(self.pm)
+        r = self.api.post(f"{MEETINGS}{m['id']}/cancel/", {"reason": "Clash"}, format="json", **H)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["status"], "cancelled")
+        self.assertTrue(MeetingActivity.objects.filter(meeting_id=m["id"], action="cancelled").exists())
+        r = self.api.patch(f"{MEETINGS}{m['id']}/", {"title": "New"}, format="json", **H)
+        self.assertEqual(r.status_code, 400)
+
+    def test_stats_come_from_real_records_and_respect_visibility(self):
+        self.create()
+        self.create(title="Second")
+        self.as_(self.pm)
+        s = self.api.get(f"{MEETINGS}stats/", **H).json()
+        self.assertEqual((s["total"], s["upcoming"], s["completed"]), (2, 2, 0))
+        self.as_(self.dev)
+        s = self.api.get(f"{MEETINGS}stats/", **H).json()
+        self.assertEqual((s["total"], s["my_pending_invitations"]), (2, 2))
+        self.as_(self.bystander)
+        self.assertEqual(self.api.get(f"{MEETINGS}stats/", **H).json()["total"], 0)
+
+
+class MeetingAccessTests(MeetingTestBase):
+    def test_visibility_follows_invitation(self):
+        m = self.create()
+        url = f"{MEETINGS}{m['id']}/"
+        self.as_(self.dev)
+        self.assertEqual(self.api.get(url, **H).status_code, 200)
+        self.as_(self.bystander)
+        self.assertEqual(self.api.get(url, **H).status_code, 404)
+        self.assertEqual(rows(self.api.get(MEETINGS, **H)), [])
+        self.as_(self.outsider)
+        self.assertEqual(self.api.get(MEETINGS, **H).status_code, 403)
+
+    def test_attendee_can_respond_but_not_edit(self):
+        m = self.create()
+        url = f"{MEETINGS}{m['id']}/"
+        self.as_(self.dev)
+        self.assertEqual(self.api.patch(url, {"title": "Hijack"}, format="json", **H).status_code, 403)
+        self.assertEqual(self.api.post(f"{url}respond/", {"response": "maybe"}, format="json", **H).status_code, 400)
+        r = self.api.post(f"{url}respond/", {"response": "accepted"}, format="json", **H)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["my_invitation_status"], "accepted")
+        self.assertEqual(MeetingAttendee.objects.get(user=self.dev).invitation_status, "accepted")
+        self.as_(self.bystander)
+        self.assertEqual(self.api.post(f"{url}respond/", {"response": "accepted"}, format="json", **H).status_code, 404)
+        self.as_(self.pm)  # can see everything but was never invited
+        self.assertEqual(self.api.post(f"{url}respond/", {"response": "accepted"}, format="json", **H).status_code, 403)
+
+    def test_my_meetings_and_pending_invitations(self):
+        m = self.create()
+        self.as_(self.dev)
+        self.assertEqual(len(rows(self.api.get(f"{MEETINGS}?mine=1&invited=pending", **H))), 1)
+        self.api.post(f"{MEETINGS}{m['id']}/respond/", {"response": "declined"}, format="json", **H)
+        self.assertEqual(len(rows(self.api.get(f"{MEETINGS}?mine=1&invited=pending", **H))), 0)
+
+    def test_attendee_management_needs_permission(self):
+        m = self.create()
+        url = f"{MEETINGS}{m['id']}/attendees/"
+        self.as_(self.dev)
+        self.assertEqual(self.api.post(url, {"user": self.bystander.id}, format="json", **H).status_code, 403)
+        self.as_(self.pm)
+        r = self.api.post(url, {"user": self.bystander.id, "attendance_type": "optional"}, format="json", **H)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(self.api.post(url, {"user": self.bystander.id}, format="json", **H).status_code, 400)
+        r = self.api.patch(f"{url}{self.bystander.id}/", {"attendance_status": "attended"}, format="json", **H)
+        self.assertEqual(r.json()["attendance_status"], "attended")
+        self.assertEqual(self.api.delete(f"{url}{self.bystander.id}/", **H).status_code, 204)
+        self.assertTrue(MeetingActivity.objects.filter(meeting_id=m["id"], action="attendee_removed").exists())
+
+
+class AgendaAndMinutesTests(MeetingTestBase):
+    def test_agenda_edit_and_reorder(self):
+        m = self.create()
+        self.as_(self.dev)
+        self.assertEqual(self.api.post(AGENDA, {"meeting": m["id"], "title": "x"}, format="json", **H).status_code, 403)
+        self.as_(self.pm)
+        r = self.api.post(AGENDA, {"meeting": m["id"], "title": "AOB"}, format="json", **H)
+        self.assertEqual((r.status_code, r.json()["order"]), (201, 3))
+        ids = [a["id"] for a in self.api.get(f"{MEETINGS}{m['id']}/", **H).json()["agenda_items"]]
+        r = self.api.post(f"{AGENDA}reorder/", {"meeting": m["id"], "order": ids[::-1]}, format="json", **H)
+        self.assertEqual(r.status_code, 200, r.content)
+        after = [a["id"] for a in self.api.get(f"{MEETINGS}{m['id']}/", **H).json()["agenda_items"]]
+        self.assertEqual(after, ids[::-1])
+
+    def test_minutes_persist_and_need_permission(self):
+        m = self.create()
+        url = f"{MEETINGS}{m['id']}/minutes/"
+        self.as_(self.pm)
+        self.api.post(f"{MEETINGS}{m['id']}/complete/", {}, format="json", **H)
+        r = self.api.put(url, {"summary": "Talked", "decisions": "Ship it"}, format="json", **H)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.as_(self.dev)
+        got = self.api.get(url, **H).json()
+        self.assertEqual((got["summary"], got["decisions"]), ("Talked", "Ship it"))
+        self.assertEqual(self.api.put(url, {"summary": "x"}, format="json", **H).status_code, 403)
+        self.assertTrue(MeetingActivity.objects.filter(meeting_id=m["id"], action="minutes_updated").exists())
+
+
+class ActionItemTests(MeetingTestBase):
+    def test_action_item_is_a_real_task_linked_to_the_meeting(self):
+        m = self.create()
+        url = f"{MEETINGS}{m['id']}/action-items/"
+        self.as_(self.dev)
+        r = self.api.post(url, {"title": "Fix login"}, format="json", **H)
+        self.assertEqual(r.status_code, 403)
+
+        self.as_(self.pm)
+        r = self.api.post(
+            url,
+            {"title": "Fix login", "assignee": self.dev.id, "due_date": "2030-01-01", "priority": "high"},
+            format="json", **H,
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        task = Task.objects.get()
+        self.assertIsNone(task.project)
+        self.assertEqual(task.source_meeting_id, m["id"])
+        self.assertEqual(task.created_by, self.pm)
+        self.assertTrue(MeetingActivity.objects.filter(meeting_id=m["id"], action="action_created").exists())
+
+        # shows up in the existing Tasks module, for the assignee
+        self.as_(self.dev)
+        found = rows(self.api.get(f"{TASKS}?source_meeting={m['id']}", **H))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["source_meeting_title"], "Sprint planning")
+        r = self.api.patch(f"{TASKS}{task.id}/", {"status": "done"}, format="json", **H)
+        self.assertEqual(r.status_code, 200, r.content)
+
+        # and the meeting reflects the task's latest status
+        self.as_(self.pm)
+        items = self.api.get(url, **H).json()
+        self.assertEqual([i["status"] for i in items], ["done"])
+        self.assertEqual(self.api.get(f"{MEETINGS}{m['id']}/", **H).json()["action_item_count"], 1)
+
+    def test_action_item_can_be_linked_to_a_project(self):
+        m = self.create()
+        self.as_(self.pm)
+        r = self.api.post(
+            f"{MEETINGS}{m['id']}/action-items/",
+            {"title": "Deploy", "project": self.project.id}, format="json", **H,
+        )
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["project_name"], "POS")
+
+
+class AttachmentTests(MeetingTestBase):
+    def setUp(self):
+        super().setUp()
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=tmp)
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def upload(self, meeting_id, name="agenda.pdf", content=b"%PDF-1.4 test"):
+        return self.api.post(
+            ATTACH,
+            {"meeting": meeting_id, "title": "Agenda", "kind": "agenda", "file": SimpleUploadedFile(name, content)},
+            format="multipart", **H,
+        )
+
+    def test_valid_upload_is_stored_under_a_random_name_and_downloadable_by_invitees(self):
+        m = self.create()
+        self.as_(self.pm)
+        r = self.upload(m["id"])
+        self.assertEqual(r.status_code, 201, r.content)
+        body = r.json()
+        self.assertEqual(body["original_name"], "agenda.pdf")
+        self.assertNotIn("file", body)
+        from .models import MeetingAttachment
+        self.assertNotIn("agenda", MeetingAttachment.objects.get().file.name)
+        url = body["download_url"]
+        self.as_(self.dev)
+        resp = self.api.get(url, **H)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(b"".join(resp.streaming_content), b"%PDF-1.4 test")
+        self.as_(self.bystander)
+        self.assertEqual(self.api.get(url, **H).status_code, 404)
+
+    def test_dangerous_or_mismatched_files_are_rejected(self):
+        m = self.create()
+        self.as_(self.pm)
+        self.assertEqual(self.upload(m["id"], "run.exe", b"MZ\x90\x00").status_code, 400)
+        self.assertEqual(self.upload(m["id"], "fake.pdf", b"MZ not a pdf").status_code, 400)
+        self.assertEqual(self.upload(m["id"], "empty.txt", b"").status_code, 400)
+
+    def test_upload_requires_permission(self):
+        m = self.create()
+        self.as_(self.dev)
+        self.assertEqual(self.upload(m["id"]).status_code, 403)

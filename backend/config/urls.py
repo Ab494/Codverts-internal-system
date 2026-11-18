@@ -28,6 +28,8 @@ urlpatterns = [
     path("api/v1/", include("apps.organization.urls")),
     # Audit
     path("api/v1/", include("apps.audit.urls")),
+    # Meetings
+    path("api/v1/", include("apps.meetings.urls")),
     # API documentation
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
