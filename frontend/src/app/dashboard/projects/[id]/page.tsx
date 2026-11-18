@@ -17,6 +17,7 @@ import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
 import { AccessPanel } from "@/components/handover-panel";
 import { fetchHandover } from "@/lib/handover-api";
+import { useCan } from "@/lib/use-can";
 import { ProjectTasks } from "@/components/project-tasks";
 import { PhasesPanel } from "@/components/phases-panel";
 import { ProjectModulesPanel } from "@/components/project-modules-panel";
@@ -109,9 +110,11 @@ export default function SystemDetailPage() {
   const { data: myHandover } = useQuery({
     queryKey: ["project-handover", id],
     queryFn: () => fetchHandover(id),
-    enabled: !!me && !me.modules.includes("technical") && !Number.isNaN(id),
+    enabled: !!me && !Number.isNaN(id),
     retry: false,
   });
+
+  const { can } = useCan();
 
   if (isLoading) return <div className="p-6 text-sm text-muted">Loading…</div>;
   if (isError || !project) return <div className="p-6 text-sm text-red-600">System not found.</div>;
@@ -130,6 +133,12 @@ export default function SystemDetailPage() {
     myHandover.received_by === meId &&
     (myHandover.status === "handed_over" || myHandover.status === "accepted");
   const canTech = !!me?.modules.includes("technical") || isReceiver;
+  const waitingReceiver =
+    !!myHandover &&
+    meId !== undefined &&
+    myHandover.received_by === meId &&
+    myHandover.from_user !== meId &&
+    myHandover.status === "handed_over";
   const tabs = [
     { key: "overview", label: "Overview" },
     { key: "modules", label: `Modules (${project.module_count ?? 0})` },
@@ -166,9 +175,11 @@ export default function SystemDetailPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="danger" onClick={() => setShowInvoice(true)}>
-            Create Invoice
-          </Button>
+          {can("finance.create") && !waitingReceiver && (
+            <Button variant="danger" onClick={() => setShowInvoice(true)}>
+              Create Invoice
+            </Button>
+          )}
           <ActionsMenu links={links} />
         </div>
       </div>
