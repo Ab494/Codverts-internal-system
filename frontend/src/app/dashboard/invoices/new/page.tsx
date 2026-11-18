@@ -119,9 +119,6 @@ export default function NewInvoicePage() {
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
             <h1 className="text-[19px] font-semibold text-ink">New invoice</h1>
-            <p className="text-[14px] text-muted">
-              Invoices come first. Link this one to a system later, from the system&apos;s page.
-            </p>
           </div>
           <Link href="/dashboard/invoices" className={buttonClass("secondary")}>
             Back to invoices
