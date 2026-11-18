@@ -111,7 +111,7 @@ class RolesApiTests(TestCase):
         r = self.api.get(f"{ROLES}catalogue/", **H)
         self.assertEqual(r.status_code, 200, r.content)
         mods = {m["module"]: m for m in r.json()}
-        self.assertEqual(len(mods), 10)
+        self.assertEqual(len(mods), 11)
         self.assertEqual(sum(len(m["actions"]) for m in mods.values()), len(all_codes()))
         codes = [a["code"] for a in mods["technical"]["actions"]]
         self.assertIn("technical.reveal_passwords", codes)

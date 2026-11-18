@@ -344,7 +344,12 @@ class Task(models.Model):
         IN_REVIEW = "in_review", "In review"
         DONE = "done", "Done"
 
-    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="tasks")
+    project = models.ForeignKey(
+        Project, null=True, blank=True, on_delete=models.CASCADE, related_name="tasks"
+    )
+    source_meeting = models.ForeignKey(
+        "meetings.Meeting", null=True, blank=True, on_delete=models.SET_NULL, related_name="action_items"
+    )
     phase = models.ForeignKey("Phase", null=True, blank=True, on_delete=models.SET_NULL, related_name="tasks")
     module = models.ForeignKey(
         "systems.Module", null=True, blank=True, on_delete=models.SET_NULL, related_name="tasks"
@@ -382,7 +387,7 @@ class Task(models.Model):
         return bool(self.due_date and self.status != self.Status.DONE and self.due_date < timezone.localdate())
 
     def __str__(self):
-        return f"{self.title} ({self.project.name})"
+        return f"{self.title} ({self.project.name if self.project else 'No project'})"
 
 
 class TaskComment(models.Model):
@@ -434,3 +439,10 @@ class Phase(models.Model):
 
     def __str__(self):
         return f"{self.project.name} / {self.name}"
+project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.CASCADE, related_name="tasks")
+source_meeting = models.ForeignKey(
+    "meetings.Meeting", null=True, blank=True, on_delete=models.SET_NULL, related_name="action_items"
+)
+
+def __str__(self):
+    return f"{self.title} ({self.project.name if self.project else 'No project'})"

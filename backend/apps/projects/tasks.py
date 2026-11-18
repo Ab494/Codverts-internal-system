@@ -34,7 +34,8 @@ class TaskReadPermission(BasePermission):
 
 
 class TaskSerializer(serializers.ModelSerializer):
-    project_name = serializers.CharField(source="project.name", read_only=True)
+    project_name = serializers.CharField(source="project.name", read_only=True, default="")
+    source_meeting_title = serializers.CharField(source="source_meeting.title", read_only=True, default="")
     assignee_name = serializers.SerializerMethodField()
     phase_name = serializers.CharField(source="phase.name", read_only=True, default="")
     module_name = serializers.CharField(source="module.name", read_only=True, default="")
@@ -46,15 +47,17 @@ class TaskSerializer(serializers.ModelSerializer):
     class Meta:
         model = Task
         fields = [
-            "id", "project", "project_name", "title", "description", "assignee", "assignee_name",
+            "id", "project", "project_name", "source_meeting", "source_meeting_title", "title", "description", "assignee", "assignee_name",
             "phase", "phase_name", "module", "module_name",
             "status", "priority", "due_date", "progress", "completed_at", "is_overdue",
             "comment_count", "can_edit", "can_update_status", "created_by", "created_at", "updated_at",
         ]
-        read_only_fields = ["completed_at", "created_by", "created_at", "updated_at"]
+        read_only_fields = ["completed_at", "created_by", "created_at", "updated_at", "source_meeting"]
 
     def validate(self, attrs):
         inst = self.instance
+        if inst is None and not attrs.get("project"):
+            raise serializers.ValidationError({"project": "This field is required."})
         project = attrs.get("project") or (inst.project if inst else None)
         phase = attrs.get("phase", inst.phase if inst else None)
         module = attrs.get("module", inst.module if inst else None)
@@ -89,7 +92,7 @@ class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
     module = "tasks"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
-    filterset_fields = ["project", "assignee", "status", "priority", "phase", "module"]
+    filterset_fields = ["project", "assignee", "status", "priority", "phase", "module", "source_meeting"]
     search_fields = ["title", "project__name"]
     ordering_fields = ["due_date", "created_at", "updated_at", "priority"]
     ordering = ["due_date", "-created_at"]
@@ -104,7 +107,7 @@ class TaskViewSet(viewsets.ModelViewSet):
         return [ModuleRolePermission()]
 
     def get_queryset(self):
-        qs = Task.objects.select_related("project", "assignee", "phase", "module").annotate(comment_count=Count("comments"))
+        qs = Task.objects.select_related("project", "assignee", "phase", "module", "source_meeting").annotate(comment_count=Count("comments"))
         params = self.request.query_params
         if params.get("mine") in ("1", "true", "True"):
             qs = qs.filter(assignee=self.request.user)

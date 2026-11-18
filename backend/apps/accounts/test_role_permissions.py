@@ -19,7 +19,9 @@ class CatalogueTests(TestCase):
     def test_every_old_code_has_a_mapping_and_every_new_code_is_reachable(self):
         self.assertEqual(set(DERIVE), set(LEGACY_CODES))
         self.assertEqual({c for v in FORWARD.values() for c in v}, set(all_codes()))
-        self.assertEqual({c for v in CONVERT.FORWARD.values() for c in v}, set(all_codes()))
+        # 0005 is a frozen snapshot: it covers every code that existed then, not later modules.
+        converted = {c for v in CONVERT.FORWARD.values() for c in v}
+        self.assertEqual(converted, {c for c in all_codes() if not c.startswith("meetings.")})
 
 
 class RoleSeedParityTests(TestCase):
