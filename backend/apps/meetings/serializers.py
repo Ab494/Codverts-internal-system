@@ -192,6 +192,7 @@ class MeetingSerializer(serializers.ModelSerializer):
     agenda_items = MeetingAgendaItemSerializer(many=True, read_only=True)
     action_item_count = serializers.IntegerField(read_only=True, default=0)
     my_invitation_status = serializers.SerializerMethodField()
+    my_role = serializers.SerializerMethodField()
     can_edit = serializers.SerializerMethodField()
     can_cancel = serializers.SerializerMethodField()
     can_delete = serializers.SerializerMethodField()
@@ -206,7 +207,7 @@ class MeetingSerializer(serializers.ModelSerializer):
             "organizer", "organizer_name", "department", "department_name",
             "projects", "project_list", "attendees", "agenda_items", "action_item_count",
             "reschedule_count", "cancelled_reason", "cancelled_at", "completed_at",
-            "my_invitation_status", "can_edit", "can_cancel", "can_delete",
+            "my_invitation_status", "my_role", "can_edit", "can_cancel", "can_delete",
             "invitees", "agenda", "created_by", "created_at", "updated_at",
         ]
         read_only_fields = [
@@ -227,6 +228,13 @@ class MeetingSerializer(serializers.ModelSerializer):
     def get_my_invitation_status(self, obj):
         uid = self._user().id
         return next((a.invitation_status for a in obj.attendees.all() if a.user_id == uid), "")
+
+    def get_my_role(self, obj):
+        user = self._user()
+        if obj.organizer_id == user.id:
+            return "organizer"
+        invite = next((a for a in obj.attendees.all() if a.user_id == user.id), None)
+        return invite.attendance_type if invite else ""
 
     def get_can_edit(self, obj):
         return can_edit_meeting(self._user(), obj)

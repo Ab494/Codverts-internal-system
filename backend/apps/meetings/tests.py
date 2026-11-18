@@ -473,3 +473,38 @@ class ReportTests(MeetingTestBase):
         self.as_(self.pm)
         d = self.api.get(f"{MEETINGS}user-summary/?user={self.pm.id}", **H).json()
         self.assertEqual((d["upcoming"], d["organized"]), (1, 1))
+
+
+class LookupAndListTests(MeetingTestBase):
+    def test_lookups_work_without_team_or_project_access(self):
+        self.as_(self.dev2)
+        r = self.api.get(f"{MEETINGS}lookups/", **H)
+        self.assertEqual(r.status_code, 200, r.content)
+        body = r.json()
+        self.assertIn(self.pm.id, {u["id"] for u in body["users"]})
+        self.assertEqual(body["projects"], [])
+        self.as_(self.outsider)
+        self.assertEqual(self.api.get(f"{MEETINGS}lookups/", **H).status_code, 403)
+
+    def test_my_role_and_role_filter(self):
+        self.create()
+        self.as_(self.dev)
+        m = rows(self.api.get(f"{MEETINGS}?mine=1", **H))[0]
+        self.assertEqual(m["my_role"], "required")
+        self.assertEqual(len(rows(self.api.get(f"{MEETINGS}?mine=1&role=optional", **H))), 0)
+        self.as_(self.dev2)
+        self.assertEqual(len(rows(self.api.get(f"{MEETINGS}?mine=1&role=optional", **H))), 1)
+        self.as_(self.pm)
+        self.assertEqual(rows(self.api.get(MEETINGS, **H))[0]["my_role"], "organizer")
+
+    def test_all_action_items_respects_visibility_and_filters(self):
+        m = self.create()
+        url = f"{MEETINGS}{m['id']}/action-items/"
+        self.api.post(url, {"title": "A", "assignee": self.dev.id}, format="json", **H)
+        self.api.post(url, {"title": "B"}, format="json", **H)
+        self.assertEqual(len(rows(self.api.get(f"{MEETINGS}action-items/", **H))), 2)
+        self.as_(self.dev)
+        mine = rows(self.api.get(f"{MEETINGS}action-items/?mine=1", **H))
+        self.assertEqual([t["title"] for t in mine], ["A"])
+        self.as_(self.bystander)
+        self.assertEqual(rows(self.api.get(f"{MEETINGS}action-items/", **H)), [])

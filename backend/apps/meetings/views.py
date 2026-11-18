@@ -100,6 +100,11 @@ class MeetingViewSet(viewsets.ModelViewSet):
             qs = qs.filter(end_at__lt=now)
         if params.get("mine") in ("1", "true", "True"):
             qs = qs.filter(Q(organizer=user) | Q(attendees__user=user))
+        role = params.get("role")
+        if role == "organizer":
+            qs = qs.filter(organizer=user)
+        elif role in ("required", "optional"):
+            qs = qs.filter(attendees__user=user, attendees__attendance_type=role)
         if params.get("invited") == "pending":
             qs = qs.filter(
                 attendees__user=user, attendees__invitation_status="pending",
@@ -256,6 +261,53 @@ class MeetingViewSet(viewsets.ModelViewSet):
                 assignee_id=uid, source_meeting__in=ids
             ).exclude(status="done").count(),
         })
+
+    # ----- lookups and cross-meeting action items --------------------------
+    @action(detail=False, methods=["get"])
+    def lookups(self, request):
+        from django.contrib.auth import get_user_model
+
+        from apps.organization.models import Department
+        from apps.projects.models import Project
+
+        users = []
+        qs = get_user_model().objects.filter(is_active=True).select_related(
+            "employee_profile__department"
+        ).order_by("first_name", "last_name")
+        for u in qs:
+            profile = getattr(u, "employee_profile", None)
+            users.append({
+                "id": u.id,
+                "name": u.full_name,
+                "job_title": profile.job_title if profile else "",
+                "department": profile.department.name if profile and profile.department else "",
+            })
+        projects = []
+        if can_read_module(request.user, "projects"):
+            projects = list(Project.objects.order_by("name").values("id", "name"))
+        return Response({
+            "users": users,
+            "departments": list(Department.objects.order_by("name").values("id", "name")),
+            "projects": projects,
+        })
+
+    @action(detail=False, methods=["get"], url_path="action-items")
+    def all_action_items(self, request):
+        ids = visible_meetings(request.user).values("pk")
+        qs = (
+            Task.objects.filter(source_meeting__in=ids)
+            .select_related("project", "assignee", "phase", "module", "source_meeting")
+            .annotate(comment_count=Count("comments"))
+            .order_by("due_date", "-created_at")
+        )
+        params = request.query_params
+        if params.get("mine") in ("1", "true", "True"):
+            qs = qs.filter(assignee=request.user)
+        if params.get("open") in ("1", "true", "True"):
+            qs = qs.exclude(status=Task.Status.DONE)
+        page = self.paginate_queryset(qs)
+        data = TaskSerializer(page, many=True, context=self.get_serializer_context()).data
+        return self.get_paginated_response(data)
 
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
