@@ -6,16 +6,13 @@ import { Plus } from "lucide-react";
 import { deleteRole, fetchRoles } from "@/lib/admin-api";
 import { firstError } from "@/lib/errors";
 import type { Role } from "@/lib/types";
-import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/field";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { RoleModal, type RoleModalMode } from "@/components/role-modal";
+import { Can } from "@/components/can";
 
 const PROTECTED = ["super-admin", "administrator"];
-const TH = "whitespace-nowrap px-4 py-3 font-semibold text-ink";
-const TD = "px-4 py-2.5";
-const ROLES_BTN =
-  "inline-flex items-center justify-center rounded-control bg-[#17a2b8] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#138496]";
+
+const ACTION_BTN =
+  "inline-flex items-center justify-center rounded-md px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-100";
 
 export default function RolesPage() {
   const qc = useQueryClient();
@@ -25,7 +22,10 @@ export default function RolesPage() {
   const [page, setPage] = useState(1);
   const [actionError, setActionError] = useState("");
 
-  const { data, isLoading, isError } = useQuery({ queryKey: ["roles"], queryFn: fetchRoles });
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ["roles"],
+    queryFn: fetchRoles,
+  });
 
   const remove = useMutation({
     mutationFn: (id: number) => deleteRole(id),
@@ -37,11 +37,15 @@ export default function RolesPage() {
   });
 
   const all = data?.results ?? [];
-  const filtered = all.filter((r) => r.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const filtered = all.filter((r) =>
+    r.name.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const current = Math.min(page, pages);
   const rows = filtered.slice((current - 1) * pageSize, current * pageSize);
   const from = filtered.length === 0 ? 0 : (current - 1) * pageSize + 1;
+  const to = Math.min(current * pageSize, filtered.length);
 
   function deleteReason(r: Role) {
     if (PROTECTED.includes(r.slug) || r.is_system) return "System roles cannot be deleted";
@@ -51,105 +55,155 @@ export default function RolesPage() {
 
   return (
     <div className="p-4 sm:p-6">
-      <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-        <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <h1 className="text-[19px] font-semibold text-ink">Roles</h1>
-          <Button variant="info" onClick={() => setModal({ role: null, mode: "new" })}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add role
-          </Button>
+      <section className="overflow-hidden rounded-md border border-[#dee2e6] bg-white shadow-sm">
+        {/* Header */}
+        <header className="flex items-center justify-between gap-3 border-b border-[#dee2e6] px-4 py-3">
+          <h1 className="text-base font-semibold text-[#212529]">Roles</h1>
+
+          <Can code="administration.add_roles">
+            <button
+              type="button"
+              onClick={() => setModal({ role: null, mode: "new" })}
+              className="inline-flex items-center gap-2 rounded-md bg-[#0879ed] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#0668ce]"
+            >
+              <Plus className="h-4 w-4" />
+              Add role
+            </button>
+          </Can>
         </header>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <label className="flex items-center gap-2 text-[15px] text-gray-700">
+        {/* Table controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dee2e6] px-4 py-3 text-[13px] text-[#212529]">
+          <label className="flex items-center gap-2">
             Show
-            <Select
+            <select
               value={pageSize}
               onChange={(e) => {
                 setPageSize(Number(e.target.value));
                 setPage(1);
               }}
-              className="w-20"
+              className="h-10 rounded-md border border-[#ced4da] bg-white px-3 text-sm outline-none focus:border-[#80bdff] focus:ring-2 focus:ring-[#007bff]/20"
             >
               {[10, 25, 50].map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
               ))}
-            </Select>
+            </select>
             entries
           </label>
-          <label className="flex items-center gap-2 text-[15px] text-gray-700">
+
+          <label className="flex items-center gap-2">
             Search:
-            <Input
+            <input
               type="search"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              className="w-56"
+              className="h-10 w-56 rounded-md border border-[#ced4da] bg-white px-3 text-sm outline-none focus:border-[#80bdff] focus:ring-2 focus:ring-[#007bff]/20"
             />
           </label>
         </div>
 
-        {actionError && <p className="px-4 pb-3 text-[14px] text-red-600">{actionError}</p>}
-        {isLoading && <p className="px-4 pb-4 text-[15px] text-muted">Loading…</p>}
-        {isError && <p className="px-4 pb-4 text-[15px] text-red-600">Failed to load roles.</p>}
+        {actionError && (
+          <p className="px-4 py-2 text-sm text-red-600">{actionError}</p>
+        )}
 
+        {isLoading && (
+          <p className="px-4 py-6 text-sm text-gray-500">Loading roles...</p>
+        )}
+
+        {isError && (
+          <p className="px-4 py-6 text-sm text-red-600">Failed to load roles.</p>
+        )}
+
+        {/* Roles table */}
         {data && (
-          <div className="overflow-x-auto border-t border-line">
-            <table className="w-full text-left text-[15px]">
-              <thead className="border-b border-line bg-gray-50">
-                <tr>
-                  <th className={TH}>Name</th>
-                  <th className={TH}>Status</th>
-                  <th className={TH}>Action</th>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-[#dee2e6] bg-white">
+                  <th className="px-4 py-3 font-semibold text-[#212529]">Name</th>
+                  <th className="px-4 py-3 font-semibold text-[#212529]">Status</th>
+                  <th className="px-4 py-3 font-semibold text-[#212529]">Action</th>
                 </tr>
               </thead>
+
               <tbody>
                 {rows.map((r) => {
                   const protectedRole = PROTECTED.includes(r.slug);
                   const reason = deleteReason(r);
+
                   return (
-                    <tr key={r.id} className="border-b border-line last:border-0 even:bg-gray-50/60 hover:bg-brand-50/40">
-                      <td className={`${TD} font-medium text-ink`}>{r.name}</td>
-                      <td className={TD}>
-                        <StatusBadge status="active" className="text-[13px]" />
+                    <tr
+                      key={r.id}
+                      className="border-b border-[#dee2e6] odd:bg-[#f1f1f1] even:bg-white"
+                    >
+                      <td className="whitespace-nowrap px-4 py-3 font-medium text-[#212529]">
+                        {r.name}
                       </td>
-                      <td className={TD}>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Button
-                            variant="info"
-                            size="sm"
+
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <span className="inline-flex rounded-[4px] bg-[#28a745] px-2 py-0.5 text-[11px] font-semibold text-white">
+                          Active
+                        </span>
+                      </td>
+
+                      <td className="px-4 py-2.5">
+                        <div className="grid w-full max-w-[360px] grid-cols-3 gap-2">
+                          <Can code="administration.edit_role_names">
+                          <button
+                            type="button"
+                            className={`${ACTION_BTN} bg-[#007bff]`}
                             disabled={r.is_system || protectedRole}
-                            title={r.is_system || protectedRole ? "The name of a system role is fixed" : undefined}
+                            title={
+                              r.is_system || protectedRole
+                                ? "The name of a system role is fixed"
+                                : "Edit role"
+                            }
                             onClick={() => setModal({ role: r, mode: "details" })}
                           >
                             Edit
-                          </Button>
-                          <button type="button" className={ROLES_BTN} onClick={() => setModal({ role: r, mode: "permissions" })}>
+                          </button>
+                          </Can>
+
+                          <button
+                            type="button"
+                            className={`${ACTION_BTN} bg-[#17a2b8]`}
+                            onClick={() => setModal({ role: r, mode: "permissions" })}
+                          >
                             {protectedRole ? "View roles" : "Roles"}
                           </button>
-                          <Button
-                            variant="danger"
-                            size="sm"
+
+                          <Can code="administration.delete_roles">
+                          <button
+                            type="button"
+                            className={`${ACTION_BTN} bg-[#dc3545]`}
                             disabled={!!reason || remove.isPending}
-                            title={reason || undefined}
+                            title={reason || "Delete role"}
                             onClick={() => {
-                              if (window.confirm(`Delete the role "${r.name}"?`)) remove.mutate(r.id);
+                              if (window.confirm(`Delete the role "${r.name}"?`)) {
+                                remove.mutate(r.id);
+                              }
                             }}
                           >
                             Delete
-                          </Button>
+                          </button>
+                          </Can>
                         </div>
                       </td>
                     </tr>
                   );
                 })}
+
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={3} className="px-4 py-6 text-center text-muted">
+                    <td
+                      colSpan={3}
+                      className="px-4 py-8 text-center text-sm text-gray-500"
+                    >
                       No roles found.
                     </td>
                   </tr>
@@ -159,22 +213,42 @@ export default function RolesPage() {
           </div>
         )}
 
+        {/* Footer and pagination */}
         {data && (
-          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 text-[14px] text-muted">
+          <footer className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px] text-[#6c757d]">
             <span>
-              Showing {from} to {Math.min(current * pageSize, filtered.length)} of {filtered.length} entries
+              Showing {from} to {to} of {filtered.length} entries
             </span>
-            <div className="flex items-center gap-1">
-              <Button variant="secondary" size="sm" disabled={current <= 1} onClick={() => setPage(current - 1)}>
+
+            <div className="flex items-center">
+              <button
+                type="button"
+                disabled={current <= 1}
+                onClick={() => setPage(current - 1)}
+                className="rounded-l-md border border-[#dee2e6] px-3 py-2 text-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-100"
+              >
                 Previous
-              </Button>
-              <span className="rounded-control bg-info px-3 py-1.5 text-xs font-medium text-white">{current}</span>
-              <Button variant="secondary" size="sm" disabled={current >= pages} onClick={() => setPage(current + 1)}>
+              </button>
+
+              <span className="border-y border-[#0879ed] bg-[#0879ed] px-3.5 py-2 text-sm text-white">
+                {current}
+              </span>
+
+              <button
+                type="button"
+                disabled={current >= pages}
+                onClick={() => setPage(current + 1)}
+                className="rounded-r-md border border-[#dee2e6] px-3 py-2 text-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-100"
+              >
                 Next
-              </Button>
+              </button>
             </div>
           </footer>
         )}
+
+        <div className="border-t border-[#dee2e6] bg-[#f8f9fa] px-4 py-3 text-[13px] text-[#343a40]">
+          Roles
+        </div>
       </section>
 
       {modal && (
