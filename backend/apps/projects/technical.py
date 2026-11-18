@@ -11,13 +11,6 @@ from .models import ProjectHandover, ProjectTechnicalRecord
 
 SECRET_PATTERN = re.compile(r"(password|passwd|pwd|secret|token)\s*[:=]", re.IGNORECASE)
 
-# The technical fields that can be ticked for hand-over, one by one.
-TECH_FIELDS = (
-    "domain_name", "application_url", "staging_url", "hosting_provider", "hosting_panel",
-    "server_name", "server_ip", "technology_stack", "database", "deployment_method",
-    "documentation", "documentation_url", "credentials_reference",
-)
-
 
 class ProjectTechnicalRecordSerializer(serializers.ModelSerializer):
     project_name = serializers.CharField(source="project.name", read_only=True)
@@ -30,25 +23,12 @@ class ProjectTechnicalRecordSerializer(serializers.ModelSerializer):
             "hosting_provider", "hosting_panel", "server_name", "server_ip",
             "technology_stack", "database", "deployment_method", "documentation",
             "documentation_url", "credentials_reference", "credentials_holder",
-            "credentials_holder_name", "handed_over_fields", "updated_by", "created_at", "updated_at",
+            "credentials_holder_name", "updated_by", "created_at", "updated_at",
         ]
         read_only_fields = ["updated_by", "created_at", "updated_at"]
 
     def get_credentials_holder_name(self, obj):
         return obj.credentials_holder.full_name if obj.credentials_holder else ""
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        request = self.context.get("request")
-        user = getattr(request, "user", None)
-        if user is not None and user.is_authenticated and not can_read_module(user, "technical"):
-            shared = set(instance.handed_over_fields or [])
-            for name in TECH_FIELDS:
-                if name not in shared:
-                    data[name] = None if name == "server_ip" else ""
-            data["credentials_holder"] = None
-            data["credentials_holder_name"] = ""
-        return data
 
     def validate_credentials_reference(self, value):
         if SECRET_PATTERN.search(value):
