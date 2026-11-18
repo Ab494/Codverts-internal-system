@@ -65,6 +65,7 @@ export interface CreateProjectPayload {
   system?: number;
   new_system_name?: string;
   new_system_kind?: string;
+  invoice?: number;
 }
 
 export async function createProject(payload: CreateProjectPayload) {

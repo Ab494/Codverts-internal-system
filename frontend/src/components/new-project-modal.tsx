@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientSelect } from "@/components/client-select";
+import { InvoicePicker } from "@/components/invoice-picker";
 import { SkillPicker } from "@/components/skill-picker";
 import { DeveloperPicker, PersonSelect } from "@/components/team-pickers";
 import { addProjectMember, apiErrorText, createProject, fetchProjects } from "@/lib/projects-api";
@@ -19,6 +20,8 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [kind, setKind] = useState<"custom" | "saas">("custom");
   const [clientId, setClientId] = useState("");
+  const [invoiceId, setInvoiceId] = useState("");
+  const [invoiceClient, setInvoiceClient] = useState("");
   const [name, setName] = useState("");
   const [basedOn, setBasedOn] = useState("");
   const [description, setDescription] = useState("");
@@ -52,6 +55,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
         repository_url: repositoryUrl || undefined,
         technologies,
         based_on: basedOn ? Number(basedOn) : undefined,
+        invoice: invoiceId ? Number(invoiceId) : undefined,
       });
       await Promise.allSettled(developers.map((u) => addProjectMember(project.id, u, "developer")));
       if (coreModules) {
@@ -61,6 +65,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
     },
     onSuccess: (project) => {
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+      queryClient.invalidateQueries({ queryKey: ["invoices"] });
       router.push(`/dashboard/projects/${project.id}`);
     },
     onError: (e) => setError(apiErrorText(e)),
@@ -113,13 +118,30 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
         {kind === "custom" ? (
           <div>
             <label className={LABEL}>Client</label>
-            <ClientSelect value={clientId} onChange={setClientId} />
+            <ClientSelect
+              value={clientId}
+              onChange={(v) => {
+                setClientId(v);
+                if (invoiceId && invoiceClient !== v) setInvoiceId("");
+              }}
+            />
           </div>
         ) : (
           <p className="rounded-control bg-brand-50 px-3 py-2 text-[14px] text-brand-800">
             A SaaS platform has no single client. Add each subscriber as a deployment once it is created.
           </p>
         )}
+
+        <InvoicePicker
+          label="Invoice (optional)"
+          value={invoiceId}
+          onChange={setInvoiceId}
+          onPick={(inv) => {
+            setInvoiceClient(inv ? String(inv.client) : "");
+            if (inv && kind === "custom") setClientId(String(inv.client));
+          }}
+          clientId={kind === "custom" && clientId ? clientId : undefined}
+        />
 
         <div>
           <label className={LABEL}>Based on (optional)</label>

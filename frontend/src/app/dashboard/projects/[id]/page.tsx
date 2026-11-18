@@ -12,12 +12,11 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { StatTile } from "@/components/ui/stat-tile";
-import { CreateInvoiceModal } from "@/components/create-invoice-modal";
+import { ProjectInvoices } from "@/components/project-invoices";
 import { ProjectRequirements } from "@/components/project-requirements";
 import { ProjectTeam } from "@/components/project-team";
 import { AccessPanel } from "@/components/handover-panel";
 import { fetchHandover } from "@/lib/handover-api";
-import { useCan } from "@/lib/use-can";
 import { ProjectTasks } from "@/components/project-tasks";
 import { PhasesPanel } from "@/components/phases-panel";
 import { ProjectModulesPanel } from "@/components/project-modules-panel";
@@ -98,7 +97,6 @@ function ActionsMenu({ links }: { links: { text: string; href: string }[] }) {
 export default function SystemDetailPage() {
   const params = useParams();
   const id = Number(params.id);
-  const [showInvoice, setShowInvoice] = useState(false);
   const [tab, setTab] = useState("overview");
 
   const { data: project, isLoading, isError } = useQuery({
@@ -113,8 +111,6 @@ export default function SystemDetailPage() {
     enabled: !!me && !Number.isNaN(id),
     retry: false,
   });
-
-  const { can } = useCan();
 
   if (isLoading) return <div className="p-6 text-sm text-muted">Loading…</div>;
   if (isError || !project) return <div className="p-6 text-sm text-red-600">System not found.</div>;
@@ -133,12 +129,6 @@ export default function SystemDetailPage() {
     myHandover.received_by === meId &&
     (myHandover.status === "handed_over" || myHandover.status === "accepted");
   const canTech = !!me?.modules.includes("technical") || isReceiver;
-  const waitingReceiver =
-    !!myHandover &&
-    meId !== undefined &&
-    myHandover.received_by === meId &&
-    myHandover.from_user !== meId &&
-    myHandover.status === "handed_over";
   const tabs = [
     { key: "overview", label: "Overview" },
     { key: "modules", label: `Modules (${project.module_count ?? 0})` },
@@ -175,11 +165,6 @@ export default function SystemDetailPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {can("finance.create") && !waitingReceiver && (
-            <Button variant="danger" onClick={() => setShowInvoice(true)}>
-              Create Invoice
-            </Button>
-          )}
           <ActionsMenu links={links} />
         </div>
       </div>
@@ -276,6 +261,7 @@ export default function SystemDetailPage() {
                   <Detail label="Deadline">{formatDate(project.deadline)}</Detail>
                 </dl>
               </Card>
+              <ProjectInvoices projectId={id} clientId={project.client} kind={project.kind} />
               <Card>
                 <h2 className={H2}>Links</h2>
                 {links.length === 0 ? (
@@ -308,8 +294,6 @@ export default function SystemDetailPage() {
         {active === "team" && <ProjectTeam project={project} />}
         {active === "access" && <AccessPanel projectId={id} />}
       </div>
-
-      {showInvoice && <CreateInvoiceModal projectId={id} onClose={() => setShowInvoice(false)} />}
     </div>
   );
 }
