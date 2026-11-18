@@ -3,7 +3,12 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
-from .models import Role
+from django.db import transaction
+
+from apps.audit.models import AuditLog
+
+from .catalogue import all_codes
+from .models import Role, RolePermission
 
 User = get_user_model()
 
@@ -16,11 +21,61 @@ class RoleBriefSerializer(serializers.ModelSerializer):
 
 class RoleSerializer(serializers.ModelSerializer):
     user_count = serializers.IntegerField(read_only=True)
+    permissions = serializers.SerializerMethodField()
+    permission_codes = serializers.ListField(
+        child=serializers.ChoiceField(choices=all_codes()), write_only=True, required=False
+    )
 
     class Meta:
         model = Role
-        fields = ["id", "name", "slug", "description", "is_system", "user_count"]
-        read_only_fields = fields
+        fields = [
+            "id", "name", "slug", "description", "is_system", "user_count",
+            "permissions", "permission_codes",
+        ]
+        read_only_fields = ["slug", "is_system", "user_count"]
+
+    def get_permissions(self, obj):
+        return sorted(g.code for g in obj.grants.all())
+
+    def validate_name(self, value):
+        if self.instance is not None and self.instance.is_system and value != self.instance.name:
+            raise serializers.ValidationError("The name of a system role cannot be changed.")
+        return value
+
+    def _apply(self, role, codes):
+        request = self.context["request"]
+        codes = set(codes)
+        current = set(role.grants.values_list("code", flat=True))
+        added, removed = codes - current, current - codes
+        if removed:
+            role.grants.filter(code__in=removed).delete()
+        RolePermission.objects.bulk_create([RolePermission(role=role, code=c) for c in added])
+        if added or removed:
+            AuditLog.objects.create(
+                actor=request.user,
+                action=AuditLog.Action.UPDATE,
+                model_label="accounts.Role",
+                object_id=str(role.pk),
+                object_repr=str(role)[:255],
+                changes={"permissions": {"added": sorted(added), "removed": sorted(removed)}},
+                ip_address=request.META.get("REMOTE_ADDR"),
+            )
+
+    @transaction.atomic
+    def create(self, validated_data):
+        codes = validated_data.pop("permission_codes", None)
+        role = super().create(validated_data)
+        if codes:
+            self._apply(role, codes)
+        return role
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        codes = validated_data.pop("permission_codes", None)
+        role = super().update(instance, validated_data)
+        if codes is not None:
+            self._apply(role, codes)
+        return role
 
 
 class UserSerializer(serializers.ModelSerializer):
