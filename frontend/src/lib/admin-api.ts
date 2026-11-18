@@ -114,3 +114,7 @@ export async function updateDepartment(id: number, payload: Partial<DepartmentPa
   const { data } = await apiClient.patch<Department>(`/departments/${id}/`, payload);
   return data;
 }
+
+export async function deleteRole(id: number) {
+  await apiClient.delete(`/roles/${id}/`);
+}
