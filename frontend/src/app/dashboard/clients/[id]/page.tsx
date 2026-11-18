@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { buttonClass } from "@/components/ui/button";
 import { fetchClient } from "@/lib/clients-api";
 
 export default function ClientDetailPage() {
@@ -20,7 +22,12 @@ export default function ClientDetailPage() {
 
   return (
     <div className="p-8">
-      <h1 className="mb-1 text-xl font-semibold text-gray-900">{client.name}</h1>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-gray-900">{client.name}</h1>
+        <Link href={`/dashboard/clients/${client.id}/edit`} className={buttonClass("secondary")}>
+          Edit
+        </Link>
+      </div>
       <p className="mb-6 text-sm text-gray-500">{client.industry || "No industry set"}</p>
 
       <div className="grid max-w-2xl grid-cols-2 gap-4 rounded-lg border border-gray-200 bg-white p-6 text-sm">

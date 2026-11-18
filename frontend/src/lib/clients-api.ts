@@ -13,6 +13,14 @@ export async function fetchClient(id: number) {
   return data;
 }
 
+export interface PrimaryContactPayload {
+  first_name: string;
+  last_name?: string;
+  job_title?: string;
+  email?: string;
+  phone?: string;
+}
+
 export interface CreateClientPayload {
   name: string;
   industry?: string;
@@ -21,9 +29,17 @@ export interface CreateClientPayload {
   website?: string;
   address?: string;
   notes?: string;
+  primary_contact?: PrimaryContactPayload;
 }
+
+export type ClientPayload = CreateClientPayload;
 
 export async function createClient(payload: CreateClientPayload) {
   const { data } = await apiClient.post<ClientDetail>("/clients/", payload);
+  return data;
+}
+
+export async function updateClient(id: number, payload: Partial<ClientPayload>) {
+  const { data } = await apiClient.patch<ClientDetail>(`/clients/${id}/`, payload);
   return data;
 }
