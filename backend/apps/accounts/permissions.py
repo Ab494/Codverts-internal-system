@@ -60,13 +60,14 @@ def user_codes(user):
         return set()
     cached = getattr(user, "_perm_codes", None)
     if cached is None:
-        from .catalogue import all_codes
+        from .catalogue import LEGACY_CODES, all_codes, derive_legacy
         from .models import RolePermission
 
         if user.is_superuser or user_role_slugs(user) & FULL_ACCESS_ROLES:
-            cached = set(all_codes())
+            cached = set(all_codes()) | set(LEGACY_CODES)
         else:
-            cached = set(RolePermission.objects.filter(role__users=user).values_list("code", flat=True))
+            raw = set(RolePermission.objects.filter(role__users=user).values_list("code", flat=True))
+            cached = raw | derive_legacy(raw)
         user._perm_codes = cached
     return cached
 

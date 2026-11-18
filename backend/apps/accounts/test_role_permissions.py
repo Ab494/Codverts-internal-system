@@ -3,42 +3,68 @@ import importlib
 from django.apps import apps as django_apps
 from django.test import TestCase
 
-from .catalogue import all_codes
+from .catalogue import DERIVE, FORWARD, LEGACY_CODES, MODULE_ACTIONS, all_codes, derive_legacy
 from .models import Role, RolePermission
 from .permissions import FULL_ACCESS_ROLES, MODULE_ACCESS
 
-SEED = importlib.import_module("apps.accounts.migrations.0004_seed_role_permissions")
+CONVERT = importlib.import_module("apps.accounts.migrations.0005_new_permission_codes")
+
+
+class CatalogueTests(TestCase):
+    def test_codes_are_unique_and_never_collide_with_old_codes(self):
+        codes = all_codes()
+        self.assertEqual(len(codes), len(set(codes)))
+        self.assertFalse(set(codes) & set(LEGACY_CODES))
+
+    def test_every_old_code_has_a_mapping_and_every_new_code_is_reachable(self):
+        self.assertEqual(set(DERIVE), set(LEGACY_CODES))
+        self.assertEqual({c for v in FORWARD.values() for c in v}, set(all_codes()))
+        self.assertEqual({c for v in CONVERT.FORWARD.values() for c in v}, set(all_codes()))
 
 
 class RoleSeedParityTests(TestCase):
     def test_roles_exist(self):
         self.assertGreaterEqual(Role.objects.count(), 10)
 
-    def test_every_role_matches_todays_rules(self):
+    def test_every_role_matches_the_previous_rules(self):
         for role in Role.objects.all():
             granted = set(role.grants.values_list("code", flat=True))
             if role.slug in FULL_ACCESS_ROLES:
                 self.assertEqual(granted, set(all_codes()), role.slug)
                 continue
+            legacy = derive_legacy(granted)
             for module, rule in MODULE_ACCESS.items():
                 self.assertEqual(
-                    f"{module}.view" in granted, role.slug in (rule["read"] | rule["write"]), f"{role.slug} {module} view"
+                    f"{module}.view" in legacy, role.slug in (rule["read"] | rule["write"]), f"{role.slug} {module} view"
                 )
-                self.assertEqual(
-                    f"{module}.edit" in granted, role.slug in rule["write"], f"{role.slug} {module} edit"
-                )
+                for action in MODULE_ACTIONS[module]:
+                    if action == "view":
+                        continue
+                    self.assertEqual(
+                        f"{module}.{action}" in legacy, role.slug in rule["write"], f"{role.slug} {module} {action}"
+                    )
 
-    def test_unknown_codes_are_never_granted(self):
+    def test_only_new_codes_are_stored_for_seeded_roles(self):
         valid = set(all_codes())
-        for code in RolePermission.objects.values_list("code", flat=True):
-            self.assertIn(code, valid)
+        for role in Role.objects.filter(is_system=True):
+            for code in role.grants.values_list("code", flat=True):
+                self.assertIn(code, valid)
 
-    def test_seed_is_idempotent(self):
+    def test_conversion_is_idempotent(self):
         before = RolePermission.objects.count()
-        SEED.forward(django_apps, None)
+        CONVERT.forward(django_apps, None)
         self.assertEqual(RolePermission.objects.count(), before)
+
+    def test_old_rows_are_converted_once(self):
+        role = Role.objects.create(name="Legacy")
+        RolePermission.objects.create(role=role, code="systems.edit")
+        CONVERT.forward(django_apps, None)
+        codes = set(role.grants.values_list("code", flat=True))
+        self.assertEqual(codes, {"systems.edit_modules", "systems.edit_deployments"})
+        CONVERT.forward(django_apps, None)
+        self.assertEqual(set(role.grants.values_list("code", flat=True)), codes)
 
     def test_custom_role_starts_with_nothing(self):
         role = Role.objects.create(name="Intern")
-        SEED.forward(django_apps, None)
+        CONVERT.forward(django_apps, None)
         self.assertEqual(role.grants.count(), 0)

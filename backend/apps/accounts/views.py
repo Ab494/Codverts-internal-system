@@ -86,7 +86,7 @@ class RoleViewSet(viewsets.ModelViewSet):
             .filter(
                 Q(is_superuser=True)
                 | Q(roles__slug__in=FULL_ACCESS_ROLES)
-                | Q(roles__grants__code="administration.edit")
+                | Q(roles__grants__code="administration.edit_role_permissions")
             )
             .exists()
         )

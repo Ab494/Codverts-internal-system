@@ -1,27 +1,145 @@
-"""The permission catalogue: every code a role can be granted, grouped by module."""
+"""The permission catalogue: every code a role can be granted, grouped by what people do on screen.
 
-_CRUD = [("view", "View"), ("create", "Create"), ("edit", "Edit"), ("delete", "Delete")]
-_VIEW_EDIT = [("view", "View"), ("edit", "Edit")]
+Old generic codes (systems.edit, technical.reveal ...) still exist as derived codes, so every
+existing check keeps working while endpoints move to the specific codes.
+"""
 
 CATALOGUE = [
-    ("clients", "Clients", _CRUD),
-    ("sales", "Sales", _CRUD),
-    ("projects", "Systems and projects", _CRUD),
-    ("systems", "System modules and deployments", _CRUD),
-    ("finance", "Finance", _CRUD),
-    ("tasks", "Tasks", _CRUD),
-    (
-        "technical",
-        "Technical details and access",
-        [("view", "View"), ("edit", "Edit"), ("reveal", "Reveal passwords"), ("handover", "Hand over")],
-    ),
-    ("team", "Team", _VIEW_EDIT),
-    ("organization", "Organization", _VIEW_EDIT),
-    ("administration", "Administration", _VIEW_EDIT),
+    ("clients", "Clients", [
+        ("access", "Access Clients"), ("add_client", "Add Client"), ("edit_client", "Edit Client"),
+        ("delete_client", "Delete Client"), ("add_contacts", "Add Contacts"),
+        ("edit_contacts", "Edit Contacts"), ("add_notes", "Add Communication Notes"),
+    ]),
+    ("sales", "Sales", [
+        ("access_leads", "Access Leads"), ("add_leads", "Add Leads"), ("edit_leads", "Edit Leads"),
+        ("delete_leads", "Delete Leads"), ("access_opportunities", "Access Opportunities"),
+        ("add_opportunities", "Add Opportunities"), ("edit_opportunities", "Edit Opportunities"),
+        ("access_quotations", "Access Quotations"), ("add_quotations", "Add Quotations"),
+        ("edit_quotations", "Edit Quotations"), ("access_orders", "Access Sales Orders"),
+        ("add_orders", "Add Sales Orders"), ("edit_orders", "Edit Sales Orders"),
+        ("create_system", "Create System from Sales Order"),
+    ]),
+    ("finance", "Finance", [
+        ("access_invoices", "Access Invoices"), ("create_invoice", "Create Invoice"),
+        ("edit_invoice", "Edit Invoice"), ("delete_invoice", "Delete Invoice"),
+        ("access_payments", "Access Payments"), ("record_payment", "Record Payment"),
+        ("edit_payment", "Edit Payment"), ("delete_payment", "Delete Payment"),
+    ]),
+    ("systems", "Systems", [
+        ("access", "Access Systems"), ("add_system", "Add System"), ("edit_details", "Edit System details"),
+        ("delete_system", "Delete System"), ("edit_requirements", "Edit Requirements"),
+        ("add_modules", "Add Modules"), ("edit_modules", "Edit Modules"),
+        ("add_deployments", "Add Deployments"), ("edit_deployments", "Edit Deployments"),
+        ("add_phases", "Add Phases"), ("edit_phases", "Edit Phases"), ("delete_phases", "Delete Phases"),
+        ("assign_team", "Assign Team"), ("view_tasks", "View Tasks"), ("add_tasks", "Add Tasks"),
+    ]),
+    ("technical", "Technical details", [
+        ("access", "Access Technical details"), ("edit_record", "Edit Technical record"),
+        ("add_access", "Add Access"), ("edit_access", "Edit Access"), ("delete_access", "Delete Access"),
+        ("reveal_passwords", "Reveal Passwords"), ("hand_over_access", "Hand over Access"),
+        ("download_docs", "Download Docs"),
+    ]),
+    ("handover", "Handover", [
+        ("start", "Start Handover"), ("accept", "Accept Handover"), ("send_back", "Send Back Handover"),
+    ]),
+    ("tasks", "Tasks", [
+        ("access", "Access Tasks"), ("add_task", "Add Tasks"), ("edit_task", "Edit Tasks"),
+        ("update_own", "Update Own Task Status and Progress"), ("delete_task", "Delete Tasks"),
+        ("add_comments", "Add Task Comments"),
+    ]),
+    ("team", "Team", [
+        ("access", "Access Team"), ("view_profiles", "View Team Profiles"),
+        ("edit_profiles", "Edit Team Profiles"), ("view_assessments", "View Private Assessments"),
+        ("add_assessments", "Add Assessments"),
+    ]),
+    ("organization", "Organization", [
+        ("access_departments", "Access Departments"), ("add_departments", "Add Departments"),
+        ("edit_departments", "Edit Departments"), ("manage_skills", "Manage Skills"),
+    ]),
+    ("administration", "Administration", [
+        ("access_users", "Access Users"), ("add_users", "Add Users"), ("edit_users", "Edit Users"),
+        ("toggle_users", "Activate / Deactivate Users"), ("access_roles", "Access Roles"),
+        ("add_roles", "Add Roles"), ("edit_role_names", "Edit Role Names"),
+        ("edit_role_permissions", "Edit Role Permissions"), ("delete_roles", "Delete Roles"),
+        ("access_audit", "Access Audit Logs"),
+    ]),
 ]
 
-MODULE_ACTIONS = {module: [a for a, _ in actions] for module, _, actions in CATALOGUE}
+_CRUD = ["view", "create", "edit", "delete"]
+# The old generic actions per module. Still used to decide which action a request method needs.
+MODULE_ACTIONS = {
+    "clients": _CRUD,
+    "sales": _CRUD,
+    "projects": _CRUD,
+    "systems": _CRUD,
+    "finance": _CRUD,
+    "tasks": _CRUD,
+    "technical": ["view", "edit", "reveal", "handover"],
+    "team": ["view", "edit"],
+    "organization": ["view", "edit"],
+    "administration": ["view", "edit"],
+}
+LEGACY_CODES = [f"{m}.{a}" for m, acts in MODULE_ACTIONS.items() for a in acts]
+
+# An old generic code is true when the user holds ANY of these new codes.
+DERIVE = {
+    "clients.view": ["clients.access"],
+    "clients.create": ["clients.add_client", "clients.add_contacts", "clients.add_notes"],
+    "clients.edit": ["clients.edit_client", "clients.edit_contacts"],
+    "clients.delete": ["clients.delete_client"],
+    "sales.view": ["sales.access_leads", "sales.access_opportunities", "sales.access_quotations", "sales.access_orders"],
+    "sales.create": ["sales.add_leads", "sales.add_opportunities", "sales.add_quotations", "sales.add_orders", "sales.create_system"],
+    "sales.edit": ["sales.edit_leads", "sales.edit_opportunities", "sales.edit_quotations", "sales.edit_orders"],
+    "sales.delete": ["sales.delete_leads"],
+    "finance.view": ["finance.access_invoices", "finance.access_payments"],
+    "finance.create": ["finance.create_invoice", "finance.record_payment"],
+    "finance.edit": ["finance.edit_invoice", "finance.edit_payment"],
+    "finance.delete": ["finance.delete_invoice", "finance.delete_payment"],
+    "projects.view": ["systems.access"],
+    "projects.create": ["systems.add_system", "systems.add_phases"],
+    "projects.edit": ["systems.edit_details", "systems.edit_requirements", "systems.edit_phases", "systems.assign_team"],
+    "projects.delete": ["systems.delete_system", "systems.delete_phases"],
+    "systems.view": ["systems.access"],
+    "systems.create": ["systems.add_modules", "systems.add_deployments"],
+    "systems.edit": ["systems.edit_modules", "systems.edit_deployments"],
+    "systems.delete": ["systems.edit_modules", "systems.edit_deployments"],
+    "tasks.view": ["tasks.access"],
+    "tasks.create": ["tasks.add_task"],
+    "tasks.edit": ["tasks.edit_task"],
+    "tasks.delete": ["tasks.delete_task"],
+    "technical.view": ["technical.access"],
+    "technical.edit": ["technical.edit_record", "technical.add_access", "technical.edit_access", "technical.delete_access"],
+    "technical.reveal": ["technical.reveal_passwords"],
+    "technical.handover": ["technical.hand_over_access"],
+    "team.view": ["team.access"],
+    "team.edit": ["team.edit_profiles"],
+    "organization.view": ["organization.access_departments"],
+    "organization.edit": ["organization.add_departments", "organization.edit_departments", "organization.manage_skills"],
+    "administration.view": ["administration.access_users", "administration.access_roles", "administration.access_audit"],
+    "administration.edit": [
+        "administration.add_users", "administration.edit_users", "administration.toggle_users",
+        "administration.add_roles", "administration.edit_role_names",
+        "administration.edit_role_permissions", "administration.delete_roles",
+    ],
+}
+
+# New codes a role also receives when it is converted from the old codes (never derived back).
+EXTRA_FORWARD = {
+    "technical.view": ["technical.download_docs", "handover.accept", "handover.send_back"],
+    "technical.edit": ["handover.start"],
+    "tasks.view": ["tasks.update_own", "tasks.add_comments", "systems.view_tasks"],
+    "tasks.create": ["systems.add_tasks"],
+    "team.view": ["team.view_profiles"],
+    "team.edit": ["team.view_assessments", "team.add_assessments"],
+}
+
+FORWARD = {old: DERIVE[old] + EXTRA_FORWARD.get(old, []) for old in DERIVE}
 
 
 def all_codes():
-    return [f"{module}.{action}" for module, actions in MODULE_ACTIONS.items() for action in actions]
+    return [f"{module}.{action}" for module, _, actions in CATALOGUE for action, _ in actions]
+
+
+def derive_legacy(codes):
+    codes = set(codes)
+    return {old for old, new in DERIVE.items() if codes & set(new)}
