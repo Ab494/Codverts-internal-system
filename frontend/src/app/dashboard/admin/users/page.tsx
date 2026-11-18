@@ -11,6 +11,7 @@ import { UserModal } from "@/components/user-modal";
 import { AdminUser } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Can } from "@/components/can";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/field";
 import { NumberedPagination } from "@/components/ui/numbered-pagination";
@@ -86,10 +87,12 @@ export default function UsersPage() {
             <h1 className="text-[19px] font-semibold text-ink">Users register</h1>
             <p className="text-[14px] text-muted">Everyone with an account, their roles and sign-in status.</p>
           </div>
-          <Button onClick={() => setCreating(true)}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            New user
-          </Button>
+          <Can code="administration.add_users">
+            <Button onClick={() => setCreating(true)}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New user
+            </Button>
+          </Can>
         </header>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -193,17 +196,21 @@ export default function UsersPage() {
                       <td className={TD}>
                         {!u.is_superuser && (
                           <div className="flex justify-end gap-1.5">
-                            <Button variant="info" size="sm" onClick={() => setEditing(u)}>
-                              Edit
-                            </Button>
-                            <Button
-                              variant={u.is_active ? "danger" : "success"}
-                              size="sm"
-                              disabled={toggleActive.isPending}
-                              onClick={() => toggleActive.mutate(u)}
-                            >
-                              {u.is_active ? "Deactivate" : "Activate"}
-                            </Button>
+                            <Can code="administration.edit_users">
+                              <Button variant="info" size="sm" onClick={() => setEditing(u)}>
+                                Edit
+                              </Button>
+                            </Can>
+                            <Can code="administration.toggle_users">
+                              <Button
+                                variant={u.is_active ? "danger" : "success"}
+                                size="sm"
+                                disabled={toggleActive.isPending}
+                                onClick={() => toggleActive.mutate(u)}
+                              >
+                                {u.is_active ? "Deactivate" : "Activate"}
+                              </Button>
+                            </Can>
                           </div>
                         )}
                       </td>
