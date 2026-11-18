@@ -188,6 +188,10 @@ class ProjectTechnicalRecord(models.Model):
     )
     documentation = models.TextField(blank=True)
     documentation_url = models.URLField(blank=True)
+    handed_over_fields = models.JSONField(
+        default=list, blank=True, editable=False,
+        help_text="Technical fields ticked to be handed over.",
+    )
     credentials_reference = models.CharField(
         max_length=200,
         blank=True,

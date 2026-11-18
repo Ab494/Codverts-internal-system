@@ -25,6 +25,9 @@ from .technical import (
     received_project_ids,
 )
 
+from .models import ProjectTechnicalRecord
+from .technical import TECH_FIELDS
+
 NO_SECRETS = "Never store passwords or tokens here. Keep them in your password manager and note where."
 S = ProjectHandover.Status
 LOCKED = (S.HANDED_OVER, S.ACCEPTED)
@@ -192,14 +195,19 @@ class ProjectAccessViewSet(_TechnicalBase):
         return bool(handover and user.id in (handover.received_by_id, handover.from_user_id))
 
     @action(detail=False, methods=["post"], url_path="hand-over")
+    @transaction.atomic
     def hand_over(self, request):
         try:
             project_id = int(request.data.get("project"))
             ids = {int(i) for i in (request.data.get("ids") or [])}
         except (TypeError, ValueError):
             raise ValidationError("Send the system and the ticked access ids.")
-        if not ids:
-            raise ValidationError("Tick at least one access to hand over.")
+        technical = request.data.get("technical") or []
+        if not isinstance(technical, list) or any(t not in TECH_FIELDS for t in technical):
+            raise ValidationError("Unknown technical detail ticked.")
+        technical = list(dict.fromkeys(technical))
+        if not ids and not technical:
+            raise ValidationError("Tick at least one access or technical detail to hand over.")
         if not has_code(request.user, "technical.handover"):
             raise PermissionDenied("Your role cannot hand over access.")
         deny_if_pending_receiver(request.user, project_id)
@@ -226,7 +234,25 @@ class ProjectAccessViewSet(_TechnicalBase):
         if handover and handover.status in (S.DRAFT, S.RETURNED) and not handover.access_received:
             handover.access_received = True
             handover.save(update_fields=["access_received", "updated_at"])
-        return Response({"handed_over": count})
+        record = ProjectTechnicalRecord.objects.filter(project_id=project_id).first()
+        if technical and record is None:
+            raise ValidationError("No technical details are recorded for this system.")
+        empty = [t for t in technical if not getattr(record, t)]
+        if empty:
+            raise ValidationError(
+                "These technical details are empty and cannot be handed over: " + ", ".join(empty) + "."
+            )
+        if record is not None:
+            current = record.handed_over_fields or []
+            if handover and handover.status == S.ACCEPTED:
+                new = sorted(set(current) | set(technical))
+            else:
+                new = technical
+            if new != current:
+                record.handed_over_fields = new
+                record.updated_by = request.user
+                record.save(update_fields=["handed_over_fields", "updated_by", "updated_at"])
+        return Response({"handed_over": count, "technical": len(technical)})
 
     @action(detail=True, methods=["post"])
     def reveal(self, request, pk=None):
