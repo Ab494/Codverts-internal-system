@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/cn";
+import { useCan } from "@/lib/use-can";
 
 const PROTECTED = ["super-admin", "administrator"];
 
@@ -25,7 +26,9 @@ export function RoleModal({
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  const { can } = useCan();
   const locked = !!role && PROTECTED.includes(role.slug);
+  const readOnly = mode === "permissions" && (locked || !can("administration.edit_role_permissions"));
   const showName = mode !== "permissions";
   const showPerms = mode !== "details";
   const [name, setName] = useState(role?.name ?? "");
@@ -107,7 +110,7 @@ export function RoleModal({
                               type="checkbox"
                               className="mt-0.5"
                               checked={locked || codes.includes(a.code)}
-                              disabled={locked}
+                              disabled={readOnly}
                               onChange={() => toggle(a.code)}
                             />
                             {a.label}
@@ -125,9 +128,9 @@ export function RoleModal({
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>
-            {locked && mode === "permissions" ? "Close" : "Cancel"}
+            {readOnly ? "Close" : "Cancel"}
           </Button>
-          {!(locked && mode === "permissions") && (
+          {!readOnly && (
             <Button type="submit" variant="info" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save"}
             </Button>
