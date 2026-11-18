@@ -330,3 +330,146 @@ class AttachmentTests(MeetingTestBase):
         m = self.create()
         self.as_(self.dev)
         self.assertEqual(self.upload(m["id"]).status_code, 403)
+
+
+# ---------------------------------------------------------------------------
+# Notifications, reminders, reports
+# ---------------------------------------------------------------------------
+from io import StringIO  # noqa: E402
+
+from django.core.management import call_command  # noqa: E402
+
+from .models import MeetingNotification  # noqa: E402
+
+NOTES = "/api/v1/meeting-notifications/"
+
+
+class NotificationTests(MeetingTestBase):
+    def kinds(self, user):
+        return list(MeetingNotification.objects.filter(user=user).values_list("kind", flat=True))
+
+    def test_invitation_notifies_invitees_but_not_the_organizer(self):
+        self.create()
+        self.assertEqual(self.kinds(self.dev), ["invitation"])
+        self.assertEqual(self.kinds(self.pm), [])
+
+    def test_reschedule_location_change_and_cancel_notify(self):
+        m = self.create()
+        url = f"{MEETINGS}{m['id']}/"
+        start = timezone.now() + timedelta(days=3)
+        r = self.api.patch(
+            url, {"start_at": start.isoformat(), "end_at": (start + timedelta(hours=1)).isoformat()},
+            format="json", **H,
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn("rescheduled", self.kinds(self.dev))
+        self.api.patch(url, {"online_url": "https://meet.example.com/x"}, format="json", **H)
+        self.assertIn("location_changed", self.kinds(self.dev))
+        self.api.post(f"{url}cancel/", {}, format="json", **H)
+        self.assertIn("cancelled", self.kinds(self.dev2))
+
+    def test_added_attendee_and_action_assignee_are_notified(self):
+        m = self.create()
+        self.api.post(f"{MEETINGS}{m['id']}/attendees/", {"user": self.bystander.id}, format="json", **H)
+        self.assertEqual(self.kinds(self.bystander), ["invitation"])
+        self.api.post(
+            f"{MEETINGS}{m['id']}/action-items/", {"title": "Ship it", "assignee": self.dev.id},
+            format="json", **H,
+        )
+        self.assertIn("action_assigned", self.kinds(self.dev))
+
+    def test_notification_endpoints_are_private(self):
+        self.create()
+        self.as_(self.dev)
+        r = self.api.get(NOTES, **H)
+        self.assertEqual(len(rows(r)), 1)
+        self.assertEqual(self.api.get(f"{NOTES}unread-count/", **H).json()["count"], 1)
+        nid = rows(r)[0]["id"]
+        self.as_(self.dev2)
+        self.assertEqual(self.api.post(f"{NOTES}{nid}/read/", {}, format="json", **H).status_code, 404)
+        self.as_(self.dev)
+        self.assertEqual(self.api.post(f"{NOTES}{nid}/read/", {}, format="json", **H).status_code, 200)
+        self.assertEqual(self.api.get(f"{NOTES}unread-count/", **H).json()["count"], 0)
+        self.assertEqual(self.api.post(f"{NOTES}mark-all-read/", {}, format="json", **H).status_code, 200)
+
+
+class ReminderTests(MeetingTestBase):
+    def run_command(self):
+        call_command("send_meeting_reminders", stdout=StringIO())
+
+    def test_reminder_is_created_once_per_interval(self):
+        start = timezone.now() + timedelta(minutes=50)
+        self.create(start_at=start.isoformat(), end_at=(start + timedelta(hours=1)).isoformat())
+        self.run_command()
+        self.assertEqual(MeetingNotification.objects.filter(kind="reminder").count(), 3)
+        self.run_command()
+        self.assertEqual(MeetingNotification.objects.filter(kind="reminder").count(), 3)
+
+    def test_far_future_cancelled_and_declined_are_skipped(self):
+        far = timezone.now() + timedelta(days=10)
+        self.create(start_at=far.isoformat(), end_at=(far + timedelta(hours=1)).isoformat())
+        soon = timezone.now() + timedelta(minutes=20)
+        m = self.create(start_at=soon.isoformat(), end_at=(soon + timedelta(hours=1)).isoformat())
+        self.as_(self.dev)
+        self.api.post(f"{MEETINGS}{m['id']}/respond/", {"response": "declined"}, format="json", **H)
+        self.run_command()
+        reminded = set(MeetingNotification.objects.filter(kind="reminder").values_list("user_id", flat=True))
+        self.assertEqual(reminded, {self.pm.id, self.dev2.id})
+
+    def test_action_item_deadline_reminder_is_created_once(self):
+        m = self.create()
+        self.api.post(
+            f"{MEETINGS}{m['id']}/action-items/",
+            {"title": "Due soon", "assignee": self.dev.id, "due_date": str(timezone.localdate())},
+            format="json", **H,
+        )
+        self.run_command()
+        self.run_command()
+        self.assertEqual(MeetingNotification.objects.filter(kind="action_due", user=self.dev).count(), 1)
+
+
+class ReportTests(MeetingTestBase):
+    def test_reports_and_csv_export(self):
+        a = self.create(title="Design review", meeting_type="technical")
+        b = self.create(title="=HYPERLINK(1)")
+        self.api.post(f"{MEETINGS}{a['id']}/complete/", {}, format="json", **H)
+        self.api.post(f"{MEETINGS}{b['id']}/cancel/", {}, format="json", **H)
+        self.api.post(
+            f"{MEETINGS}{a['id']}/action-items/", {"title": "Follow up", "assignee": self.dev.id},
+            format="json", **H,
+        )
+        r = self.api.get(f"{MEETINGS}reports/", **H)
+        self.assertEqual(r.status_code, 200, r.content)
+        d = r.json()
+        self.assertEqual((d["total"], d["completed"], d["cancelled"]), (2, 1, 1))
+        self.assertEqual(d["missing_minutes_count"], 1)
+        self.assertEqual(d["action_items"], {"outstanding": 1, "completed": 0})
+        self.assertEqual(d["attendance"]["not_recorded"], 4)
+        self.assertEqual(d["by_organizer"][0]["count"], 2)
+        self.assertEqual({t["type"] for t in d["by_type"]}, {"technical", "planning"})
+
+        r = self.api.get(f"{MEETINGS}reports/?status=cancelled", **H)
+        self.assertEqual(r.json()["total"], 1)
+
+        r = self.api.get(f"{MEETINGS}export/", **H)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/csv", r["Content-Type"])
+        text = r.content.decode()
+        self.assertIn("Design review", text)
+        self.assertIn("'=HYPERLINK(1)", text)
+
+    def test_reports_need_permission(self):
+        self.create()
+        self.as_(self.dev)
+        self.assertEqual(self.api.get(f"{MEETINGS}reports/", **H).status_code, 403)
+        self.assertEqual(self.api.get(f"{MEETINGS}export/", **H).status_code, 403)
+
+    def test_user_summary(self):
+        m = self.create()
+        self.as_(self.dev)
+        d = self.api.get(f"{MEETINGS}user-summary/", **H).json()
+        self.assertEqual((d["upcoming"], d["organized"]), (1, 0))
+        self.assertEqual(self.api.get(f"{MEETINGS}user-summary/?user={self.pm.id}", **H).status_code, 403)
+        self.as_(self.pm)
+        d = self.api.get(f"{MEETINGS}user-summary/?user={self.pm.id}", **H).json()
+        self.assertEqual((d["upcoming"], d["organized"]), (1, 1))

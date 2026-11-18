@@ -170,3 +170,40 @@ class MeetingActivity(models.Model):
     class Meta:
         ordering = ["-created_at"]
         verbose_name_plural = "Meeting activities"
+
+class MeetingNotification(models.Model):
+    class Kind(models.TextChoices):
+        INVITATION = "invitation", "Meeting invitation"
+        UPDATED = "updated", "Meeting updated"
+        RESCHEDULED = "rescheduled", "Meeting rescheduled"
+        CANCELLED = "cancelled", "Meeting cancelled"
+        LOCATION_CHANGED = "location_changed", "Location or link changed"
+        REMINDER = "reminder", "Meeting reminder"
+        ACTION_ASSIGNED = "action_assigned", "Action item assigned"
+        ACTION_DUE = "action_due", "Action item due soon"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="meeting_notifications"
+    )
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    message = models.CharField(max_length=255)
+    meeting = models.ForeignKey(
+        Meeting, null=True, blank=True, on_delete=models.CASCADE, related_name="notifications"
+    )
+    task = models.ForeignKey(
+        "projects.Task", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+    )
+    dedupe_key = models.CharField(max_length=120, null=True, blank=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "dedupe_key"], name="uniq_meeting_notification_dedupe"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} for {self.user}"

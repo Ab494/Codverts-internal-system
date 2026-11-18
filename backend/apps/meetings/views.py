@@ -1,10 +1,11 @@
+import csv
 import os
 import uuid
 
 import django_filters
 from django.db import transaction
 from django.db.models import Count, Max, Q
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
@@ -28,7 +29,7 @@ from .serializers import (
     MeetingAttachmentSerializer, MeetingAttendeeSerializer, MeetingMinutesSerializer,
     MeetingSerializer,
 )
-from .services import create_action_item, log_activity
+from .services import create_action_item, fmt_when, log_activity, meeting_recipients, notify
 
 MINUTES_FIELDS = ["summary", "topics_discussed", "decisions", "challenges", "recommendations", "next_steps"]
 
@@ -147,6 +148,115 @@ class MeetingViewSet(viewsets.ModelViewSet):
         })
 
     # ----- lifecycle -------------------------------------------------------
+    # ----- reports, export, per-user summary -------------------------------
+    @action(detail=False, methods=["get"])
+    def reports(self, request):
+        require(request.user, "meetings.view_reports")
+        ids = list(self.filter_queryset(self.get_queryset()).values_list("pk", flat=True))
+        base = Meeting.objects.filter(pk__in=ids)
+        type_labels = dict(Meeting.Type.choices)
+
+        by_type = [
+            {"type": r["meeting_type"], "label": type_labels.get(r["meeting_type"], r["meeting_type"]),
+             "count": r["count"]}
+            for r in base.order_by().values("meeting_type").annotate(count=Count("id")).order_by("-count")
+        ]
+        by_department = [
+            {"department": r["department__name"] or "No department", "count": r["count"]}
+            for r in base.order_by().values("department__name").annotate(count=Count("id")).order_by("-count")
+        ]
+        by_organizer = [
+            {"organizer": f"{r['organizer__first_name']} {r['organizer__last_name']}".strip(),
+             "count": r["count"]}
+            for r in base.order_by()
+            .values("organizer__first_name", "organizer__last_name")
+            .annotate(count=Count("id")).order_by("-count")
+        ]
+        attendance = {key: 0 for key, _ in MeetingAttendee.Attendance.choices}
+        rows = (
+            MeetingAttendee.objects.filter(meeting_id__in=ids).order_by()
+            .values("attendance_status").annotate(count=Count("id"))
+        )
+        for r in rows:
+            attendance[r["attendance_status"]] = r["count"]
+
+        tasks = Task.objects.filter(source_meeting_id__in=ids)
+        missing = missing_minutes(base)
+        return Response({
+            "total": len(ids),
+            "held": base.filter(status=Meeting.Status.COMPLETED).count(),
+            "completed": base.filter(status=Meeting.Status.COMPLETED).count(),
+            "cancelled": base.filter(status=Meeting.Status.CANCELLED).count(),
+            "rescheduled": base.filter(reschedule_count__gt=0).count(),
+            "by_type": by_type,
+            "by_department": by_department,
+            "by_organizer": by_organizer,
+            "attendance": attendance,
+            "action_items": {
+                "outstanding": tasks.exclude(status=Task.Status.DONE).count(),
+                "completed": tasks.filter(status=Task.Status.DONE).count(),
+            },
+            "missing_minutes_count": missing.count(),
+            "missing_minutes": list(missing.order_by("-start_at").values("id", "title", "start_at")[:100]),
+        })
+
+    @action(detail=False, methods=["get"], url_path="export")
+    def export(self, request):
+        require(request.user, "meetings.view_reports")
+        qs = self.filter_queryset(self.get_queryset())
+
+        def safe(value):
+            text = "" if value is None else str(value)
+            return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+        response = HttpResponse(content_type="text/csv")
+        response["Content-Disposition"] = 'attachment; filename="meetings.csv"'
+        writer = csv.writer(response)
+        writer.writerow([
+            "Title", "Type", "Status", "Priority", "Date", "Start", "End", "Organizer",
+            "Department", "Attendees", "Projects", "Location", "Reschedules",
+        ])
+        for m in qs:
+            start, end = timezone.localtime(m.start_at), timezone.localtime(m.end_at)
+            writer.writerow([safe(x) for x in [
+                m.title, m.get_meeting_type_display(), m.get_status_display(), m.priority,
+                start.strftime("%Y-%m-%d"), start.strftime("%H:%M"), end.strftime("%H:%M"),
+                m.organizer.full_name, m.department.name if m.department else "",
+                len(m.attendees.all()), ", ".join(p.name for p in m.projects.all()),
+                m.location or m.online_url, m.reschedule_count,
+            ]])
+        return response
+
+    @action(detail=False, methods=["get"], url_path="user-summary")
+    def user_summary(self, request):
+        try:
+            uid = int(request.query_params.get("user", request.user.id))
+        except (TypeError, ValueError):
+            raise ValidationError({"user": "A numeric user id is required."})
+        if uid != request.user.id and not can_read_module(request.user, "team"):
+            raise PermissionDenied("Your role does not have access to this person's meetings.")
+        qs = visible_meetings(request.user).filter(
+            Q(organizer_id=uid) | Q(attendees__user_id=uid)
+        ).distinct()
+        ids = qs.values("pk")
+        now = timezone.now()
+        attendance = {key: 0 for key, _ in MeetingAttendee.Attendance.choices}
+        rows = (
+            MeetingAttendee.objects.filter(user_id=uid, meeting__in=ids).order_by()
+            .values("attendance_status").annotate(count=Count("id"))
+        )
+        for r in rows:
+            attendance[r["attendance_status"]] = r["count"]
+        return Response({
+            "upcoming": qs.filter(status="scheduled", start_at__gte=now).count(),
+            "past": qs.filter(end_at__lt=now).count(),
+            "organized": qs.filter(organizer_id=uid).count(),
+            "attendance": attendance,
+            "outstanding_action_items": Task.objects.filter(
+                assignee_id=uid, source_meeting__in=ids
+            ).exclude(status="done").count(),
+        })
+
     @action(detail=True, methods=["post"])
     def cancel(self, request, pk=None):
         meeting = self.get_object()
@@ -161,6 +271,10 @@ class MeetingViewSet(viewsets.ModelViewSet):
         log_activity(
             meeting, MeetingActivity.Action.CANCELLED, "Meeting cancelled", request.user,
             {"reason": meeting.cancelled_reason},
+        )
+        notify(
+            meeting_recipients(meeting), "cancelled", f"{meeting.title} was cancelled",
+            meeting=meeting, exclude=request.user,
         )
         return Response(self.get_serializer(meeting).data)
 
@@ -207,6 +321,11 @@ class MeetingViewSet(viewsets.ModelViewSet):
         log_activity(
             meeting, MeetingActivity.Action.ATTENDEE_ADDED,
             f"{user.full_name} added as {attendee.attendance_type} attendee", request.user,
+        )
+        notify(
+            [user], "invitation",
+            f"You are invited to {meeting.title} on {fmt_when(meeting.start_at)}",
+            meeting=meeting, exclude=request.user,
         )
         return Response(MeetingAttendeeSerializer(attendee).data, status=201)
 

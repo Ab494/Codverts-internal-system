@@ -13,7 +13,7 @@ from .models import (
     Meeting, MeetingActivity, MeetingAgendaItem, MeetingAttachment,
     MeetingAttendee, MeetingMinutes,
 )
-from .services import log_activity
+from .services import fmt_when, log_activity, meeting_recipients, notify
 
 User = get_user_model()
 
@@ -303,6 +303,11 @@ class MeetingSerializer(serializers.ModelSerializer):
                 meeting, MeetingActivity.Action.ATTENDEE_ADDED,
                 f"{len(invitees)} attendee(s) invited", request.user,
             )
+            notify(
+                [i["user"] for i in invitees], "invitation",
+                f"You are invited to {meeting.title} on {fmt_when(meeting.start_at)}",
+                meeting=meeting, exclude=request.user,
+            )
         return meeting
 
     @transaction.atomic
@@ -310,6 +315,7 @@ class MeetingSerializer(serializers.ModelSerializer):
         request = self.context["request"]
         projects = validated.pop("projects", None)
         old_start, old_end = instance.start_at, instance.end_at
+        old_place = (instance.location, instance.online_url)
         instance = super().update(instance, validated)
         if projects is not None:
             instance.projects.set(projects)
@@ -325,4 +331,21 @@ class MeetingSerializer(serializers.ModelSerializer):
             )
         else:
             log_activity(instance, MeetingActivity.Action.UPDATED, "Meeting details updated", request.user)
+        people = meeting_recipients(instance)
+        if instance.start_at != old_start or instance.end_at != old_end:
+            notify(
+                people, "rescheduled",
+                f"{instance.title} was rescheduled to {fmt_when(instance.start_at)}",
+                meeting=instance, exclude=request.user,
+            )
+        elif (instance.location, instance.online_url) != old_place:
+            notify(
+                people, "location_changed", f"Location or link changed for {instance.title}",
+                meeting=instance, exclude=request.user,
+            )
+        else:
+            notify(
+                people, "updated", f"{instance.title} was updated",
+                meeting=instance, exclude=request.user,
+            )
         return instance
