@@ -30,6 +30,12 @@ class ModuleViewSet(viewsets.ModelViewSet):
     serializer_class = ModuleSerializer
     permission_classes = [ModuleRolePermission]
     module = "systems"
+    action_codes = {
+        "create": "systems.add_modules",
+        "update": "systems.edit_modules",
+        "partial_update": "systems.edit_modules",
+        "destroy": "systems.edit_modules",
+    }
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["project", "system", "status", "owner"]
     search_fields = ["name", "description", "system__name"]
@@ -42,6 +48,11 @@ class DeploymentViewSet(viewsets.ModelViewSet):
     serializer_class = DeploymentSerializer
     permission_classes = [ModuleRolePermission]
     module = "systems"
+    action_codes = {
+        "create": "systems.add_deployments",
+        "update": "systems.edit_deployments",
+        "partial_update": "systems.edit_deployments",
+    }
     http_method_names = ["get", "post", "patch", "head", "options"]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["project", "system", "client", "status"]

@@ -22,7 +22,7 @@ ASSIGNEE_EDITABLE = {"status", "progress"}
 
 
 def can_write_tasks(user):
-    return has_code(user, "tasks.edit")
+    return has_code(user, "tasks.edit_task")
 
 
 class TaskReadPermission(BasePermission):
@@ -91,6 +91,10 @@ class TaskSerializer(serializers.ModelSerializer):
 class TaskViewSet(viewsets.ModelViewSet):
     serializer_class = TaskSerializer
     module = "tasks"
+    action_codes = {
+        "create": "tasks.add_task",
+        "destroy": "tasks.delete_task",
+    }
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["project", "assignee", "status", "priority", "phase", "module", "source_meeting"]
     search_fields = ["title", "project__name"]
@@ -99,7 +103,7 @@ class TaskViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"])
     def meta(self, request):
-        return Response({"can_create": can_write_tasks(request.user)})
+        return Response({"can_create": has_code(request.user, "tasks.add_task")})
 
     def get_permissions(self):
         if self.action in ("update", "partial_update"):

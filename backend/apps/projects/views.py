@@ -25,6 +25,12 @@ class ProjectViewSet(viewsets.ModelViewSet):
     ).prefetch_related("project_members__user", "technologies", "modules", "deployments")
     permission_classes = [TechnicalOrReceiverPermission]
     module = "projects"
+    action_codes = {
+        "create": "systems.add_system",
+        "destroy": "systems.delete_system",
+        "update": ("systems.edit_details", "systems.edit_requirements"),
+        "partial_update": ("systems.edit_details", "systems.edit_requirements"),
+    }
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["status", "priority", "client", "project_manager", "system", "kind"]
     search_fields = ["name", "client__name"]
@@ -88,6 +94,12 @@ class ProjectMemberViewSet(viewsets.ModelViewSet):
     serializer_class = ProjectMemberSerializer
     permission_classes = [ModuleRolePermission]
     module = "projects"
+    action_codes = {
+        "create": "systems.assign_team",
+        "update": "systems.assign_team",
+        "partial_update": "systems.assign_team",
+        "destroy": "systems.assign_team",
+    }
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["project", "user"]
 

@@ -66,6 +66,12 @@ class PhaseViewSet(viewsets.ModelViewSet):
     serializer_class = PhaseSerializer
     permission_classes = [ModuleRolePermission]
     module = "projects"
+    action_codes = {
+        "create": "systems.add_phases",
+        "update": "systems.edit_phases",
+        "partial_update": "systems.edit_phases",
+        "destroy": "systems.delete_phases",
+    }
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["project", "status"]
     search_fields = ["name", "project__name"]
