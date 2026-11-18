@@ -128,7 +128,8 @@ class ModuleRolePermission(BasePermission):
         codes = getattr(view, "action_codes", None) or {}
         specific = codes.get(getattr(view, "action", None)) or codes.get(request.method)
         if specific:
-            return has_code(user, specific)
+            wanted = (specific,) if isinstance(specific, str) else tuple(specific)
+            return any(has_code(user, c) for c in wanted)
 
         if request.method in SAFE_METHODS:
             return can_read_module(user, module)
