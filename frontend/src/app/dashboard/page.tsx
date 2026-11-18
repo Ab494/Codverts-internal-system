@@ -12,7 +12,6 @@ import {
   FolderKanban,
   Receipt,
   ShoppingCart,
-  Target,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -179,7 +178,6 @@ export default function DashboardHome() {
         )}
         {sales && (
           <>
-            <StatCard icon={Target} title="Open leads" color="#28a745" value={sales.open_leads} href="/dashboard/leads" />
             <StatCard icon={FileText} title="Pending quotations" color="#fd7e14" value={sales.quotations_pending} />
             <StatCard icon={ShoppingCart} title="Open sales orders" color="#20c997" value={sales.open_orders}
               hint={money(sales.open_orders_value)} href="/dashboard/sales-orders" />

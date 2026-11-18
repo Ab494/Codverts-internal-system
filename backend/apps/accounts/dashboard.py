@@ -14,7 +14,7 @@ from apps.clients.models import Client
 from apps.finance.models import Invoice, Payment
 from apps.organization.models import EmployeeProfile
 from apps.projects.models import Project, ProjectHandover, Task
-from apps.sales.models import Lead, Quotation, SalesOrder
+from apps.sales.models import Quotation, SalesOrder
 
 from .permissions import can_read_module
 
@@ -60,9 +60,6 @@ class DashboardSummaryView(APIView):
                 ]
             )
             data["sales"] = {
-                "open_leads": Lead.objects.exclude(
-                    status__in=[Lead.Status.DISQUALIFIED, Lead.Status.CONVERTED]
-                ).count(),
                 "quotations_pending": Quotation.objects.filter(
                     status__in=[Quotation.Status.DRAFT, Quotation.Status.SENT]
                 ).count(),
