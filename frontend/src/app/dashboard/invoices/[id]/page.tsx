@@ -4,8 +4,96 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { buttonClass } from "@/components/ui/button";
-import { fetchInvoice, recordPayment } from "@/lib/finance-api";
+import {
+  ArrowLeft,
+  CalendarDays,
+  Clock,
+  CreditCard,
+  FileText,
+  List,
+  Mail,
+  MapPin,
+  Phone,
+  Printer,
+  Receipt,
+  User,
+  Wallet,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { Button, buttonClass } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/field";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { fetchClient } from "@/lib/clients-api";
+import { firstError } from "@/lib/errors";
+import { cancelInvoice, fetchInvoice, recordPayment } from "@/lib/finance-api";
+import { formatDate } from "@/lib/format";
+import { INVOICE_TYPE_LABELS } from "@/lib/invoice-labels";
+
+/** "KES 16,000", with cents only when there are any. */
+const kes = (v: string | number) => {
+  const n = Number(v || 0);
+  const whole = Number.isInteger(n);
+  return `KES ${n.toLocaleString("en-KE", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })}`;
+};
+
+const METHODS: Record<string, string> = {
+  mpesa: "M-Pesa",
+  bank_transfer: "Bank transfer",
+  cash: "Cash",
+  card: "Card",
+  other: "Other",
+};
+
+function dayDiff(fromIso: string, toIso: string) {
+  return Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400000);
+}
+
+function dueNote(status: string, due: string): { text: string; late: boolean } | null {
+  if (status === "paid" || status === "cancelled") return null;
+  const d = dayDiff(new Date().toLocaleDateString("en-CA"), due);
+  if (d > 1) return { text: `${d} days left`, late: false };
+  if (d === 1) return { text: "Due tomorrow", late: false };
+  if (d === 0) return { text: "Due today", late: false };
+  return { text: `${-d} day${d === -1 ? "" : "s"} overdue`, late: true };
+}
+
+function Card({
+  icon: Icon,
+  title,
+  action,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
+      <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <h2 className="flex items-center gap-2 text-[16px] font-semibold text-ink">
+          <Icon className="h-4 w-4 text-brand-600" aria-hidden="true" />
+          {title}
+        </h2>
+        {action}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function Stat({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 border-l border-line pl-6 first:border-l-0 first:pl-0">
+      <Icon className="mt-0.5 h-5 w-5 text-brand-600" aria-hidden="true" />
+      <div>
+        <dt className="text-[13px] text-muted">{label}</dt>
+        <dd className="text-[16px] font-semibold text-ink">{children}</dd>
+      </div>
+    </div>
+  );
+}
 
 export default function InvoiceDetailPage() {
   const params = useParams();
@@ -24,163 +112,351 @@ export default function InvoiceDetailPage() {
     enabled: !Number.isNaN(id),
   });
 
-  const mutation = useMutation({
-    mutationFn: () =>
-      recordPayment({ invoice: id, amount, method, reference, paid_on: paidOn }),
+  const { data: clientDetail } = useQuery({
+    queryKey: ["client", invoice?.client],
+    queryFn: () => fetchClient(invoice!.client),
+    enabled: !!invoice,
+  });
+
+  function refresh() {
+    queryClient.invalidateQueries({ queryKey: ["invoice", id] });
+    queryClient.invalidateQueries({ queryKey: ["invoices"] });
+  }
+
+  const payment = useMutation({
+    mutationFn: () => recordPayment({ invoice: id, amount, method, reference, paid_on: paidOn }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["invoice", id] });
-      queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      refresh();
       setShowPayment(false);
       setAmount("");
       setReference("");
       setError("");
     },
-    onError: () => setError("Failed to record payment. Check the amount and try again."),
+    onError: (err) => setError(firstError(err)),
   });
 
-  if (isLoading) return <div className="p-8 text-sm text-gray-500">Loading...</div>;
-  if (isError || !invoice)
-    return <div className="p-8 text-sm text-red-600">Invoice not found.</div>;
+  const cancel = useMutation({
+    mutationFn: () => cancelInvoice(id),
+    onSuccess: () => {
+      refresh();
+      setError("");
+    },
+    onError: (err) => setError(firstError(err)),
+  });
+
+  if (isLoading) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-40 w-full" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    );
+  }
+  if (isError || !invoice) return <div className="p-8 text-sm text-red-600">Invoice not found.</div>;
+
+  const open = invoice.status !== "paid" && invoice.status !== "cancelled";
+  const canCancel = open && Number(invoice.amount_paid) === 0;
+  const balance = Number(invoice.balance_due);
+  const note = dueNote(invoice.status, invoice.due_date);
+  const contacts = clientDetail?.contacts ?? [];
+  const primary = contacts.find((c) => c.is_primary) ?? contacts[0];
+
+  function openPayment() {
+    setAmount(balance.toFixed(2));
+    setError("");
+    setShowPayment(true);
+    setTimeout(() => document.getElementById("record-payment")?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+  }
+
+  function submitPayment(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    const value = Number(amount);
+    if (!(value > 0)) return setError("Enter an amount greater than zero.");
+    if (value > balance + 0.001) return setError("That is more than the balance due.");
+    payment.mutate();
+  }
 
   return (
-    <div className="p-8">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-gray-900">{invoice.reference}</h1>
-        <Link href={`/dashboard/invoices/${invoice.id}/print`} className={buttonClass("secondary")}>
-          Print / PDF
+    <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/dashboard/invoices" className={buttonClass("secondary")}>
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back to invoices
         </Link>
-      </div>
-      <p className="mb-6 text-sm text-gray-500">
-        {invoice.client_name}
-        {invoice.project_name ? ` / ${invoice.project_name}` : ""}
-      </p>
-
-      <div className="grid max-w-2xl grid-cols-2 gap-4 rounded-lg border border-gray-200 bg-white p-6 text-sm">
-        <div>
-          <p className="text-gray-500">Status</p>
-          <p className="font-medium text-gray-900">{invoice.status.replace("_", " ")}</p>
-        </div>
-        <div>
-          <p className="text-gray-500">Due Date</p>
-          <p className="font-medium text-gray-900">{invoice.due_date}</p>
-        </div>
-        <div>
-          <p className="text-gray-500">Total</p>
-          <p className="font-medium text-gray-900">
-            KES {Number(invoice.total).toLocaleString()}
-          </p>
-        </div>
-        <div>
-          <p className="text-gray-500">Paid</p>
-          <p className="font-medium text-gray-900">
-            KES {Number(invoice.amount_paid).toLocaleString()}
-          </p>
-        </div>
-        <div>
-          <p className="text-gray-500">Balance Due</p>
-          <p className="font-semibold text-gray-900">
-            KES {Number(invoice.balance_due).toLocaleString()}
-          </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/dashboard/invoices/${invoice.id}/print`} className={buttonClass("secondary")}>
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            Print / Save as PDF
+          </Link>
+          {open && (
+            <Button onClick={openPayment}>
+              <CreditCard className="h-4 w-4" aria-hidden="true" />
+              Record payment
+            </Button>
+          )}
         </div>
       </div>
 
-      <h2 className="mb-3 mt-8 text-sm font-semibold text-gray-900">Items</h2>
-      <div className="max-w-2xl space-y-1 rounded-lg border border-gray-200 bg-white p-4 text-sm">
-        {invoice.items.map((item) => (
-          <div key={item.id} className="flex justify-between text-gray-600">
-            <span>
-              {item.description} ({Number(item.quantity)} x KES{" "}
-              {Number(item.unit_price).toLocaleString()})
-            </span>
-            <span>KES {Number(item.line_total).toLocaleString()}</span>
+      <section className="rounded-card border border-line bg-surface p-4 shadow-card sm:p-5">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+          <div className="flex items-center gap-4">
+            <div className="flex h-14 w-14 items-center justify-center rounded-card bg-brand-600 text-white">
+              <FileText className="h-7 w-7" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="text-[22px] font-semibold leading-tight text-ink">{invoice.reference}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[15px] text-gray-600">
+                {invoice.client_name}
+                <StatusBadge status={invoice.status} className="text-[13px]" />
+                <span className="text-[14px] text-muted">
+                  {INVOICE_TYPE_LABELS[invoice.invoice_type] ?? invoice.invoice_type}
+                </span>
+              </div>
+            </div>
           </div>
-        ))}
+          <dl className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-3">
+            <Stat icon={CalendarDays} label="Issue date">
+              {formatDate(invoice.issue_date)}
+            </Stat>
+            <Stat icon={Clock} label="Due date">
+              {formatDate(invoice.due_date)}
+              {note && (
+                <span
+                  className={`ml-2 rounded-control px-2 py-0.5 text-[12px] font-medium ${
+                    note.late ? "bg-red-50 text-red-700" : "bg-brand-50 text-brand-600"
+                  }`}
+                >
+                  {note.text}
+                </span>
+              )}
+            </Stat>
+            <Stat icon={Wallet} label="Balance due">
+              <span className="text-[22px]">{kes(invoice.balance_due)}</span>
+            </Stat>
+          </dl>
+        </div>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-[3fr_2fr] lg:items-start">
+        <Card icon={User} title="Client information">
+          <div className="grid gap-5 p-4 sm:grid-cols-2">
+            <div className="space-y-1.5 text-[15px]">
+              <p className="text-[13px] text-muted">Company</p>
+              <p className="text-[16px] font-semibold text-ink">{invoice.client_name}</p>
+              {primary && (
+                <p className="text-gray-600">
+                  Attn: {`${primary.first_name} ${primary.last_name}`.trim()}
+                  {primary.job_title ? `, ${primary.job_title}` : ""}
+                </p>
+              )}
+              {invoice.client_email && (
+                <p className="flex items-center gap-2 text-gray-700">
+                  <Mail className="h-4 w-4 text-gray-400" aria-hidden="true" />
+                  {invoice.client_email}
+                </p>
+              )}
+              {invoice.client_phone && (
+                <p className="flex items-center gap-2 text-gray-700">
+                  <Phone className="h-4 w-4 text-gray-400" aria-hidden="true" />
+                  {invoice.client_phone}
+                </p>
+              )}
+            </div>
+            <div className="space-y-1.5 border-line text-[15px] sm:border-l sm:pl-5">
+              <p className="flex items-center gap-2 text-[13px] text-muted">
+                <MapPin className="h-4 w-4 text-gray-400" aria-hidden="true" />
+                Billing address
+              </p>
+              {invoice.client_address ? (
+                <p className="whitespace-pre-line text-gray-700">{invoice.client_address}</p>
+              ) : (
+                <p className="text-gray-400">No address on file</p>
+              )}
+              {invoice.project_name && <p className="pt-2 text-gray-600">System: {invoice.project_name}</p>}
+            </div>
+          </div>
+        </Card>
+
+        <Card icon={Receipt} title="Invoice summary">
+          <dl className="divide-y divide-line text-[15px]">
+            <div className="flex justify-between px-4 py-2">
+              <dt className="text-gray-600">Subtotal</dt>
+              <dd className="tabular-nums">{kes(invoice.subtotal)}</dd>
+            </div>
+            <div className="flex justify-between px-4 py-2">
+              <dt className="text-gray-600">Discount ({Number(invoice.discount_percent)}%)</dt>
+              <dd className="tabular-nums">{kes(invoice.discount_amount)}</dd>
+            </div>
+            <div className="flex justify-between px-4 py-2">
+              <dt className="text-gray-600">Tax ({Number(invoice.tax_percent)}%)</dt>
+              <dd className="tabular-nums">{kes(invoice.tax_amount)}</dd>
+            </div>
+            <div className="flex justify-between bg-brand-50 px-4 py-2.5 text-[17px] font-semibold text-ink">
+              <dt>Total</dt>
+              <dd className="tabular-nums">{kes(invoice.total)}</dd>
+            </div>
+            {Number(invoice.amount_paid) > 0 && (
+              <>
+                <div className="flex justify-between px-4 py-2">
+                  <dt className="text-gray-600">Paid</dt>
+                  <dd className="tabular-nums">{kes(invoice.amount_paid)}</dd>
+                </div>
+                <div className="flex justify-between px-4 py-2 font-semibold">
+                  <dt>Balance due</dt>
+                  <dd className="tabular-nums">{kes(invoice.balance_due)}</dd>
+                </div>
+              </>
+            )}
+          </dl>
+        </Card>
       </div>
 
-      <div className="mb-3 mt-8 flex max-w-2xl items-center justify-between">
-        <h2 className="text-sm font-semibold text-gray-900">Payments</h2>
-        {invoice.status !== "paid" && invoice.status !== "cancelled" && (
-          <button
-            onClick={() => setShowPayment(!showPayment)}
-            className="rounded-md bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-gray-800"
-          >
-            Record Payment
-          </button>
+      <Card icon={List} title="Invoice items">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[15px]">
+            <thead className="border-b border-line bg-gray-50 text-gray-600">
+              <tr>
+                <th className="w-12 px-4 py-2.5 font-medium">#</th>
+                <th className="px-4 py-2.5 font-medium">Description</th>
+                <th className="px-4 py-2.5 font-medium">Module</th>
+                <th className="px-4 py-2.5 text-right font-medium">Qty</th>
+                <th className="px-4 py-2.5 text-right font-medium">Unit price</th>
+                <th className="px-4 py-2.5 text-right font-medium">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoice.items.map((item, idx) => (
+                <tr key={item.id ?? idx} className="border-b border-line last:border-0 even:bg-gray-50/60">
+                  <td className="px-4 py-2.5 text-gray-500">{idx + 1}</td>
+                  <td className="px-4 py-2.5 text-ink">{item.description}</td>
+                  <td className="px-4 py-2.5 text-gray-600">{item.module || "-"}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums">{Number(item.quantity)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-gray-600">{kes(item.unit_price)}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums font-medium text-ink">
+                    {kes(item.line_total ?? 0)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      <Card
+        icon={CreditCard}
+        title="Payments"
+        action={
+          open ? (
+            <Button variant="secondary" size="sm" onClick={openPayment}>
+              Record payment
+            </Button>
+          ) : undefined
+        }
+      >
+        {showPayment && (
+          <form id="record-payment" onSubmit={submitPayment} className="space-y-3 border-b border-line bg-gray-50/60 p-4">
+            <div className="grid gap-3 sm:grid-cols-4">
+              <Field label="Amount (KES)">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  required
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+              </Field>
+              <Field label="Method">
+                <Select value={method} onChange={(e) => setMethod(e.target.value)}>
+                  {Object.entries(METHODS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Reference">
+                <Input
+                  placeholder="e.g. M-Pesa code"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value)}
+                />
+              </Field>
+              <Field label="Paid on">
+                <Input type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+              </Field>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setShowPayment(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={payment.isPending}>
+                {payment.isPending ? "Saving..." : "Save payment"}
+              </Button>
+            </div>
+          </form>
         )}
-      </div>
 
-      {showPayment && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setError("");
-            mutation.mutate();
-          }}
-          className="mb-4 max-w-2xl space-y-3 rounded-lg border border-gray-200 bg-white p-4"
-        >
-          <div className="grid grid-cols-2 gap-3">
-            <input
-              type="number"
-              required
-              placeholder="Amount"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none"
-            />
-            <select
-              value={method}
-              onChange={(e) => setMethod(e.target.value)}
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none"
-            >
-              <option value="mpesa">M-Pesa</option>
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="cash">Cash</option>
-              <option value="card">Card</option>
-              <option value="other">Other</option>
-            </select>
-            <input
-              placeholder="Reference (e.g. M-Pesa code)"
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none"
-            />
-            <input
-              type="date"
-              required
-              value={paidOn}
-              onChange={(e) => setPaidOn(e.target.value)}
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-gray-900 focus:outline-none"
-            />
+        {invoice.payments.length === 0 ? (
+          <div className="px-4 py-6">
+            <p className="font-medium text-ink">No payments recorded yet.</p>
+            <p className="text-[14px] text-muted">
+              {invoice.status === "cancelled" ? "This invoice was cancelled." : "This invoice is still unpaid."}
+            </p>
           </div>
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <button
-            type="submit"
-            disabled={mutation.isPending}
-            className="rounded-md bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 disabled:opacity-50"
-          >
-            {mutation.isPending ? "Saving..." : "Save Payment"}
-          </button>
-        </form>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[15px]">
+              <thead className="border-b border-line bg-gray-50 text-gray-600">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">Date</th>
+                  <th className="px-4 py-2.5 font-medium">Method</th>
+                  <th className="px-4 py-2.5 font-medium">Reference</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoice.payments.map((p) => (
+                  <tr key={p.id} className="border-b border-line last:border-0 even:bg-gray-50/60">
+                    <td className="px-4 py-2.5 text-gray-600">{formatDate(p.paid_on)}</td>
+                    <td className="px-4 py-2.5 text-gray-600">{METHODS[p.method] ?? p.method}</td>
+                    <td className="px-4 py-2.5 text-gray-600">{p.reference || "-"}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums font-medium text-ink">{kes(p.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {invoice.notes && (
+        <Card icon={FileText} title="Notes">
+          <p className="whitespace-pre-line px-4 py-3 text-[15px] text-gray-700">{invoice.notes}</p>
+        </Card>
       )}
 
-      {invoice.payments.length === 0 ? (
-        <p className="text-sm text-gray-400">No payments recorded yet.</p>
-      ) : (
-        <div className="max-w-2xl space-y-2">
-          {invoice.payments.map((p) => (
-            <div
-              key={p.id}
-              className="flex items-center justify-between rounded-md border border-gray-200 bg-white p-3 text-sm"
+      {error && <p className="text-[15px] text-red-600">{error}</p>}
+
+      {open && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {canCancel && (
+            <Button
+              variant="secondary"
+              className="text-red-600"
+              disabled={cancel.isPending}
+              onClick={() => {
+                if (window.confirm(`Cancel ${invoice.reference}? It will stay on record as cancelled.`)) cancel.mutate();
+              }}
             >
-              <span className="text-gray-900">
-                KES {Number(p.amount).toLocaleString()} via {p.method.replace("_", " ")}
-              </span>
-              <span className="text-gray-500">
-                {p.paid_on}
-                {p.reference ? ` / ${p.reference}` : ""}
-              </span>
-            </div>
-          ))}
+              Cancel invoice
+            </Button>
+          )}
+          <Button variant="success" onClick={openPayment}>
+            Mark as paid
+          </Button>
         </div>
       )}
     </div>

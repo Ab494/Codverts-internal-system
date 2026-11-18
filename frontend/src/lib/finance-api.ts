@@ -63,3 +63,8 @@ export async function recordPayment(payload: RecordPaymentPayload) {
   const { data } = await apiClient.post<Payment>("/payments/", payload);
   return data;
 }
+
+export async function cancelInvoice(id: number) {
+  const { data } = await apiClient.patch<InvoiceDetail>(`/invoices/${id}/`, { status: "cancelled" });
+  return data;
+}
