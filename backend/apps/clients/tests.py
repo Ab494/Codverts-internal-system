@@ -99,3 +99,22 @@ class ClientPermissionTests(TestCase):
         finance.force_authenticate(make_user("fin@example.com", "Finance"))
         self.assertEqual(finance.post(URL, {"name": "B Ltd"}, format="json").status_code, 403)
         self.assertEqual(finance.get(URL).status_code, 200)
+
+
+class ClientPaginationTests(TestCase):
+    def setUp(self):
+        self.api = APIClient()
+        self.api.force_authenticate(make_user("pager@example.com"))
+        for name in ("Alpha Ltd", "Bravo Ltd", "Charlie Ltd"):
+            Client.objects.create(name=name)
+
+    def test_page_size_param_is_respected(self):
+        body = self.api.get(URL + "?page_size=2").json()
+        self.assertEqual(body["count"], 3)
+        self.assertEqual(len(body["results"]), 2)
+
+    def test_list_can_be_sorted_by_the_register_columns(self):
+        for field in ("name", "-name", "status", "industry", "-updated_at"):
+            self.assertEqual(self.api.get(URL + f"?ordering={field}").status_code, 200, field)
+        names = [c["name"] for c in self.api.get(URL + "?ordering=-name").json()["results"]]
+        self.assertEqual(names, ["Charlie Ltd", "Bravo Ltd", "Alpha Ltd"])

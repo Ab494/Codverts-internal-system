@@ -3,6 +3,7 @@ from rest_framework import filters, viewsets
 from apps.accounts.permissions import ModuleRolePermission
 
 from .models import Client, ClientActivity, ClientContact, ClientDocument
+from .pagination import ClientPagination
 from .serializers import (
     ClientActivitySerializer,
     ClientContactSerializer,
@@ -16,10 +17,11 @@ class ClientViewSet(viewsets.ModelViewSet):
     queryset = Client.objects.select_related("account_manager").prefetch_related("contacts")
     permission_classes = [ModuleRolePermission]
     module = "clients"
+    pagination_class = ClientPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["status", "industry", "account_manager"]
     search_fields = ["name", "email", "phone"]
-    ordering_fields = ["name", "updated_at", "created_at"]
+    ordering_fields = ["name", "status", "industry", "updated_at", "created_at"]
     ordering = ["name"]
 
     def get_serializer_class(self):

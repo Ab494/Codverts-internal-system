@@ -5,6 +5,7 @@ from apps.accounts.permissions import ModuleRolePermission
 from rest_framework.response import Response
 
 from .models import Lead, Opportunity, Quotation, SalesOrder
+from .pagination import SalesOrderPagination
 from .serializers import (
     LeadConvertSerializer,
     LeadSerializer,
@@ -78,6 +79,8 @@ class SalesOrderViewSet(viewsets.ModelViewSet):
     permission_classes = [ModuleRolePermission]
     module = "sales"
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    pagination_class = SalesOrderPagination
     filterset_fields = ["status", "client", "salesperson"]
     search_fields = ["reference", "client__name"]
+    ordering_fields = ["reference", "client__name", "status", "order_date", "total_value", "created_at"]
     ordering = ["-order_date"]
