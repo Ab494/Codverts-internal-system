@@ -5,6 +5,7 @@ export interface InvoiceListParams {
   search?: string;
   unlinked?: boolean;
   client?: number;
+  project?: number;
   status?: string;
   page?: number;
   page_size?: number;

@@ -3,7 +3,8 @@ from rest_framework import serializers
 
 from apps.organization.models import Skill
 from apps.sales.models import SalesOrder
-from apps.accounts.permissions import has_code
+from apps.accounts.permissions import can_read_module, has_code
+from apps.finance.models import Invoice
 from apps.systems.models import System
 
 from .models import Project, ProjectActivity, ProjectDocument, ProjectMember
@@ -106,6 +107,9 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
     new_system_kind = serializers.ChoiceField(
         choices=System.Kind.choices, write_only=True, required=False, default=System.Kind.CUSTOM
     )
+    invoice = serializers.PrimaryKeyRelatedField(
+        queryset=Invoice.objects.all(), write_only=True, required=False, allow_null=True
+    )
 
     class Meta:
         model = Project
@@ -126,6 +130,7 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
             "deployment_count",
             "new_system_name",
             "new_system_kind",
+            "invoice",
             "status",
             "priority",
             "description",
@@ -178,6 +183,9 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
                     {"new_system_name": "A system with this name already exists. Pick it from the list instead."}
                 )
             attrs["new_system_name"] = name
+        invoice = attrs.get("invoice")
+        if invoice is not None:
+            self._check_invoice(invoice, project=inst, client=client)
         return attrs
 
     def _apply_new_system(self, validated_data):
@@ -186,15 +194,45 @@ class ProjectDetailSerializer(serializers.ModelSerializer):
         if name:
             validated_data["system"] = System.objects.create(name=name, kind=kind)
 
+    def _check_invoice(self, invoice, project, client):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if not user or not can_read_module(user, "finance"):
+            raise serializers.ValidationError({"invoice": "Your role cannot link invoices."})
+        if invoice.status == Invoice.Status.CANCELLED:
+            raise serializers.ValidationError({"invoice": "This invoice is cancelled."})
+        if invoice.project_id and (project is None or invoice.project_id != project.pk):
+            raise serializers.ValidationError(
+                {"invoice": "This invoice is already linked to another system."}
+            )
+        if client is not None and invoice.client_id != client.pk:
+            raise serializers.ValidationError({"invoice": "This invoice belongs to a different client."})
+
+    def _link_invoice(self, project, invoice):
+        """Runs inside the create/update transaction; the row lock stops two systems claiming one invoice."""
+        if invoice is None:
+            return
+        locked = Invoice.objects.select_for_update().get(pk=invoice.pk)
+        self._check_invoice(locked, project=project, client=project.client)
+        if locked.project_id != project.pk:
+            locked.project = project
+            locked.save(update_fields=["project", "updated_at"])
+
     @transaction.atomic
     def create(self, validated_data):
+        invoice = validated_data.pop("invoice", None)
         self._apply_new_system(validated_data)
-        return super().create(validated_data)
+        project = super().create(validated_data)
+        self._link_invoice(project, invoice)
+        return project
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        invoice = validated_data.pop("invoice", None)
         self._apply_new_system(validated_data)
-        return super().update(instance, validated_data)
+        project = super().update(instance, validated_data)
+        self._link_invoice(project, invoice)
+        return project
 
     def _can_see_tasks(self):
         from apps.accounts.permissions import can_read_module
