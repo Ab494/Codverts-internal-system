@@ -8,7 +8,10 @@ import type { LucideIcon } from "lucide-react";
 import {
   Briefcase,
   Building2,
+  CalendarDays,
   ChevronDown,
+  Clock,
+  History,
   Layers,
   Settings,
   Boxes,
@@ -36,6 +39,7 @@ interface NavItem {
   icon: LucideIcon;
   section?: string;
   exact?: boolean;
+  prefix?: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -56,6 +60,21 @@ const NAV_ITEMS: NavItem[] = [
     icon: ListChecks,
     section: "Delivery",
   },
+  {
+    label: "All Meetings",
+    href: "/dashboard/meetings",
+    module: "meetings",
+    icon: CalendarDays,
+    section: "Meetings",
+    exact: true,
+    prefix: "/dashboard/meetings",
+  },
+  { label: "Upcoming", href: "/dashboard/meetings/upcoming", module: "meetings", icon: Clock, section: "Meetings" },
+  { label: "Today's Meetings", href: "/dashboard/meetings/today", module: "meetings", icon: CalendarDays, section: "Meetings" },
+  { label: "Past Meetings", href: "/dashboard/meetings/past", module: "meetings", icon: History, section: "Meetings" },
+  { label: "My Meetings", href: "/dashboard/meetings/mine", module: "meetings", icon: Users, section: "Meetings" },
+  { label: "Meeting Minutes", href: "/dashboard/meetings/minutes", module: "meetings", icon: ScrollText, section: "Meetings" },
+  { label: "Action Items", href: "/dashboard/meetings/action-items", module: "meetings", icon: ListChecks, section: "Meetings" },
   { label: "Invoices", href: "/dashboard/invoices", module: "finance", icon: Receipt },
   { label: "Team", href: "/dashboard/team", module: "team", icon: Users },
   {
@@ -91,6 +110,7 @@ const NAV_ITEMS: NavItem[] = [
 const SECTION_ICONS: Record<string, LucideIcon> = {
   Delivery: Layers,
   Administration: Settings,
+  Meetings: CalendarDays,
 };
 
 function NavLink({
@@ -114,21 +134,21 @@ function NavLink({
         "relative flex items-center gap-3 rounded-control transition-colors",
         nested ? "px-3 py-1.5 text-[13px]" : "px-3 py-2 text-sm",
         active
-          ? "bg-brand-50 font-medium text-brand-700"
-          : "text-gray-600 hover:bg-gray-100 hover:text-ink",
+          ? "bg-[#12B8D0]/15 font-semibold text-white"
+          : "text-white/75 hover:bg-white/10 hover:text-white",
       )}
     >
       {active && (
         <span
           aria-hidden="true"
           className={cn(
-            "absolute w-[3px] rounded-full bg-brand-600",
+            "absolute w-[3px] rounded-full bg-[#12B8D0]",
             nested ? "-left-[0.5625rem] inset-y-1" : "left-0 inset-y-1.5",
           )}
         />
       )}
       <Icon
-        className={cn("shrink-0", nested ? "h-3.5 w-3.5" : "h-4 w-4", active ? "text-brand-600" : "text-gray-400")}
+        className={cn("shrink-0", nested ? "h-3.5 w-3.5" : "h-4 w-4", active ? "text-[#12B8D0]" : "text-white/55")}
         aria-hidden="true"
       />
       {item.label}
@@ -171,17 +191,17 @@ function SidebarContent({
                 type="button"
                 onClick={() => onToggle(section)}
                 aria-expanded={!isCollapsed}
-                className="flex w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-100"
+                className="flex w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-white/80 transition-colors hover:bg-white/10"
               >
-                <SectionIcon className="h-4 w-4 shrink-0 text-gray-400" aria-hidden="true" />
+                <SectionIcon className="h-4 w-4 shrink-0 text-white/55" aria-hidden="true" />
                 <span className="flex-1 text-left">{section}</span>
                 <ChevronDown
-                  className={cn("h-3.5 w-3.5 text-gray-400 transition-transform", isCollapsed && "-rotate-90")}
+                  className={cn("h-3.5 w-3.5 text-white/55 transition-transform", isCollapsed && "-rotate-90")}
                   aria-hidden="true"
                 />
               </button>
               {!isCollapsed && (
-                <div className="ml-5 mt-0.5 space-y-0.5 border-l border-line pl-2">
+                <div className="ml-5 mt-0.5 space-y-0.5 border-l border-white/20 pl-2">
                   {items
                     .filter((i) => i.section === section)
                     .map((item) => (
@@ -225,7 +245,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }
 
   const visibleItems = NAV_ITEMS.filter((item) => !item.module || me?.modules.includes(item.module));
-  const currentItem = NAV_ITEMS.find((item) => (item.exact ? pathname === item.href : pathname.startsWith(item.href)));
+  const currentItem =
+    NAV_ITEMS.find((item) => (item.exact ? pathname === item.href : pathname.startsWith(item.href))) ??
+    NAV_ITEMS.find((item) => !!item.prefix && pathname.startsWith(item.prefix));
   const denied = !!me && !!currentItem && !!currentItem.module && !me.modules.includes(currentItem.module);
 
   const crumbs: string[] = [];
@@ -249,17 +271,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-page">
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center bg-[#dc3545] text-white shadow">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center border-b border-line bg-white text-ink shadow-sm">
         <div className="flex shrink-0 items-center gap-2 px-4 lg:w-60">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open menu"
-            className="-ml-1 rounded-control p-1.5 text-white hover:bg-white/10 lg:hidden"
+            className="-ml-1 rounded-control p-1.5 text-brand-800 hover:bg-brand-50 lg:hidden"
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="flex h-8 w-8 items-center justify-center rounded-control bg-white text-sm font-bold text-[#dc3545]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-control bg-brand-700 text-sm font-bold text-white">
             C
           </div>
           <span className="text-sm font-semibold">Codverts Ops</span>
@@ -269,8 +291,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
             {crumbs.map((crumb, idx) => (
               <span key={`${crumb}-${idx}`} className="flex items-center gap-2 truncate">
-                {idx > 0 && <span className="text-white/50">/</span>}
-                <span className={idx === crumbs.length - 1 ? "font-medium text-white" : "text-white/70"}>
+                {idx > 0 && <span className="text-muted/60">/</span>}
+                <span className={idx === crumbs.length - 1 ? "font-medium text-ink" : "text-muted"}>
                   {crumb}
                 </span>
               </span>
@@ -282,15 +304,15 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
               aria-expanded={menuOpen}
-              className="flex items-center gap-2 rounded-control px-2 py-1 hover:bg-white/10"
+              className="flex items-center gap-2 rounded-control px-2 py-1 hover:bg-brand-50"
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/20 text-xs font-semibold text-white">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800">
                 {me ? initials(me.full_name) : "…"}
               </span>
-              <span className="hidden max-w-40 truncate text-sm text-white sm:block">
+              <span className="hidden max-w-40 truncate text-sm text-ink sm:block">
                 {me?.full_name}
               </span>
-              <ChevronDown className="h-4 w-4 text-white/70" aria-hidden="true" />
+              <ChevronDown className="h-4 w-4 text-muted" aria-hidden="true" />
             </button>
             {menuOpen && (
               <div className="absolute right-0 mt-2 w-48 rounded-card border border-line bg-surface p-1 text-gray-700 shadow-lg">
@@ -309,19 +331,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <div className="flex flex-1">
-        <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 overflow-y-auto border-r border-gray-300 bg-surface shadow-[2px_0_8px_rgba(0,0,0,0.06)] lg:block">
+        <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 overflow-y-auto border-r border-gray-300 bg-brand-900 shadow-[2px_0_8px_rgba(7,59,86,0.12)] lg:block">
           {sidebar}
         </aside>
 
         {drawerOpen && (
           <div className="fixed inset-0 z-40 lg:hidden">
             <div className="absolute inset-0 bg-black/40" onClick={() => setDrawerOpen(false)} />
-            <aside className="absolute inset-y-0 left-0 w-64 overflow-y-auto bg-surface pt-12 shadow-xl">
+            <aside className="absolute inset-y-0 left-0 w-64 overflow-y-auto bg-brand-900 pt-12 text-white shadow-xl">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="Close menu"
-                className="absolute right-3 top-3 rounded-control p-1 text-gray-500 hover:bg-gray-100"
+                className="absolute right-3 top-3 rounded-control p-1 text-white/70 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
