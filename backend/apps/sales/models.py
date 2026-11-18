@@ -1,102 +1,9 @@
 from decimal import Decimal
 
 from django.conf import settings
-from django.core.validators import MinValueValidator
 from django.db import models
 
 from apps.clients.models import Client
-
-
-class Lead(models.Model):
-    class Source(models.TextChoices):
-        REFERRAL = "referral", "Referral"
-        WEBSITE = "website", "Website"
-        COLD_OUTREACH = "cold_outreach", "Cold outreach"
-        SOCIAL_MEDIA = "social_media", "Social media"
-        EVENT = "event", "Event"
-        OTHER = "other", "Other"
-
-    class Status(models.TextChoices):
-        NEW = "new", "New"
-        CONTACTED = "contacted", "Contacted"
-        QUALIFIED = "qualified", "Qualified"
-        DISQUALIFIED = "disqualified", "Disqualified"
-        CONVERTED = "converted", "Converted"
-
-    company_name = models.CharField(max_length=150)
-    contact_name = models.CharField(max_length=150, blank=True)
-    email = models.EmailField(blank=True)
-    phone = models.CharField(max_length=30, blank=True)
-    source = models.CharField(max_length=20, choices=Source.choices, default=Source.OTHER)
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
-    assigned_to = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="assigned_leads",
-    )
-    notes = models.TextField(blank=True)
-    converted_client = models.ForeignKey(
-        Client,
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="originating_lead",
-        help_text="Set automatically when this lead converts into a client.",
-    )
-    created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ["-created_at"]
-
-    def __str__(self):
-        return self.company_name
-
-
-class Opportunity(models.Model):
-    class Stage(models.TextChoices):
-        QUALIFICATION = "qualification", "Qualification"
-        PROPOSAL = "proposal", "Proposal"
-        NEGOTIATION = "negotiation", "Negotiation"
-        WON = "won", "Won"
-        LOST = "lost", "Lost"
-
-    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="opportunities")
-    name = models.CharField(max_length=150)
-    stage = models.CharField(max_length=20, choices=Stage.choices, default=Stage.QUALIFICATION)
-    estimated_value = models.DecimalField(
-        max_digits=12, decimal_places=2, null=True, blank=True,
-        validators=[MinValueValidator(Decimal("0"))],
-    )
-    probability_percent = models.PositiveSmallIntegerField(
-        default=50, help_text="Estimated likelihood of winning, 0-100."
-    )
-    expected_close_date = models.DateField(null=True, blank=True)
-    salesperson = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="opportunities",
-    )
-    lost_reason = models.CharField(max_length=255, blank=True)
-    created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ["-created_at"]
-        verbose_name_plural = "Opportunities"
-
-    def __str__(self):
-        return f"{self.name} ({self.client.name})"
 
 
 class Quotation(models.Model):
@@ -107,9 +14,7 @@ class Quotation(models.Model):
         REJECTED = "rejected", "Rejected"
         EXPIRED = "expired", "Expired"
 
-    opportunity = models.ForeignKey(
-        Opportunity, on_delete=models.CASCADE, related_name="quotations"
-    )
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="quotations")
     reference = models.CharField(max_length=30, unique=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     issue_date = models.DateField()
