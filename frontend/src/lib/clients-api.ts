@@ -1,10 +1,18 @@
 import { apiClient } from "./api-client";
 import { Client, ClientDetail, PaginatedResponse } from "./types";
 
-export async function fetchClients(search?: string) {
-  const { data } = await apiClient.get<PaginatedResponse<Client>>("/clients/", {
-    params: search ? { search } : undefined,
-  });
+export interface ClientListParams {
+  search?: string;
+  status?: string;
+  page?: number;
+  page_size?: number;
+  ordering?: string;
+}
+
+/** Accepts a plain search string (old call style) or a params object. */
+export async function fetchClients(arg?: string | ClientListParams) {
+  const params: ClientListParams = typeof arg === "string" ? (arg ? { search: arg } : {}) : (arg ?? {});
+  const { data } = await apiClient.get<PaginatedResponse<Client>>("/clients/", { params });
   return data;
 }
 

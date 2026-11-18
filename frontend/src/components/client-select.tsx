@@ -13,7 +13,7 @@ export function ClientSelect({
 }) {
   const { data, isLoading } = useQuery({
     queryKey: ["clients", ""],
-    queryFn: () => fetchClients(),
+    queryFn: () => fetchClients({ page_size: 100, ordering: "name" }),
   });
 
   if (isLoading) return <p className="text-sm text-gray-500">Loading clients...</p>;

@@ -103,3 +103,17 @@ export async function createOpportunity(payload: CreateOpportunityPayload) {
   const { data } = await apiClient.post<Opportunity>("/opportunities/", payload);
   return data;
 }
+
+export interface SalesOrderListParams {
+  search?: string;
+  status?: string;
+  page?: number;
+  page_size?: number;
+  ordering?: string;
+}
+
+/** Paged, filtered, sorted list for the register. fetchSalesOrders above is left as it was. */
+export async function fetchSalesOrderPage(params: SalesOrderListParams = {}) {
+  const { data } = await apiClient.get<PaginatedResponse<SalesOrder>>("/sales-orders/", { params });
+  return data;
+}
