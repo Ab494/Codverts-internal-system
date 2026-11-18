@@ -164,3 +164,120 @@ class InvoicePaginationTests(TestCase):
         make_invoice(self.client_obj)
         for field in ("reference", "-reference", "client__name", "-client__name", "status", "-due_date"):
             self.assertEqual(self.api.get(URL + f"?ordering={field}").status_code, 200, field)
+
+
+from datetime import timedelta
+from io import StringIO
+
+from django.core.management import call_command
+from django.utils import timezone
+
+from .models import InvoiceItem
+from .services import refresh_overdue
+
+PAYMENTS_URL = "/api/v1/payments/"
+
+
+def make_open_invoice(client, status=Invoice.Status.UNPAID, days_from_today=-5, price="1000.00"):
+    invoice = Invoice.objects.create(
+        client=client,
+        status=status,
+        issue_date=timezone.now().date() - timedelta(days=30),
+        due_date=timezone.now().date() + timedelta(days=days_from_today),
+    )
+    InvoiceItem.objects.create(invoice=invoice, description="Item", quantity=1, unit_price=price)
+    return invoice
+
+
+class OverdueRefreshTests(TestCase):
+    def setUp(self):
+        self.client_obj = Client.objects.create(name="Acme Ltd")
+
+    def test_unpaid_and_partly_paid_past_due_become_overdue(self):
+        unpaid = make_open_invoice(self.client_obj, Invoice.Status.UNPAID)
+        partly = make_open_invoice(self.client_obj, Invoice.Status.PARTLY_PAID)
+        self.assertEqual(refresh_overdue(), 2)
+        unpaid.refresh_from_db()
+        partly.refresh_from_db()
+        self.assertEqual(unpaid.status, "overdue")
+        self.assertEqual(partly.status, "overdue")
+
+    def test_other_invoices_are_left_alone(self):
+        future = make_open_invoice(self.client_obj, Invoice.Status.UNPAID, days_from_today=5)
+        paid = make_open_invoice(self.client_obj, Invoice.Status.PAID)
+        cancelled = make_open_invoice(self.client_obj, Invoice.Status.CANCELLED)
+        draft = make_open_invoice(self.client_obj, Invoice.Status.DRAFT)
+        self.assertEqual(refresh_overdue(), 0)
+        for inv, expected in ((future, "unpaid"), (paid, "paid"), (cancelled, "cancelled"), (draft, "draft")):
+            inv.refresh_from_db()
+            self.assertEqual(inv.status, expected)
+
+    def test_due_today_is_not_overdue_yet(self):
+        today_due = make_open_invoice(self.client_obj, Invoice.Status.UNPAID, days_from_today=0)
+        self.assertEqual(refresh_overdue(), 0)
+        today_due.refresh_from_db()
+        self.assertEqual(today_due.status, "unpaid")
+
+    def test_list_and_detail_endpoints_refresh_first(self):
+        api = APIClient()
+        api.force_authenticate(make_user("ov@example.com", superuser=True))
+        inv = make_open_invoice(self.client_obj)
+        self.assertEqual(api.get(URL).json()["results"][0]["status"], "overdue")
+        inv.status = Invoice.Status.UNPAID
+        inv.save()
+        self.assertEqual(api.get(f"{URL}{inv.id}/").json()["status"], "overdue")
+
+    def test_management_command_reports_the_count(self):
+        make_open_invoice(self.client_obj)
+        out = StringIO()
+        call_command("refresh_overdue_invoices", stdout=out)
+        self.assertIn("1 invoice(s) marked overdue.", out.getvalue())
+
+
+class PaymentValidationTests(TestCase):
+    def setUp(self):
+        self.api = APIClient()
+        self.api.force_authenticate(make_user("pay@example.com", superuser=True))
+        self.invoice = make_open_invoice(Client.objects.create(name="Acme Ltd"), days_from_today=10)
+
+    def pay(self, amount, invoice=None):
+        return self.api.post(
+            PAYMENTS_URL,
+            {"invoice": (invoice or self.invoice).id, "amount": amount, "method": "mpesa",
+             "paid_on": str(timezone.now().date())},
+            format="json",
+        )
+
+    def test_exact_balance_is_accepted_and_marks_the_invoice_paid(self):
+        self.assertEqual(self.pay("1000.00").status_code, 201)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, "paid")
+
+    def test_partial_payment_is_accepted(self):
+        self.assertEqual(self.pay("400.00").status_code, 201)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.status, "partly_paid")
+
+    def test_overpayment_is_rejected(self):
+        response = self.pay("1000.01")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("balance due", str(response.json()["amount"]))
+        self.assertEqual(self.invoice.payments.count(), 0)
+
+    def test_second_payment_cannot_exceed_what_is_left(self):
+        self.assertEqual(self.pay("700.00").status_code, 201)
+        self.assertEqual(self.pay("400.00").status_code, 400)
+        self.assertEqual(self.pay("300.00").status_code, 201)
+
+    def test_zero_and_negative_amounts_are_rejected(self):
+        self.assertEqual(self.pay("0").status_code, 400)
+        self.assertEqual(self.pay("-50").status_code, 400)
+
+    def test_payment_on_a_cancelled_invoice_is_rejected(self):
+        self.invoice.status = Invoice.Status.CANCELLED
+        self.invoice.save()
+        self.assertEqual(self.pay("100.00").status_code, 400)
+
+    def test_payment_on_a_fully_paid_invoice_is_rejected(self):
+        self.assertEqual(self.pay("1000.00").status_code, 201)
+        self.assertEqual(self.pay("1.00").status_code, 400)

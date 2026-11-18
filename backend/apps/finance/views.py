@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from .filters import InvoiceFilter
 from .models import Invoice, Payment
 from .pagination import InvoicePagination
+from .services import refresh_overdue
 from .serializers import (
     InvoiceDetailSerializer,
     InvoiceFromProjectSerializer,
@@ -27,6 +28,16 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     search_fields = ["reference", "client__name"]
     ordering_fields = ["reference", "status", "client__name", "issue_date", "due_date", "created_at"]
     ordering = ["-issue_date"]
+
+    # Statuses are recalculated when an invoice is saved, so catch invoices that
+    # simply passed their due date before anyone reads them.
+    def list(self, request, *args, **kwargs):
+        refresh_overdue()
+        return super().list(request, *args, **kwargs)
+
+    def retrieve(self, request, *args, **kwargs):
+        refresh_overdue()
+        return super().retrieve(request, *args, **kwargs)
 
     def get_serializer_class(self):
         if self.action == "list":

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import transaction
 from rest_framework import serializers
 
@@ -30,6 +32,27 @@ class PaymentSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "recorded_by", "created_at"]
+
+    def validate(self, attrs):
+        invoice = attrs.get("invoice") or (self.instance.invoice if self.instance else None)
+        amount = attrs.get("amount", self.instance.amount if self.instance else None)
+        if invoice is None or amount is None:
+            return attrs
+        if amount <= 0:
+            raise serializers.ValidationError({"amount": "Enter an amount greater than zero."})
+        if invoice.status == Invoice.Status.CANCELLED:
+            raise serializers.ValidationError({"invoice": "This invoice is cancelled."})
+        paid = invoice.amount_paid
+        if self.instance and self.instance.invoice_id == invoice.pk:
+            paid -= self.instance.amount
+        balance = invoice.total - paid
+        if balance <= 0:
+            raise serializers.ValidationError({"amount": "This invoice is already fully paid."})
+        if amount > balance + Decimal("0.005"):
+            raise serializers.ValidationError(
+                {"amount": f"That is more than the balance due (KES {balance.quantize(Decimal('0.01'))})."}
+            )
+        return attrs
 
     def create(self, validated_data):
         user = self.context["request"].user
