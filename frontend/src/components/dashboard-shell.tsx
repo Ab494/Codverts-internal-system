@@ -21,7 +21,6 @@ import {
   ScrollText,
   ShieldCheck,
   ShoppingCart,
-  Target,
   UserCog,
   Users,
   X,
@@ -42,8 +41,6 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", module: "", icon: LayoutDashboard, exact: true },
   { label: "Clients", href: "/dashboard/clients", module: "clients", icon: Building2 },
-  { label: "Leads", href: "/dashboard/leads", module: "sales", icon: Target },
-  { label: "Opportunities", href: "/dashboard/opportunities", module: "sales", icon: Briefcase },
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales", icon: ShoppingCart },
   {
     label: "Systems",
