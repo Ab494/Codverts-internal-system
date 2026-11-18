@@ -33,6 +33,8 @@ Lane A uses them in the New system form. Until they exist, that form has no invo
 - A paid new feature on an existing system is a **new entry**, optionally linked with **Based on**.
 - Both kinds share five core modules: User Management, Device Inventory, POS, Commissions and Incentives, Reports.
 - **Invoices come first.** They are created separately, then linked to the system.
+- Invoices are created only on the Invoices page (`/dashboard/invoices/new`). A system links one or more existing invoices (`invoice` on project create/update, `InvoicePicker`, `GET /api/v1/invoices/?unlinked=true`). `POST /invoices/from-project/` and the Create Invoice button on systems are removed.
+- Leads are being removed as well as Opportunities.
 - Opportunities are being removed.
 - Sidebar group is **Delivery**. Light mode only.
 
