@@ -34,8 +34,7 @@ Lane A uses them in the New system form. Until they exist, that form has no invo
 - Both kinds share five core modules: User Management, Device Inventory, POS, Commissions and Incentives, Reports.
 - **Invoices come first.** They are created separately, then linked to the system.
 - Invoices are created only on the Invoices page (`/dashboard/invoices/new`). A system links one or more existing invoices (`invoice` on project create/update, `InvoicePicker`, `GET /api/v1/invoices/?unlinked=true`). `POST /invoices/from-project/` and the Create Invoice button on systems are removed.
-- Leads are being removed as well as Opportunities.
-- Opportunities are being removed.
+- Leads and Opportunities are removed (migrations `sales.0004` and `0005`; `0004` refuses to run if the database still holds leads or opportunities). A quotation now belongs to a client (`Quotation.client`) and is created from the client's page. After pulling: back up, `migrate --plan`, then `migrate`.
 - Sidebar group is **Delivery**. Light mode only.
 
 ## Conventions
