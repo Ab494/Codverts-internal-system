@@ -52,7 +52,7 @@ export function NotificationBell() {
         onClick={() => setOpen((v) => !v)}
         aria-label={count > 0 ? `Notifications, ${count} unread` : "Notifications"}
         aria-expanded={open}
-        className="relative rounded-control p-2 text-brand-800 hover:bg-brand-50"
+        className="relative rounded-control p-2 text-white transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
       >
         <Bell className="h-5 w-5" aria-hidden="true" />
         {count > 0 && (
