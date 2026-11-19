@@ -21,6 +21,7 @@ import { ProjectTasks } from "@/components/project-tasks";
 import { PhasesPanel } from "@/components/phases-panel";
 import { ProjectModulesPanel } from "@/components/project-modules-panel";
 import { ProjectDeploymentsPanel } from "@/components/project-deployments-panel";
+import { ProjectMeetings } from "@/components/meetings/project-meetings";
 
 const H2 = "mb-3 text-[17px] font-semibold text-ink";
 
@@ -122,6 +123,7 @@ export default function SystemDetailPage() {
   ].filter((l) => l.href);
 
   const canTasks = !!me?.modules.includes("tasks");
+  const canMeetings = !!me?.modules.includes("meetings");
   const meId = (me as { id?: number } | undefined)?.id;
   const isReceiver =
     !!myHandover &&
@@ -135,8 +137,14 @@ export default function SystemDetailPage() {
     { key: "deployments", label: `Deployments (${project.deployment_count ?? 0})` },
     { key: "phases", label: "Phases" },
     ...(canTasks ? [{ key: "tasks", label: "Tasks" }] : []),
+    ...(canMeetings ? [{ key: "meetings", label: "Meetings" }] : []),
     { key: "team", label: "Team" },
-    ...(canTech ? [{ key: "access", label: "Technical details" }] : []),
+    ...(canTech
+      ? [
+          { key: "access", label: "Technical & Access" },
+          { key: "handover", label: "Handover" },
+        ]
+      : []),
   ];
   const active = tabs.some((t) => t.key === tab) ? tab : "overview";
 
@@ -291,8 +299,10 @@ export default function SystemDetailPage() {
         {active === "deployments" && <ProjectDeploymentsPanel projectId={id} isSaas={project.kind === "saas"} />}
         {active === "phases" && <PhasesPanel projectId={id} />}
         {active === "tasks" && <ProjectTasks projectId={id} />}
+        {active === "meetings" && <ProjectMeetings projectId={id} />}
         {active === "team" && <ProjectTeam project={project} />}
         {active === "access" && <AccessPanel projectId={id} />}
+        {active === "handover" && <AccessPanel projectId={id} mode="handover" />}
       </div>
     </div>
   );

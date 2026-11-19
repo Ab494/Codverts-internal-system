@@ -9,6 +9,7 @@ export default function MeetingsPage() {
       title="Meetings"
       description="Schedule, run and follow up on internal and client meetings."
       top={<MeetingsDashboard />}
+      allowCreate
     />
   );
 }

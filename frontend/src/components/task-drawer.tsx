@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, X } from "lucide-react";
 import { apiErrorText } from "@/lib/projects-api";
@@ -149,7 +150,15 @@ function TaskDetail({ task, onClose }: { task: ProjectTask; onClose: () => void 
           ) : (
             <h2 className="text-lg font-semibold text-gray-900">{task.title}</h2>
           )}
-          <p className="mt-1 text-xs text-gray-500">{task.project_name}</p>
+          <p className="mt-1 text-xs text-gray-500">{task.project_name || "No project"}</p>
+          {task.source_meeting ? (
+            <Link
+              href={`/dashboard/meetings/${task.source_meeting}`}
+              className="mt-1 inline-block text-xs font-medium text-brand-700 hover:underline"
+            >
+              From meeting: {task.source_meeting_title || "View meeting"}
+            </Link>
+          ) : null}
         </div>
         <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-gray-500 hover:bg-gray-100">
           <X className="h-5 w-5" />

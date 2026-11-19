@@ -42,6 +42,7 @@ export function MeetingsDirectory({
   top,
   scopeTabs,
   showRole,
+  allowCreate = false,
 }: {
   title: string;
   description?: string;
@@ -52,6 +53,7 @@ export function MeetingsDirectory({
   top?: React.ReactNode;
   scopeTabs?: boolean;
   showRole?: boolean;
+  allowCreate?: boolean;
 }) {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
@@ -182,6 +184,7 @@ export function MeetingsDirectory({
         title={title}
         description={description}
         actions={
+          allowCreate && (
           <Can code="meetings.add_meeting">
             <button
               type="button"
@@ -191,6 +194,7 @@ export function MeetingsDirectory({
               <Plus className="h-4 w-4" aria-hidden="true" /> New meeting
             </button>
           </Can>
+          )
         }
       />
 

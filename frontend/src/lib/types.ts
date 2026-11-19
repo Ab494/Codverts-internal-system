@@ -376,6 +376,8 @@ export interface ProjectHandover {
 }
 
 export interface ProjectTask {
+  source_meeting?: number | null;
+  source_meeting_title?: string;
   id: number;
   project: number;
   project_name: string;

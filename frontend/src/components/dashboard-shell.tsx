@@ -8,8 +8,10 @@ import type { LucideIcon } from "lucide-react";
 import {
   Briefcase,
   Building2,
+  Calendar,
   CalendarDays,
   ChevronDown,
+  FileText,
   Clock,
   History,
   Layers,
@@ -31,6 +33,7 @@ import {
 import { fetchMe, logout } from "@/lib/auth";
 import { initials } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { NotificationBell } from "@/components/meetings/notification-bell";
 
 interface NavItem {
   label: string;
@@ -69,12 +72,14 @@ const NAV_ITEMS: NavItem[] = [
     exact: true,
     prefix: "/dashboard/meetings",
   },
+  { label: "Calendar", href: "/dashboard/meetings/calendar", module: "meetings", icon: Calendar, section: "Meetings" },
   { label: "Upcoming", href: "/dashboard/meetings/upcoming", module: "meetings", icon: Clock, section: "Meetings" },
   { label: "Today's Meetings", href: "/dashboard/meetings/today", module: "meetings", icon: CalendarDays, section: "Meetings" },
   { label: "Past Meetings", href: "/dashboard/meetings/past", module: "meetings", icon: History, section: "Meetings" },
   { label: "My Meetings", href: "/dashboard/meetings/mine", module: "meetings", icon: Users, section: "Meetings" },
   { label: "Meeting Minutes", href: "/dashboard/meetings/minutes", module: "meetings", icon: ScrollText, section: "Meetings" },
   { label: "Action Items", href: "/dashboard/meetings/action-items", module: "meetings", icon: ListChecks, section: "Meetings" },
+  { label: "Reports", href: "/dashboard/meetings/reports", module: "meetings", icon: FileText, section: "Meetings" },
   { label: "Invoices", href: "/dashboard/invoices", module: "finance", icon: Receipt },
   { label: "Team", href: "/dashboard/team", module: "team", icon: Users },
   {
@@ -299,7 +304,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
 
-          <div className="relative ml-auto" ref={menuRef}>
+          <div className="ml-auto flex items-center gap-1">
+            {me?.modules.includes("meetings") && <NotificationBell />}
+            <div className="relative" ref={menuRef}>
             <button
               type="button"
               onClick={() => setMenuOpen((v) => !v)}
@@ -326,6 +333,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
             )}
+          </div>
           </div>
         </div>
       </header>

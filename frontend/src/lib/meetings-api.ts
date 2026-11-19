@@ -252,3 +252,92 @@ export async function downloadAttachment(a: MeetingAttachment) {
   link.remove();
   URL.revokeObjectURL(url);
 }
+
+// ---------------------------------------------------------------- stage 5
+export interface MeetingNotification {
+  id: number;
+  kind: string;
+  kind_label: string;
+  message: string;
+  meeting: number | null;
+  meeting_title: string;
+  task: number | null;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface MeetingReport {
+  total: number;
+  held: number;
+  completed: number;
+  cancelled: number;
+  rescheduled: number;
+  by_type: { type: string; label: string; count: number }[];
+  by_department: { department: string; count: number }[];
+  by_organizer: { organizer: string; count: number }[];
+  attendance: Record<string, number>;
+  action_items: { outstanding: number; completed: number };
+  missing_minutes_count: number;
+  missing_minutes: { id: number; title: string; start_at: string }[];
+}
+
+export interface UserMeetingSummary {
+  upcoming: number;
+  past: number;
+  organized: number;
+  attendance: Record<string, number>;
+  outstanding_action_items: number;
+}
+
+export async function fetchAllMeetings(q: MeetingQuery = {}) {
+  const out: Meeting[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const { data } = await apiClient.get<PaginatedResponse<Meeting>>("/meetings/", {
+      params: { ...clean(q), page },
+    });
+    out.push(...data.results);
+    if (!data.next) break;
+  }
+  return out;
+}
+
+export async function fetchUnreadCount() {
+  const { data } = await apiClient.get<{ count: number }>("/meeting-notifications/unread-count/");
+  return data.count;
+}
+export async function fetchNotifications() {
+  const { data } = await apiClient.get<PaginatedResponse<MeetingNotification>>("/meeting-notifications/");
+  return data.results;
+}
+export async function markNotificationRead(id: number) {
+  const { data } = await apiClient.post<MeetingNotification>(`/meeting-notifications/${id}/read/`, {});
+  return data;
+}
+export async function markAllNotificationsRead() {
+  const { data } = await apiClient.post<{ marked: number }>("/meeting-notifications/mark-all-read/", {});
+  return data;
+}
+
+export async function fetchMeetingReport(q: MeetingQuery = {}) {
+  const { data } = await apiClient.get<MeetingReport>("/meetings/reports/", { params: clean(q) });
+  return data;
+}
+export async function downloadMeetingsCsv(q: MeetingQuery = {}) {
+  const res = await apiClient.get("/meetings/export/", { params: clean(q), responseType: "blob" });
+  const url = URL.createObjectURL(res.data as Blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "meetings.csv";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function fetchUserMeetingSummary(user?: number) {
+  const { data } = await apiClient.get<UserMeetingSummary>("/meetings/user-summary/", {
+    params: user ? { user } : {},
+  });
+  return data;
+}
