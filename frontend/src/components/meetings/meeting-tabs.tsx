@@ -162,6 +162,7 @@ export function AgendaTab({ meeting, onCreateAction }: { meeting: Meeting; onCre
   const [title, setTitle] = useState("");
   const [minutes, setMinutes] = useState("");
   const [removing, setRemoving] = useState<AgendaItem | null>(null);
+  const [editing, setEditing] = useState<AgendaItem | null>(null);
   const items = meeting.agenda_items;
 
   const add = useMutation({
@@ -233,6 +234,9 @@ export function AgendaTab({ meeting, onCreateAction }: { meeting: Meeting; onCre
               )}
               {edit && (
                 <span className="flex items-center gap-1">
+                  <button type="button" aria-label="Edit agenda item" onClick={() => setEditing(i)} className="px-1 text-xs font-medium text-brand-700 hover:underline">
+                    Edit
+                  </button>
                   <button type="button" aria-label="Move up" disabled={idx === 0 || move.isPending} onClick={() => shift(idx, -1)} className="rounded p-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30">
                     <ArrowUp className="h-4 w-4" />
                   </button>
@@ -267,6 +271,7 @@ export function AgendaTab({ meeting, onCreateAction }: { meeting: Meeting; onCre
         </div>
       )}
 
+      {editing && <AgendaItemModal meeting={meeting} item={editing} onClose={() => setEditing(null)} />}
       {removing && (
         <ConfirmModal
           title="Remove agenda item"
@@ -636,5 +641,84 @@ export function ActivityTab({ meeting }: { meeting: Meeting }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+
+export function AgendaItemModal({
+  meeting,
+  item,
+  onClose,
+}: {
+  meeting: Meeting;
+  item: AgendaItem;
+  onClose: () => void;
+}) {
+  const refresh = useRefresh(meeting.id);
+  const { data: lookups } = useQuery({ queryKey: ["meeting-lookups"], queryFn: fetchLookups });
+  const [title, setTitle] = useState(item.title);
+  const [description, setDescription] = useState(item.description);
+  const [presenter, setPresenter] = useState(item.presenter ? String(item.presenter) : "");
+  const [minutes, setMinutes] = useState(item.duration_minutes ? String(item.duration_minutes) : "");
+
+  const save = useMutation({
+    mutationFn: () =>
+      updateAgendaItem(item.id, {
+        title: title.trim(),
+        description,
+        presenter: presenter ? Number(presenter) : null,
+        duration_minutes: minutes ? Number(minutes) : null,
+      }),
+    onSuccess: () => {
+      refresh();
+      onClose();
+    },
+  });
+
+  return (
+    <Modal
+      title="Edit agenda item"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={GHOST}>Cancel</button>
+          <button type="submit" form="agenda-form" disabled={save.isPending || !title.trim()} className={PRIMARY}>
+            {save.isPending ? "Saving…" : "Save"}
+          </button>
+        </>
+      }
+    >
+      <form
+        id="agenda-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+        className="space-y-3 text-sm"
+      >
+        <label className="block">
+          <span className="text-gray-600">Title</span>
+          <input required value={title} onChange={(e) => setTitle(e.target.value)} className={INPUT} />
+        </label>
+        <label className="block">
+          <span className="text-gray-600">Description</span>
+          <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} className={INPUT} />
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-gray-600">Presenter</span>
+            <select value={presenter} onChange={(e) => setPresenter(e.target.value)} className={INPUT}>
+              <option value="">None</option>
+              {lookups?.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-gray-600">Estimated minutes</span>
+            <input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} className={INPUT} />
+          </label>
+        </div>
+        {save.isError && <p className="text-xs text-red-600">{apiErrorText(save.error)}</p>}
+      </form>
+    </Modal>
   );
 }
