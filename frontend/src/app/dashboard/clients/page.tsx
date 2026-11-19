@@ -1,5 +1,6 @@
 "use client";
 
+import { Can } from "@/components/can";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -80,10 +81,12 @@ export default function ClientsPage() {
             <h1 className="text-[19px] font-semibold text-ink">Clients register</h1>
             <p className="text-[14px] text-muted">Every client, their status and who looks after them.</p>
           </div>
-          <Link href="/dashboard/clients/new" className={buttonClass("primary")}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            New client
-          </Link>
+          <Can code="clients.add_client">
+            <Link href="/dashboard/clients/new" className={buttonClass("primary")}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New client
+            </Link>
+          </Can>
         </header>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

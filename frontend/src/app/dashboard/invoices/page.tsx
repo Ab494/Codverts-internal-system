@@ -1,5 +1,6 @@
 "use client";
 
+import { Can } from "@/components/can";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -88,10 +89,12 @@ export default function InvoicesPage() {
             <h1 className="text-[19px] font-semibold text-ink">Invoices register</h1>
             <p className="text-[14px] text-muted">Every invoice with its status and balance.</p>
           </div>
-          <Link href="/dashboard/invoices/new" className={buttonClass("primary")}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            New invoice
-          </Link>
+          <Can code="finance.create_invoice">
+            <Link href="/dashboard/invoices/new" className={buttonClass("primary")}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New invoice
+            </Link>
+          </Can>
         </header>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

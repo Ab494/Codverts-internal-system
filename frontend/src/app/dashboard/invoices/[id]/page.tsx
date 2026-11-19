@@ -1,5 +1,6 @@
 "use client";
 
+import { Can } from "@/components/can";
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -191,10 +192,12 @@ export default function InvoiceDetailPage() {
             Print / Save as PDF
           </Link>
           {open && (
-            <Button onClick={openPayment}>
-              <CreditCard className="h-4 w-4" aria-hidden="true" />
-              Record payment
-            </Button>
+            <Can code="finance.record_payment">
+              <Button onClick={openPayment}>
+                <CreditCard className="h-4 w-4" aria-hidden="true" />
+                Record payment
+              </Button>
+            </Can>
           )}
         </div>
       </div>
@@ -349,9 +352,11 @@ export default function InvoiceDetailPage() {
         title="Payments"
         action={
           open ? (
-            <Button variant="secondary" size="sm" onClick={openPayment}>
-              Record payment
-            </Button>
+            <Can code="finance.record_payment">
+              <Button variant="secondary" size="sm" onClick={openPayment}>
+                Record payment
+              </Button>
+            </Can>
           ) : undefined
         }
       >
