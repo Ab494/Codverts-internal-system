@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { EMPLOYMENT_TYPE_LABELS, STATUS_STYLES, fetchTeamMember } from "@/lib/team-api";
+import { PersonMeetings } from "@/components/meetings/person-meetings";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -143,6 +144,10 @@ export default function TeamMemberPage() {
                 ))}
               </ul>
             )}
+          </Section>
+
+          <Section title="Meetings">
+            <PersonMeetings userId={m.user} />
           </Section>
 
           {m.can_view_private ? (
