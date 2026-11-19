@@ -40,6 +40,11 @@ const STATUS_TONES: Record<string, Tone> = {
   decommissioned: "danger",
   draft: "neutral",
   low: "neutral",
+  // quotations
+  accepted: "success",
+  sent: "info",
+  rejected: "danger",
+  expired: "warning",
 };
 
 function toLabel(value: string): string {
