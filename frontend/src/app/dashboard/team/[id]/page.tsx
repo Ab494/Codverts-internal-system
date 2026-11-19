@@ -175,30 +175,10 @@ export default function TeamMemberPage() {
                   </ul>
                 )}
               </Section>
-
-              <Section title="Recent activity">
-                {m.recent_activity.length === 0 ? (
-                  <p className="text-sm text-gray-400">No recent activity.</p>
-                ) : (
-                  <ul className="divide-y divide-gray-100">
-                    {m.recent_activity.map((log) => (
-                      <li key={log.id} className="flex items-center justify-between py-2 text-sm">
-                        <span className="text-gray-900">
-                          {log.action.replace("_", " ")} {log.model_label}
-                          {log.object_repr ? `: ${log.object_repr}` : ""}
-                        </span>
-                        <span className="shrink-0 text-xs text-gray-400">
-                          {new Date(log.created_at).toLocaleString()}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Section>
             </>
           ) : (
             <p className="text-xs text-gray-400">
-              Assessments and recent activity are visible to HR, administrators and the
+              Assessments are visible to HR, administrators and the
               supervisor only.
             </p>
           )}
