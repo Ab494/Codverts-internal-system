@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff, Pencil, Trash2 } from "lucide-react";
 import { fetchMe } from "@/lib/auth";
-import { apiErrorText, fetchTechnicalRecord } from "@/lib/projects-api";
+import { apiErrorText } from "@/lib/projects-api";
 import {
   acceptHandover,
   createHandover,
@@ -19,11 +19,10 @@ import {
   updateHandover,
 } from "@/lib/handover-api";
 import { PersonSelect } from "@/components/team-pickers";
-import { TechnicalRecordPanel } from "@/components/technical-record-panel";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/use-can";
-import { ListChecks, Lock, ShieldCheck } from "lucide-react";
+import { BadgeCheck, Key, ListChecks, ShieldCheck } from "lucide-react";
 import type { ProjectAccess, ProjectHandover } from "@/lib/types";
 
 const CARD = "rounded-card border border-line bg-surface p-5 text-sm";
@@ -95,16 +94,29 @@ function DraftForm({
     ...checks,
   });
 
-  const save = useMutation({ mutationFn: () => updateHandover(handover.id, payload()), onSuccess: onChanged });
+  const { data: allAccesses } = useQuery({
+    queryKey: ["project-access", handover.project],
+    queryFn: () => fetchAccesses(handover.project),
+    retry: false,
+  });
+  const pickedTypes = (allAccesses ?? []).filter((a) => selectedIds.includes(a.id)).map((a) => a.access_type);
+  const derived = (): Record<string, boolean> => ({
+    access_received: selectedIds.length > 0,
+    source_code_received: pickedTypes.includes("repository"),
+    database_received: pickedTypes.includes("database"),
+    documentation_received: pickedTypes.includes("deployment"),
+  });
+
+  const save = useMutation({
+    mutationFn: () => updateHandover(handover.id, { ...payload(), ...derived() }),
+    onSuccess: onChanged,
+  });
   const send = useMutation({
     mutationFn: async () => {
       if (selectedIds.length > 0) {
         await handOverAccesses(handover.project, selectedIds, receiver ? Number(receiver) : null);
       }
-      await updateHandover(handover.id, {
-        ...payload(),
-        ...(selectedIds.length > 0 ? { access_received: true } : {}),
-      });
+      await updateHandover(handover.id, { ...payload(), ...derived() });
       return submitHandover(handover.id);
     },
     onSuccess: onChanged,
@@ -119,7 +131,7 @@ function DraftForm({
           <p className="mt-1 whitespace-pre-wrap">{handover.return_note}</p>
         </div>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 rounded-card border border-line bg-gray-50/60 p-4 sm:grid-cols-2">
         <label>
           <span className="text-gray-600">Handing over to</span>
           <PersonSelect value={receiver} onChange={setReceiver} emptyLabel="Select a person" />
@@ -129,33 +141,24 @@ function DraftForm({
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={INPUT} />
         </label>
       </div>
-      <div>
-        <p className="text-gray-600">What is included</p>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {CHECKS.map(([key, label]) => (
-            <label key={key} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={checks[key]}
-                onChange={(e) => setChecks({ ...checks, [key]: e.target.checked })}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
-      </div>
       <label className="block">
         <span className="text-gray-600">Notes</span>
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} className={INPUT} />
         <span className="mt-1 block text-xs text-gray-500">Do not write passwords here. Add them to an access entry above.</span>
       </label>
       {error && <p className="text-xs text-red-600">{apiErrorText(error)}</p>}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+        <span className="mr-auto text-sm text-gray-500">
+          {selectedIds.length === 0
+            ? "No access entries ticked"
+            : `${selectedIds.length} access ${selectedIds.length === 1 ? "entry" : "entries"} will be sent`}
+          {!receiver ? " · choose who you are handing over to" : ""}
+        </span>
         <button type="button" className={BTN_LIGHT} disabled={save.isPending || send.isPending} onClick={() => save.mutate()}>
           {save.isPending ? "Saving…" : "Save draft"}
         </button>
         <button type="button" className={BTN} disabled={!receiver || send.isPending || save.isPending} onClick={() => send.mutate()}>
-          {send.isPending ? "Sending…" : "Hand over"}
+          {send.isPending ? "Sending…" : selectedIds.length > 0 ? `Hand over ${selectedIds.length} selected` : "Hand over"}
         </button>
       </div>
     </div>
@@ -188,13 +191,6 @@ function SentView({ handover, isReceiver, onChanged }: { handover: ProjectHandov
           </dd>
         </div>
       </dl>
-      <ul className="grid gap-1 sm:grid-cols-2">
-        {CHECKS.map(([key, label]) => (
-          <li key={key} className={handover[key] ? "text-gray-900" : "text-gray-400"}>
-            {handover[key] ? "✓" : "–"} {label}
-          </li>
-        ))}
-      </ul>
       {handover.notes && <p className="whitespace-pre-wrap text-gray-700">{handover.notes}</p>}
 
       {handover.status === "handed_over" && !isReceiver && (
@@ -250,11 +246,13 @@ function AccessForm({
   projectId,
   access,
   preset,
+  showReceived = false,
   onDone,
 }: {
   projectId: number;
   access: ProjectAccess | null;
   preset?: { access_type: string; label: string } | null;
+  showReceived?: boolean;
   onDone: () => void;
 }) {
   const qc = useQueryClient();
@@ -272,6 +270,22 @@ function AccessForm({
     notes: access?.notes ?? "",
   });
   const set = (k: string, v: string | boolean) => setF({ ...f, [k]: v });
+
+  const SHOWN: Record<string, string[]> = {
+    domain: ["host", "username", "password"],
+    application: ["url", "username", "password"],
+    staging: ["url", "username", "password"],
+    hosting_panel: ["url", "username", "password"],
+    ssh: ["host", "username", "password"],
+    database: ["host", "username", "password"],
+    deployment: ["url"],
+  };
+  const show = (k: string) => {
+    const allowed = SHOWN[f.access_type];
+    if (!allowed || allowed.includes(k)) return true;
+    if (k === "password") return !!access?.has_secret;
+    return Boolean((f as Record<string, unknown>)[k]);
+  };
 
   const save = useMutation({
     mutationFn: () => {
@@ -319,19 +333,19 @@ function AccessForm({
           <span className="text-gray-600">Name</span>
           <input required value={f.label} onChange={(e) => set("label", e.target.value)} className={INPUT} placeholder="e.g. CyberPanel" />
         </label>
-        <label className="sm:col-span-2">
+        <label className={`sm:col-span-2 ${show("url") ? "" : "hidden"}`}>
           <span className="text-gray-600">URL</span>
           <input type="url" value={f.url} onChange={(e) => set("url", e.target.value)} className={INPUT} placeholder="https://…" />
         </label>
-        <label>
+        <label className={show("host") ? "" : "hidden"}>
           <span className="text-gray-600">Host / IP</span>
           <input value={f.host} onChange={(e) => set("host", e.target.value)} className={INPUT} placeholder="Server name, IP or hostname" />
         </label>
-        <label>
+        <label className={show("username") ? "" : "hidden"}>
           <span className="text-gray-600">Username</span>
           <input value={f.username} onChange={(e) => set("username", e.target.value)} className={INPUT} autoComplete="off" />
         </label>
-        <label>
+        <label className={show("password") ? "" : "hidden"}>
           <span className="text-gray-600">Password</span>
           <input
             type="password"
@@ -352,6 +366,7 @@ function AccessForm({
       <p className="text-xs text-gray-500">
         Passwords are stored encrypted. They are never shown in lists, and every time one is viewed it is logged.
       </p>
+      {showReceived && (
       <div className="grid gap-3 sm:grid-cols-3">
         <label>
           <span className="text-gray-600">Received from</span>
@@ -373,6 +388,7 @@ function AccessForm({
           <input type="date" value={f.received_on} onChange={(e) => set("received_on", e.target.value)} className={INPUT} />
         </label>
       </div>
+      )}
       <label className="block">
         <span className="text-gray-600">Notes</span>
         <textarea rows={2} value={f.notes} onChange={(e) => set("notes", e.target.value)} className={INPUT} />
@@ -390,11 +406,21 @@ function AccessForm({
   );
 }
 
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</dt>
+      <dd className="mt-0.5 break-words text-[15px] text-gray-900">{children}</dd>
+    </div>
+  );
+}
+
 function AccessRow({
   access,
   selected,
   canEdit,
   canHand,
+  manage = true,
   onToggle,
   onEdit,
   onDelete,
@@ -403,6 +429,7 @@ function AccessRow({
   selected: boolean;
   canEdit: boolean;
   canHand: boolean;
+  manage?: boolean;
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -437,96 +464,115 @@ function AccessRow({
       .catch(() => setMsg("Could not copy. Select and copy it by hand."));
   }
 
+  const received = [
+    access.received_from ? `from ${access.received_from}` : "",
+    access.received_via ? `by ${RECEIVED_VIA[access.received_via] ?? access.received_via}` : "",
+    access.received_on ? `on ${fmtDate(access.received_on)}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <li className="py-3 transition-colors hover:bg-gray-50/60">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 gap-3">
-          {canHand && (
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4"
-              checked={selected}
-              onChange={onToggle}
-              aria-label={`Select ${access.label} for handover`}
-            />
-          )}
-          <div className="min-w-0">
-          <p className="font-medium text-gray-900">
-            {access.label} <span className="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600">{ACCESS_TYPES[access.access_type] ?? access.access_type}</span>
-          </p>
-          {access.url && (
-            <a href={access.url} target="_blank" rel="noopener noreferrer" className="break-all text-blue-600 hover:underline">
-              {access.url}
-            </a>
-          )}
-          {access.host && <p className="text-gray-600">Host: {access.host}</p>}
-          <p className="text-gray-600">
-            {access.username ? `User: ${access.username}` : "No username"}
-            {access.received_from ? ` · from ${access.received_from}` : ""}
-            {access.received_via ? ` by ${RECEIVED_VIA[access.received_via] ?? access.received_via}` : ""}
-            {access.received_on ? ` on ${fmtDate(access.received_on)}` : ""}
-          </p>
-          <p className="text-xs text-gray-500">
-            {access.verified_on ? `Verified ${fmtDate(access.verified_on)}` : "Not verified yet"}
-            {canEdit && (
+    <li className="list-none">
+      <div
+        className={`rounded-card border p-5 transition-colors ${
+          selected ? "border-blue-300 bg-blue-50/40" : "border-line bg-white hover:bg-gray-50/60"
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            {canHand && (
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={selected}
+                onChange={onToggle}
+                aria-label={`Select ${access.label} for handover`}
+              />
+            )}
+            <h4 className="text-[16px] font-semibold text-gray-900">{access.label}</h4>
+            <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-600">
+              {ACCESS_TYPES[access.access_type] ?? access.access_type}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            {access.verified_on ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-green-600 px-2.5 py-0.5 text-xs font-medium text-white">
+                <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Verified {fmtDate(access.verified_on)}
+              </span>
+            ) : (
+              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">Not verified</span>
+            )}
+            {canEdit && manage && (
               <>
-                {" · "}
-                <button type="button" onClick={() => verify.mutate()} disabled={verify.isPending} className="text-blue-600 hover:underline">
-                  Mark verified today
+                <button type="button" aria-label={`Edit ${access.label}`} onClick={onEdit} className="rounded p-1.5 text-gray-500 hover:bg-gray-100">
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button type="button" aria-label={`Delete ${access.label}`} onClick={onDelete} className="rounded p-1.5 text-gray-500 hover:bg-gray-100 hover:text-red-600">
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </>
             )}
-          </p>
-          {access.in_handover && access.handed_over_at && (
-            <p className="text-xs text-green-700">
-              Handed over{access.handed_over_to_name ? ` to ${access.handed_over_to_name}` : ""} on {fmtDate(access.handed_over_at)}
-            </p>
-          )}
-          {access.notes && <p className="mt-1 whitespace-pre-wrap text-gray-700">{access.notes}</p>}
           </div>
         </div>
-        <div className="flex items-center gap-1">
-          {canEdit && (
-            <>
-              <button type="button" aria-label={`Edit ${access.label}`} onClick={onEdit} className="rounded p-1 text-gray-500 hover:bg-gray-100">
-                <Pencil className="h-4 w-4" />
-              </button>
-              <button type="button" aria-label={`Delete ${access.label}`} onClick={onDelete} className="rounded p-1 text-gray-500 hover:bg-gray-100 hover:text-red-600">
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </>
+
+        <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+          {access.url && (
+            <Field label="URL">
+              <a href={access.url} target="_blank" rel="noopener noreferrer" className="break-all text-blue-600 hover:underline">
+                {access.url}
+              </a>
+            </Field>
+          )}
+          {access.host && <Field label="Host / IP">{access.host}</Field>}
+          <Field label="Username">
+            {access.username ? access.username : <span className="text-gray-400">Not set</span>}
+          </Field>
+          {received && <Field label="Received">{received}</Field>}
+        </dl>
+
+        {access.notes && (
+          <p className="mt-4 whitespace-pre-wrap rounded-md bg-gray-50 px-3 py-2 text-[14px] text-gray-700">{access.notes}</p>
+        )}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {access.has_secret ? (
+              secret === null ? (
+                <button type="button" className={BTN_LIGHT} disabled={reveal.isPending} onClick={() => reveal.mutate()}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Eye className="h-3.5 w-3.5" /> {reveal.isPending ? "Checking…" : "Reveal password"}
+                  </span>
+                </button>
+              ) : (
+                <>
+                  <code className="select-all rounded bg-gray-100 px-2.5 py-1.5 text-sm text-gray-900">{secret}</code>
+                  <button type="button" className={BTN_LIGHT} onClick={copy}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Copy className="h-3.5 w-3.5" /> Copy
+                    </span>
+                  </button>
+                  <button type="button" className={BTN_LIGHT} onClick={() => setSecret(null)}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <EyeOff className="h-3.5 w-3.5" /> Hide
+                    </span>
+                  </button>
+                  <span className="text-xs text-gray-500">Hides itself after 30 seconds</span>
+                </>
+              )
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs text-gray-400">
+                <Key className="h-3.5 w-3.5" aria-hidden="true" /> No password stored
+              </span>
+            )}
+            {msg && <span className="text-xs text-gray-600">{msg}</span>}
+          </div>
+          {canEdit && access.verified_on !== new Date().toISOString().slice(0, 10) && (
+            <button type="button" onClick={() => verify.mutate()} disabled={verify.isPending} className="text-xs text-blue-600 hover:underline disabled:opacity-50">
+              {access.verified_on ? "Verify again today" : "Mark verified today"}
+            </button>
           )}
         </div>
-      </div>
-
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {access.has_secret ? (
-          secret === null ? (
-            <button type="button" className={BTN_LIGHT} disabled={reveal.isPending} onClick={() => reveal.mutate()}>
-              <span className="inline-flex items-center gap-1">
-                <Eye className="h-3.5 w-3.5" /> {reveal.isPending ? "Checking…" : "Reveal password"}
-              </span>
-            </button>
-          ) : (
-            <>
-              <code className="select-all rounded bg-gray-100 px-2 py-1 text-sm text-gray-900">{secret}</code>
-              <button type="button" className={BTN_LIGHT} onClick={copy}>
-                <span className="inline-flex items-center gap-1">
-                  <Copy className="h-3.5 w-3.5" /> Copy
-                </span>
-              </button>
-              <button type="button" className={BTN_LIGHT} onClick={() => setSecret(null)}>
-                <span className="inline-flex items-center gap-1">
-                  <EyeOff className="h-3.5 w-3.5" /> Hide
-                </span>
-              </button>
-              <span className="text-xs text-gray-500">Hides itself after 30 seconds</span>
-            </>
-          )
-        ) : (
-          <span className="text-xs text-gray-400">No password stored</span>
-        )}
-        {msg && <span className="text-xs text-gray-600">{msg}</span>}
       </div>
     </li>
   );
@@ -552,33 +598,43 @@ function SummaryTile({
   );
 }
 
-function HandoverSummary({
-  credentials,
-  accesses,
-}: {
-  credentials: string;
-  accesses: ProjectAccess[] | undefined;
-}) {
+function HandoverSummary({ accesses }: { accesses: ProjectAccess[] | undefined }) {
   const list = accesses ?? [];
   const withSecret = list.filter((a) => a.has_secret).length;
   const verified = list.filter((a) => a.verified_on).length;
   return (
-    <div className="mb-4 grid gap-3 md:grid-cols-2">
-      <SummaryTile icon={Lock} title="Credentials reference">
-        <p className={credentials ? "font-medium text-ink" : "text-gray-400"}>{credentials || "Not set"}</p>
-        <p className="text-xs text-gray-500">Where the logins are kept</p>
-      </SummaryTile>
+    <div className="mb-5 grid gap-3 sm:grid-cols-3">
       <SummaryTile icon={ListChecks} title="Access records">
-        <p className="text-[20px] font-bold leading-tight text-ink">{list.length}</p>
-        <p className="text-xs text-gray-500">
-          {withSecret} with password · {verified} verified
-        </p>
+        <p className="text-[22px] font-bold leading-tight text-ink">{list.length}</p>
+      </SummaryTile>
+      <SummaryTile icon={Key} title="With password">
+        <p className="text-[22px] font-bold leading-tight text-ink">{withSecret}</p>
+      </SummaryTile>
+      <SummaryTile icon={BadgeCheck} title="Verified">
+        <p className="text-[22px] font-bold leading-tight text-ink">{verified}</p>
       </SummaryTile>
     </div>
   );
 }
 
-export function AccessPanel({ projectId }: { projectId: number }) {
+const ACCESS_PRESETS = [
+  { access_type: "domain", label: "Domain" },
+  { access_type: "application", label: "Production site" },
+  { access_type: "staging", label: "Staging site" },
+  { access_type: "ssh", label: "Server" },
+  { access_type: "hosting_panel", label: "Hosting panel" },
+  { access_type: "database", label: "Database" },
+  { access_type: "deployment", label: "Deployment & docs" },
+];
+
+export function AccessPanel({
+  projectId,
+  mode = "access",
+}: {
+  projectId: number;
+  mode?: "access" | "handover";
+}) {
+  const isHandover = mode === "handover";
   const qc = useQueryClient();
   const { can } = useCan();
   const { data: meData } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -592,24 +648,22 @@ export function AccessPanel({ projectId }: { projectId: number }) {
     handoverState.status === "handed_over" &&
     handoverState.received_by === meData?.id &&
     handoverState.from_user !== meData?.id;
+  const isReceiver =
+    !!handoverState &&
+    handoverState.received_by === meData?.id &&
+    handoverState.from_user !== meData?.id;
   const canEdit = can("technical.edit_access") && !waiting;
-  const canHand = can("technical.hand_over_access") && !waiting;
-  const canAdd = can("technical.add_access") && !waiting;
-  const canRecord = can("technical.edit_record") && !waiting;
+  const canHand = can("technical.hand_over_access") && !waiting && isHandover;
+  const canAdd = can("technical.add_access") && !waiting && !isHandover;
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
   const [preset, setPreset] = useState<{ access_type: string; label: string } | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [seeded, setSeeded] = useState(false);
+  const [showPresets, setShowPresets] = useState(false);
 
   const { data: accesses, isLoading, isError } = useQuery({
     queryKey: ["project-access", projectId],
     queryFn: () => fetchAccesses(projectId),
-    retry: false,
-  });
-
-  const { data: technical } = useQuery({
-    queryKey: ["project-technical", projectId],
-    queryFn: () => fetchTechnicalRecord(projectId),
     retry: false,
   });
 
@@ -630,30 +684,66 @@ export function AccessPanel({ projectId }: { projectId: number }) {
 
   return (
     <div className={CARD}>
-      <div className="mb-6">
-        <TechnicalRecordPanel projectId={projectId} embedded readOnly={!canRecord} />
-      </div>
-      <div className="border-t border-line pt-4">
+      <div>
       <div className="mb-3 flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-[17px] font-semibold text-ink">
           <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-          Access &amp; Handover
+          {isHandover ? "Handover" : "Technical & Access"}
         </h3>
+        {isHandover &&
+          handoverState &&
+          (handoverState.status === "handed_over" || handoverState.status === "accepted") &&
+          handoverState.handed_over_at && (
+            <span className="rounded-full bg-blue-600 px-3 py-1 text-xs font-medium text-white">
+              {isReceiver
+                ? `Handed over to you by ${handoverState.from_user_name || "the sender"} on ${fmtDate(handoverState.handed_over_at)}`
+                : `Handed over to ${handoverState.received_by_name || "the receiver"} on ${fmtDate(handoverState.handed_over_at)}`}
+            </span>
+          )}
         {editing === null && (
           canAdd && (
-            <Button variant="info" onClick={() => setEditing("new")}>
+            <Button variant="info" onClick={() => setShowPresets((v) => !v)}>
               Add access
             </Button>
           )
         )}
       </div>
+      {showPresets && editing === null && canAdd && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="text-gray-600">Add:</span>
+          {ACCESS_PRESETS.map((pr) => (
+            <button
+              key={pr.label}
+              type="button"
+              className={BTN_LIGHT}
+              onClick={() => {
+                setPreset(pr);
+                setEditing("new");
+                setShowPresets(false);
+              }}
+            >
+              {pr.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className={BTN_LIGHT}
+            onClick={() => {
+              setPreset(null);
+              setEditing("new");
+              setShowPresets(false);
+            }}
+          >
+            Other
+          </button>
+        </div>
+      )}
       <p className="mb-3 text-gray-500">
-        Everything needed to run this system. Tick what is being handed over, then press Hand over below.
+        {isHandover
+          ? "Tick what is being handed over, then press Hand over below."
+          : "Domains, servers, panels, databases and logins for this system."}
       </p>
-      <HandoverSummary
-        credentials={technical?.credentials_reference ?? ""}
-        accesses={accesses}
-      />
+      <HandoverSummary accesses={accesses} />
       {editing !== null && (
         <Modal
           title={editing === "new" ? "Add access" : `Edit ${editing.label}`}
@@ -668,6 +758,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
             projectId={projectId}
             access={editing === "new" ? null : editing}
             preset={editing === "new" ? preset : null}
+            showReceived={isReceiver}
             onDone={() => {
               setEditing(null);
               setPreset(null);
@@ -680,7 +771,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
       {accesses && accesses.length === 0 && editing === null && <p className="text-gray-400">No access recorded yet.</p>}
       {remove.isError && <p className="text-xs text-red-600">{apiErrorText(remove.error)}</p>}
       {accesses && accesses.length > 0 && canHand && (
-        <div className="mb-2 flex flex-wrap items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-gray-200 bg-gray-50 px-4 py-2.5">
           <label className="flex items-center gap-2 text-gray-700">
             <input
               type="checkbox"
@@ -695,7 +786,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           )}
         </div>
       )}
-      <ul className="divide-y divide-line">
+      <ul className="space-y-3">
         {accesses?.map((a) => (
           <AccessRow
             key={a.id}
@@ -703,6 +794,7 @@ export function AccessPanel({ projectId }: { projectId: number }) {
             selected={chosen.includes(a.id)}
             canEdit={canEdit}
             canHand={canHand}
+            manage={!isHandover}
             onToggle={() => toggle(a.id)}
             onEdit={() => setEditing(a)}
             onDelete={() => {
@@ -711,9 +803,11 @@ export function AccessPanel({ projectId }: { projectId: number }) {
           />
         ))}
       </ul>
-      <div className="mt-6 border-t border-line pt-4">
-        <HandoverPanel projectId={projectId} embedded selectedIds={chosen} />
-      </div>
+      {isHandover && (
+        <div className="mt-6 border-t border-line pt-4">
+          <HandoverPanel projectId={projectId} embedded selectedIds={chosen} />
+        </div>
+      )}
       </div>
     </div>
   );
@@ -761,7 +855,7 @@ export function HandoverPanel({
   return (
     <div className={embedded ? "text-sm" : CARD}>
       <div className="mb-3 flex items-center gap-2">
-        <h2 className={embedded ? "text-[17px] font-semibold text-ink" : "font-semibold text-gray-900"}>Handover</h2>
+        <h2 className={embedded ? "text-[17px] font-semibold text-ink" : "font-semibold text-gray-900"}>{embedded ? "Handover details" : "Handover"}</h2>
         {badge && <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.style}`}>{badge.label}</span>}
       </div>
       {isLoading && <p className="text-gray-400">Loading…</p>}
@@ -786,7 +880,7 @@ export function HandoverPanel({
       <div className="mt-6 border-t border-line pt-4">
         <h3 className="mb-2 text-gray-700">Access included in this handover</h3>
         {included.length === 0 ? (
-          <p className="text-gray-400">Nothing ticked yet. Tick entries on the Access tab and press Hand over selected.</p>
+          <p className="text-gray-400">Nothing ticked yet. Tick entries on the Handover tab and press Hand over.</p>
         ) : (
           <ul className="divide-y divide-line">
             {included.map((a) => (
