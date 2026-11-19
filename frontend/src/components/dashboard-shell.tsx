@@ -275,107 +275,126 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-page">
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center border-b border-line bg-white text-ink shadow-sm">
-        <div className="flex shrink-0 items-center gap-2 px-4 lg:w-60">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open menu"
-            className="-ml-1 rounded-control p-1.5 text-brand-800 hover:bg-brand-50 lg:hidden"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="flex h-8 w-8 items-center justify-center rounded-control bg-brand-700 text-sm font-bold text-white">
+    <div className="flex h-screen overflow-hidden bg-page">
+
+      {/* DESKTOP SIDEBAR: independent from the page scroll */}
+      <aside className="hidden h-full w-60 shrink-0 flex-col border-r border-white/10 bg-brand-900 shadow-[2px_0_8px_rgba(7,59,86,0.12)] lg:flex">
+        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-white/10 px-4 text-white">
+          <div className="flex h-8 w-8 items-center justify-center rounded-control bg-white/15 text-sm font-bold ring-1 ring-white/20">
             C
           </div>
           <span className="text-sm font-semibold">Codverts Ops</span>
         </div>
 
-        <div className="flex min-w-0 flex-1 items-center gap-3 px-4">
-          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
-            {crumbs.map((crumb, idx) => (
-              <span key={`${crumb}-${idx}`} className="flex items-center gap-2 truncate">
-                {idx > 0 && <span className="text-muted/60">/</span>}
-                <span className={idx === crumbs.length - 1 ? "font-medium text-ink" : "text-muted"}>
-                  {crumb}
-                </span>
-              </span>
-            ))}
-          </nav>
-
-          <div className="ml-auto flex items-center gap-1">
-            {me?.modules.includes("meetings") && <NotificationBell />}
-            <div className="relative" ref={menuRef}>
-            <button
-              type="button"
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-expanded={menuOpen}
-              className="flex items-center gap-2 rounded-control px-2 py-1 hover:bg-brand-50"
-            >
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800">
-                {me ? initials(me.full_name) : "…"}
-              </span>
-              <span className="hidden max-w-40 truncate text-sm text-ink sm:block">
-                {me?.full_name}
-              </span>
-              <ChevronDown className="h-4 w-4 text-muted" aria-hidden="true" />
-            </button>
-            {menuOpen && (
-              <div className="absolute right-0 mt-2 w-48 rounded-card border border-line bg-surface p-1 text-gray-700 shadow-lg">
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
-                >
-                  <LogOut className="h-4 w-4" aria-hidden="true" />
-                  Log out
-                </button>
-              </div>
-            )}
-          </div>
-          </div>
-        </div>
-      </header>
-
-      <div className="flex flex-1">
-        <aside className="sticky top-14 hidden h-[calc(100vh-3.5rem)] w-60 shrink-0 overflow-y-auto border-r border-gray-300 bg-brand-900 shadow-[2px_0_8px_rgba(7,59,86,0.12)] lg:block">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {sidebar}
-        </aside>
+        </div>
+      </aside>
 
-        {drawerOpen && (
-          <div className="fixed inset-0 z-40 lg:hidden">
-            <div className="absolute inset-0 bg-black/40" onClick={() => setDrawerOpen(false)} />
-            <aside className="absolute inset-y-0 left-0 w-64 overflow-y-auto bg-brand-900 pt-12 text-white shadow-xl">
+      {/* MOBILE SIDEBAR */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col bg-brand-900 text-white shadow-xl">
+            <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4">
+              <div className="flex items-center gap-2">
+                <div className="flex h-8 w-8 items-center justify-center rounded-control bg-white/15 text-sm font-bold ring-1 ring-white/20">
+                  C
+                </div>
+                <span className="text-sm font-semibold">Codverts Ops</span>
+              </div>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="Close menu"
-                className="absolute right-3 top-3 rounded-control p-1 text-white/70 hover:bg-white/10 hover:text-white"
+                className="rounded-control p-1.5 text-white/70 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
               {sidebar}
-            </aside>
-          </div>
-        )}
+            </div>
+          </aside>
+        </div>
+      )}
 
-        <main className="min-w-0 flex-1">
-          <div className="mx-auto w-full max-w-7xl">
-            {denied ? (
-              <div className="p-8">
-                <h1 className="mb-2 text-xl font-semibold text-ink">Access denied</h1>
-                <p className="text-sm text-gray-600">
-                  Your role does not have access to this section. Ask an administrator if you
-                  need it.
-                </p>
+      {/* MAIN BODY: its own independent scroll */}
+      <main className="h-full min-w-0 flex-1 overflow-y-auto">
+        {/* BODY HEADER: scrolls away with the page */}
+        <header className="relative z-30 flex h-14 shrink-0 items-center border-b border-[#064766] bg-[#075B80] text-white shadow-sm">
+          <div className="flex min-w-0 flex-1 items-center gap-3 px-4">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open menu"
+              className="-ml-1 rounded-control p-1.5 text-white hover:bg-white/10 lg:hidden"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
+              {crumbs.map((crumb, idx) => (
+                <span key={`${crumb}-${idx}`} className="flex items-center gap-2 truncate">
+                  {idx > 0 && <span className="text-white/40">/</span>}
+                  <span className={idx === crumbs.length - 1 ? "font-medium text-white" : "text-white/70"}>
+                    {crumb}
+                  </span>
+                </span>
+              ))}
+            </nav>
+
+            <div className="ml-auto flex items-center gap-1">
+              {me?.modules.includes("meetings") && <NotificationBell />}
+              <div className="relative" ref={menuRef}>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen((v) => !v)}
+                  aria-expanded={menuOpen}
+                  className="flex items-center gap-2 rounded-control px-2 py-1 hover:bg-white/10"
+                >
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-xs font-semibold text-white ring-1 ring-white/20">
+                    {me ? initials(me.full_name) : "…"}
+                  </span>
+                  <span className="hidden max-w-40 truncate text-sm text-white sm:block">
+                    {me?.full_name}
+                  </span>
+                  <ChevronDown className="h-4 w-4 text-white/70" aria-hidden="true" />
+                </button>
+                {menuOpen && (
+                  <div className="absolute right-0 mt-2 w-48 rounded-card border border-line bg-surface p-1 text-gray-700 shadow-lg">
+                    <button
+                      type="button"
+                      onClick={logout}
+                      className="flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100"
+                    >
+                      <LogOut className="h-4 w-4" aria-hidden="true" />
+                      Log out
+                    </button>
+                  </div>
+                )}
               </div>
-            ) : (
-              children
-            )}
+            </div>
           </div>
-        </main>
-      </div>
+        </header>
+
+        <div className="mx-auto w-full max-w-7xl">
+          {denied ? (
+            <div className="p-8">
+              <h1 className="mb-2 text-xl font-semibold text-ink">Access denied</h1>
+              <p className="text-sm text-gray-600">
+                Your role does not have access to this section. Ask an administrator if you
+                need it.
+              </p>
+            </div>
+          ) : (
+            children
+          )}
+        </div>
+      </main>
     </div>
   );
 }
