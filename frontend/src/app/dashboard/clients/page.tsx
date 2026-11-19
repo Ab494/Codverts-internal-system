@@ -184,9 +184,11 @@ export default function ClientsPage() {
                         <Link href={`/dashboard/clients/${client.id}`} className={buttonClass("info", "sm")}>
                           View
                         </Link>
-                        <Link href={`/dashboard/clients/${client.id}/edit`} className={buttonClass("secondary", "sm")}>
-                          Edit
-                        </Link>
+                        <Can code="clients.edit_client">
+                          <Link href={`/dashboard/clients/${client.id}/edit`} className={buttonClass("secondary", "sm")}>
+                            Edit
+                          </Link>
+                        </Can>
                       </div>
                     </td>
                   </tr>

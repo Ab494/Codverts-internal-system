@@ -1,5 +1,6 @@
 "use client";
 
+import { Can } from "@/components/can";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -106,13 +107,15 @@ export default function ClientDetailPage() {
             Back to Clients
           </Link>
 
-          <Link
-            href={`/dashboard/clients/${client.id}/edit`}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-900/15 transition-all hover:from-cyan-700 hover:to-blue-800"
-          >
-            <Pencil className="h-4 w-4" />
-            Edit Client
-          </Link>
+          <Can code="clients.edit_client">
+            <Link
+              href={`/dashboard/clients/${client.id}/edit`}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-900/15 transition-all hover:from-cyan-700 hover:to-blue-800"
+            >
+              <Pencil className="h-4 w-4" />
+              Edit Client
+            </Link>
+          </Can>
         </div>
       </div>
 
