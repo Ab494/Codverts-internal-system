@@ -13,11 +13,11 @@ const emptyItem = (): QuotationItem => ({
 });
 
 export function QuotationBuilderModal({
-  opportunityId,
+  clientId,
   onClose,
   onCreated,
 }: {
-  opportunityId: number;
+  clientId: number;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -64,7 +64,7 @@ export function QuotationBuilderModal({
     e.preventDefault();
     setError("");
     mutation.mutate({
-      opportunity: opportunityId,
+      client: clientId,
       issue_date: issueDate,
       tax_percent: taxPercent,
       discount_percent: discountPercent,

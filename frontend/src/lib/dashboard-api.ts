@@ -3,7 +3,6 @@ import { apiClient } from "./api-client";
 export interface DashboardSummary {
   clients?: { total: number; active: number };
   sales?: {
-    open_leads: number;
     quotations_pending: number;
     open_orders: number;
     open_orders_value: string;

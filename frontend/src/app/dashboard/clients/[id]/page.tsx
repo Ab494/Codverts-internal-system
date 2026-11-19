@@ -18,6 +18,7 @@ import {
   Users,
   Activity,
 } from "lucide-react";
+import { ClientQuotations } from "@/components/client-quotations";
 import { fetchClient } from "@/lib/clients-api";
 
 const statusStyles: Record<string, string> = {
@@ -310,6 +311,8 @@ export default function ClientDetailPage() {
           </div>
         )}
       </section>
+
+      <ClientQuotations clientId={client.id} />
     </div>
   );
 }

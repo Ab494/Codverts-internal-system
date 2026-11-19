@@ -1,60 +1,16 @@
 import { apiClient } from "./api-client";
-import { Lead, Opportunity, PaginatedResponse, Quotation, QuotationItem, SalesOrder } from "./types";
-
-// Leads
-export async function fetchLeads(search?: string) {
-  const { data } = await apiClient.get<PaginatedResponse<Lead>>("/leads/", {
-    params: search ? { search } : undefined,
-  });
-  return data;
-}
-
-export interface CreateLeadPayload {
-  company_name: string;
-  contact_name?: string;
-  email?: string;
-  phone?: string;
-  source?: string;
-  notes?: string;
-}
-
-export async function createLead(payload: CreateLeadPayload) {
-  const { data } = await apiClient.post<Lead>("/leads/", payload);
-  return data;
-}
-
-export interface ConvertLeadPayload {
-  opportunity_name: string;
-  estimated_value?: string;
-  industry?: string;
-}
-
-export async function convertLead(leadId: number, payload: ConvertLeadPayload) {
-  const { data } = await apiClient.post(`/leads/${leadId}/convert/`, payload);
-  return data as { client_id: number; client_name: string; opportunity_id: number };
-}
-
-// Opportunities
-export async function fetchOpportunities() {
-  const { data } = await apiClient.get<PaginatedResponse<Opportunity>>("/opportunities/");
-  return data;
-}
-
-export async function fetchOpportunity(id: number) {
-  const { data } = await apiClient.get<Opportunity>(`/opportunities/${id}/`);
-  return data;
-}
+import { PaginatedResponse, Quotation, QuotationItem, SalesOrder } from "./types";
 
 // Quotations
-export async function fetchQuotations(opportunityId?: number) {
+export async function fetchQuotations(clientId?: number) {
   const { data } = await apiClient.get<PaginatedResponse<Quotation>>("/quotations/", {
-    params: opportunityId ? { opportunity: opportunityId } : undefined,
+    params: clientId ? { client: clientId } : undefined,
   });
   return data;
 }
 
 export interface CreateQuotationPayload {
-  opportunity: number;
+  client: number;
   issue_date: string;
   valid_until?: string;
   tax_percent?: string;
@@ -67,6 +23,12 @@ export async function createQuotation(payload: CreateQuotationPayload) {
   const { data } = await apiClient.post<Quotation>("/quotations/", payload);
   return data;
 }
+
+export async function updateQuotationStatus(quotationId: number, status: string) {
+  const { data } = await apiClient.patch<Quotation>(`/quotations/${quotationId}/`, { status });
+  return data;
+}
+
 // Sales Orders
 export interface CreateSalesOrderPayload {
   quotation: number;
@@ -86,24 +48,6 @@ export async function fetchSalesOrders() {
   return data;
 }
 
-export async function updateQuotationStatus(quotationId: number, status: string) {
-  const { data } = await apiClient.patch<Quotation>(`/quotations/${quotationId}/`, { status });
-  return data;
-}
-
-export interface CreateOpportunityPayload {
-  client: number;
-  name: string;
-  estimated_value?: string;
-  probability_percent?: number;
-  expected_close_date?: string;
-}
-
-export async function createOpportunity(payload: CreateOpportunityPayload) {
-  const { data } = await apiClient.post<Opportunity>("/opportunities/", payload);
-  return data;
-}
-
 export interface SalesOrderListParams {
   search?: string;
   status?: string;
@@ -112,7 +56,7 @@ export interface SalesOrderListParams {
   ordering?: string;
 }
 
-/** Paged, filtered, sorted list for the register. fetchSalesOrders above is left as it was. */
+/** Paged, filtered, sorted list for the register. */
 export async function fetchSalesOrderPage(params: SalesOrderListParams = {}) {
   const { data } = await apiClient.get<PaginatedResponse<SalesOrder>>("/sales-orders/", { params });
   return data;
