@@ -93,7 +93,7 @@ class Invoice(models.Model):
         """
         from django.utils import timezone
 
-        if self.status == self.Status.CANCELLED:
+        if self.status in (self.Status.CANCELLED, self.Status.DRAFT):
             return
         paid = self.amount_paid
         if paid <= 0:
@@ -109,6 +109,14 @@ class Invoice(models.Model):
         if new_status != self.status:
             self.status = new_status
             self.save(update_fields=["status", "updated_at"])
+
+    def issue(self):
+        """Move a draft to unpaid (or overdue when already past due). Lines are locked from here on."""
+        if self.status != self.Status.DRAFT:
+            raise ValueError("Only draft invoices can be issued.")
+        self.status = self.Status.UNPAID
+        self.save(update_fields=["status", "updated_at"])
+        self.refresh_status()
 
     def __str__(self):
         return self.reference

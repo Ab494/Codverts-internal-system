@@ -1,6 +1,9 @@
 from decimal import Decimal
 
+from django.db import transaction
 from rest_framework import serializers
+
+from apps.accounts.permissions import has_code
 
 from .models import Invoice, InvoiceItem, Payment
 
@@ -39,6 +42,8 @@ class PaymentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"amount": "Enter an amount greater than zero."})
         if invoice.status == Invoice.Status.CANCELLED:
             raise serializers.ValidationError({"invoice": "This invoice is cancelled."})
+        if invoice.status == Invoice.Status.DRAFT:
+            raise serializers.ValidationError({"invoice": "Issue this invoice before recording payments."})
         paid = invoice.amount_paid
         if self.instance and self.instance.invoice_id == invoice.pk:
             paid -= self.instance.amount
@@ -82,7 +87,8 @@ class InvoiceListSerializer(serializers.ModelSerializer):
 
 
 class InvoiceDetailSerializer(serializers.ModelSerializer):
-    items = InvoiceItemSerializer(many=True)
+    items = InvoiceItemSerializer(many=True, allow_empty=False)
+    issue = serializers.BooleanField(write_only=True, required=False, default=False)
     payments = PaymentSerializer(many=True, read_only=True)
     client_name = serializers.CharField(source="client.name", read_only=True)
     client_email = serializers.CharField(source="client.email", read_only=True)
@@ -119,6 +125,7 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
             "discount_percent",
             "notes",
             "items",
+            "issue",
             "payments",
             "subtotal",
             "discount_amount",
@@ -130,28 +137,66 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "reference", "created_by", "created_at", "updated_at"]
+        read_only_fields = ["id", "reference", "status", "created_by", "created_at", "updated_at"]
+
+    LOCKED_ONCE_ISSUED = ("client", "tax_percent", "discount_percent", "issue_date", "invoice_type")
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        instance = self.instance
+
+        if attrs.get("issue"):
+            if instance is not None:
+                raise serializers.ValidationError({"issue": "Use the issue action on an existing invoice."})
+            if not (user and has_code(user, "finance.edit_invoice")):
+                raise serializers.ValidationError({"issue": "Your role cannot issue invoices."})
+            total = sum(
+                (i["quantity"] * i["unit_price"] for i in attrs.get("items", [])), Decimal("0")
+            )
+            if total <= 0:
+                raise serializers.ValidationError({"issue": "Add at least one line with an amount before issuing."})
+
+        if instance is not None:
+            if instance.status == Invoice.Status.CANCELLED:
+                raise serializers.ValidationError("A cancelled invoice cannot be edited.")
+            if instance.status != Invoice.Status.DRAFT:
+                if "items" in attrs:
+                    raise serializers.ValidationError(
+                        {"items": "The lines of an issued invoice cannot be changed. Cancel it and create a new one."}
+                    )
+                for field in self.LOCKED_ONCE_ISSUED:
+                    if field in attrs and attrs[field] != getattr(instance, field):
+                        raise serializers.ValidationError({field: "This cannot be changed once the invoice is issued."})
+
+        project = attrs.get("project", instance.project if instance else None)
+        client = attrs.get("client", instance.client if instance else None)
+        if project is not None and client is not None and project.client_id and project.client_id != client.pk:
+            raise serializers.ValidationError({"project": "This system belongs to a different client."})
+        return attrs
 
     def create(self, validated_data):
         items_data = validated_data.pop("items")
+        issue = validated_data.pop("issue", False)
         user = self.context["request"].user
-        invoice = Invoice.objects.create(created_by=user, **validated_data)
-        for item_data in items_data:
-            InvoiceItem.objects.create(invoice=invoice, **item_data)
-        invoice.refresh_status()
+        with transaction.atomic():
+            invoice = Invoice.objects.create(created_by=user, **validated_data)
+            for item_data in items_data:
+                InvoiceItem.objects.create(invoice=invoice, **item_data)
+            if issue:
+                invoice.issue()
         return invoice
 
     def update(self, instance, validated_data):
+        validated_data.pop("issue", None)
         items_data = validated_data.pop("items", None)
-        for attr, value in validated_data.items():
-            setattr(instance, attr, value)
-        instance.save()
-
-        if items_data is not None:
-            instance.items.all().delete()
-            for item_data in items_data:
-                InvoiceItem.objects.create(invoice=instance, **item_data)
-
-        instance.refresh_status()
+        with transaction.atomic():
+            for attr, value in validated_data.items():
+                setattr(instance, attr, value)
+            instance.save()
+            if items_data is not None:
+                instance.items.all().delete()
+                for item_data in items_data:
+                    InvoiceItem.objects.create(invoice=instance, **item_data)
+            instance.refresh_status()
         return instance
-

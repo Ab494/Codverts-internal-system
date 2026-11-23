@@ -1,5 +1,8 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
 from apps.accounts.permissions import ModuleRolePermission
 
 from .filters import InvoiceFilter
@@ -26,6 +29,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         "update": "finance.edit_invoice",
         "partial_update": "finance.edit_invoice",
         "destroy": "finance.delete_invoice",
+        "issue": "finance.edit_invoice",
+        "cancel": "finance.edit_invoice",
     }
     pagination_class = InvoicePagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
@@ -48,6 +53,32 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         if self.action == "list":
             return InvoiceListSerializer
         return InvoiceDetailSerializer
+
+    def perform_destroy(self, instance):
+        if instance.status != Invoice.Status.DRAFT:
+            raise ValidationError("Only draft invoices can be deleted. Cancel an issued invoice instead.")
+        instance.delete()
+
+    @action(detail=True, methods=["post"])
+    def issue(self, request, pk=None):
+        invoice = self.get_object()
+        if invoice.status != Invoice.Status.DRAFT:
+            raise ValidationError("Only a draft invoice can be issued.")
+        if invoice.total <= 0:
+            raise ValidationError("Add at least one line with an amount before issuing.")
+        invoice.issue()
+        return Response(self.get_serializer(invoice).data)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        invoice = self.get_object()
+        if invoice.status == Invoice.Status.CANCELLED:
+            raise ValidationError("This invoice is already cancelled.")
+        if invoice.status == Invoice.Status.PAID or invoice.amount_paid > 0:
+            raise ValidationError("An invoice with recorded payments cannot be cancelled.")
+        invoice.status = Invoice.Status.CANCELLED
+        invoice.save(update_fields=["status", "updated_at"])
+        return Response(self.get_serializer(invoice).data)
 
 
 class PaymentViewSet(viewsets.ModelViewSet):

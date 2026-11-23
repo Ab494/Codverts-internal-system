@@ -85,7 +85,7 @@ class StandaloneInvoiceTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         body = response.json()
         self.assertIsNone(body["project"])
-        self.assertEqual(body["status"], "unpaid")
+        self.assertEqual(body["status"], "draft")
         self.assertEqual(body["total"], "1250.00")
         self.assertTrue(body["reference"].startswith("INV-"))
 
