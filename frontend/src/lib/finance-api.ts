@@ -27,6 +27,9 @@ export async function fetchInvoice(id: number) {
 export interface CreateInvoicePayload {
   client: number;
   invoice_type?: InvoiceType;
+  project?: number | null;
+  /** Create and issue in one step. Without it the invoice is saved as a draft. */
+  issue?: boolean;
   issue_date: string;
   due_date: string;
   tax_percent?: string;
@@ -54,6 +57,20 @@ export async function recordPayment(payload: RecordPaymentPayload) {
 }
 
 export async function cancelInvoice(id: number) {
-  const { data } = await apiClient.patch<InvoiceDetail>(`/invoices/${id}/`, { status: "cancelled" });
+  const { data } = await apiClient.post<InvoiceDetail>(`/invoices/${id}/cancel/`);
   return data;
+}
+
+export async function issueInvoice(id: number) {
+  const { data } = await apiClient.post<InvoiceDetail>(`/invoices/${id}/issue/`);
+  return data;
+}
+
+export async function updateInvoice(id: number, payload: Partial<CreateInvoicePayload> & { due_date?: string; notes?: string }) {
+  const { data } = await apiClient.patch<InvoiceDetail>(`/invoices/${id}/`, payload);
+  return data;
+}
+
+export async function deleteInvoice(id: number) {
+  await apiClient.delete(`/invoices/${id}/`);
 }

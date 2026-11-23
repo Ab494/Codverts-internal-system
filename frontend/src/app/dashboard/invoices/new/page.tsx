@@ -76,6 +76,7 @@ export default function NewInvoicePage() {
       createInvoice({
         client: Number(client),
         invoice_type: invoiceType,
+        issue: true,
         issue_date: issueDate,
         due_date: dueDate,
         tax_percent: taxPercent || "0",
