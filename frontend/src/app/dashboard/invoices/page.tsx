@@ -35,6 +35,7 @@ const EXPORT_COLUMNS: ExportColumn<Invoice>[] = [
 
 const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
+  { value: "draft", label: "Draft" },
   { value: "unpaid", label: "Unpaid" },
   { value: "partly_paid", label: "Partly paid" },
   { value: "overdue", label: "Overdue" },

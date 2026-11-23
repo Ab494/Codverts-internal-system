@@ -3,7 +3,7 @@
 import { Can } from "@/components/can";
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -14,9 +14,12 @@ import {
   List,
   Mail,
   MapPin,
+  Pencil,
   Phone,
   Printer,
   Receipt,
+  Send,
+  Trash2,
   User,
   Wallet,
 } from "lucide-react";
@@ -27,7 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchClient } from "@/lib/clients-api";
 import { firstError } from "@/lib/errors";
-import { cancelInvoice, fetchInvoice, recordPayment } from "@/lib/finance-api";
+import { cancelInvoice, deleteInvoice, fetchInvoice, issueInvoice, recordPayment } from "@/lib/finance-api";
 import { formatDate } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/invoice-labels";
 
@@ -51,7 +54,7 @@ function dayDiff(fromIso: string, toIso: string) {
 }
 
 function dueNote(status: string, due: string): { text: string; late: boolean } | null {
-  if (status === "paid" || status === "cancelled") return null;
+  if (status === "paid" || status === "cancelled" || status === "draft") return null;
   const d = dayDiff(new Date().toLocaleDateString("en-CA"), due);
   if (d > 1) return { text: `${d} days left`, late: false };
   if (d === 1) return { text: "Due tomorrow", late: false };
@@ -99,6 +102,7 @@ function Stat({ icon: Icon, label, children }: { icon: LucideIcon; label: string
 export default function InvoiceDetailPage() {
   const params = useParams();
   const id = Number(params.id);
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [showPayment, setShowPayment] = useState(false);
   const [amount, setAmount] = useState("");
@@ -145,6 +149,24 @@ export default function InvoiceDetailPage() {
     onError: (err) => setError(firstError(err)),
   });
 
+  const issue = useMutation({
+    mutationFn: () => issueInvoice(id),
+    onSuccess: () => {
+      refresh();
+      setError("");
+    },
+    onError: (err) => setError(firstError(err)),
+  });
+
+  const remove = useMutation({
+    mutationFn: () => deleteInvoice(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      router.push("/dashboard/invoices");
+    },
+    onError: (err) => setError(firstError(err)),
+  });
+
   if (isLoading) {
     return (
       <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
@@ -156,8 +178,10 @@ export default function InvoiceDetailPage() {
   }
   if (isError || !invoice) return <div className="p-8 text-sm text-red-600">Invoice not found.</div>;
 
+  const isDraft = invoice.status === "draft";
   const open = invoice.status !== "paid" && invoice.status !== "cancelled";
-  const canCancel = open && Number(invoice.amount_paid) === 0;
+  const payable = open && !isDraft;
+  const canCancel = payable && Number(invoice.amount_paid) === 0;
   const balance = Number(invoice.balance_due);
   const note = dueNote(invoice.status, invoice.due_date);
   const contacts = clientDetail?.contacts ?? [];
@@ -191,7 +215,28 @@ export default function InvoiceDetailPage() {
             <Printer className="h-4 w-4" aria-hidden="true" />
             Print / Save as PDF
           </Link>
-          {open && (
+          {invoice.status !== "cancelled" && (
+            <Can code="finance.edit_invoice">
+              <Link href={`/dashboard/invoices/${invoice.id}/edit`} className={buttonClass("secondary")}>
+                <Pencil className="h-4 w-4" aria-hidden="true" />
+                Edit
+              </Link>
+            </Can>
+          )}
+          {isDraft && (
+            <Can code="finance.edit_invoice">
+              <Button
+                disabled={issue.isPending}
+                onClick={() => {
+                  if (window.confirm(`Issue ${invoice.reference}? Its lines can no longer be changed.`)) issue.mutate();
+                }}
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                {issue.isPending ? "Issuing..." : "Issue invoice"}
+              </Button>
+            </Can>
+          )}
+          {payable && (
             <Can code="finance.record_payment">
               <Button onClick={openPayment}>
                 <CreditCard className="h-4 w-4" aria-hidden="true" />
@@ -277,7 +322,14 @@ export default function InvoiceDetailPage() {
               ) : (
                 <p className="text-gray-400">No address on file</p>
               )}
-              {invoice.project_name && <p className="pt-2 text-gray-600">System: {invoice.project_name}</p>}
+              {invoice.project && invoice.project_name && (
+                <p className="pt-2 text-gray-600">
+                  System:{" "}
+                  <Link href={`/dashboard/projects/${invoice.project}`} className="text-info hover:underline">
+                    {invoice.project_name}
+                  </Link>
+                </p>
+              )}
             </div>
           </div>
         </Card>
@@ -351,7 +403,7 @@ export default function InvoiceDetailPage() {
         icon={CreditCard}
         title="Payments"
         action={
-          open ? (
+          payable ? (
             <Can code="finance.record_payment">
               <Button variant="secondary" size="sm" onClick={openPayment}>
                 Record payment
@@ -408,7 +460,11 @@ export default function InvoiceDetailPage() {
           <div className="px-4 py-6">
             <p className="font-medium text-ink">No payments recorded yet.</p>
             <p className="text-[14px] text-muted">
-              {invoice.status === "cancelled" ? "This invoice was cancelled." : "This invoice is still unpaid."}
+              {invoice.status === "cancelled"
+                ? "This invoice was cancelled."
+                : isDraft
+                  ? "Issue this invoice to start recording payments."
+                  : "This invoice is still unpaid."}
             </p>
           </div>
         ) : (
@@ -447,21 +503,42 @@ export default function InvoiceDetailPage() {
 
       {open && (
         <div className="flex flex-wrap justify-end gap-2">
-          {canCancel && (
-            <Button
-              variant="secondary"
-              className="text-red-600"
-              disabled={cancel.isPending}
-              onClick={() => {
-                if (window.confirm(`Cancel ${invoice.reference}? It will stay on record as cancelled.`)) cancel.mutate();
-              }}
-            >
-              Cancel invoice
-            </Button>
+          {isDraft && (
+            <Can code="finance.delete_invoice">
+              <Button
+                variant="secondary"
+                className="text-red-600"
+                disabled={remove.isPending}
+                onClick={() => {
+                  if (window.confirm(`Delete draft ${invoice.reference}? This cannot be undone.`)) remove.mutate();
+                }}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Delete draft
+              </Button>
+            </Can>
           )}
-          <Button variant="success" onClick={openPayment}>
-            Mark as paid
-          </Button>
+          {canCancel && (
+            <Can code="finance.edit_invoice">
+              <Button
+                variant="secondary"
+                className="text-red-600"
+                disabled={cancel.isPending}
+                onClick={() => {
+                  if (window.confirm(`Cancel ${invoice.reference}? It will stay on record as cancelled.`)) cancel.mutate();
+                }}
+              >
+                Cancel invoice
+              </Button>
+            </Can>
+          )}
+          {payable && (
+            <Can code="finance.record_payment">
+              <Button variant="success" onClick={openPayment}>
+                Mark as paid
+              </Button>
+            </Can>
+          )}
         </div>
       )}
     </div>
