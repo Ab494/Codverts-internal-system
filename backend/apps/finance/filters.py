@@ -10,7 +10,7 @@ class InvoiceFilter(filters.FilterSet):
 
     class Meta:
         model = Invoice
-        fields = ["status", "client", "project", "invoice_type"]
+        fields = ["status", "client", "project", "invoice_type", "plan"]
 
     def filter_unlinked(self, queryset, name, value):
         if value is None:

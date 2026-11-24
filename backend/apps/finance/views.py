@@ -1,3 +1,4 @@
+from django.db import transaction
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
 from rest_framework.decorators import action
@@ -6,14 +7,15 @@ from rest_framework.response import Response
 from apps.accounts.permissions import ModuleRolePermission
 
 from .filters import InvoiceFilter
-from .models import Invoice, InvoiceItem, Payment
+from .models import Invoice, InvoiceItem, Payment, RenewalPlan
 from .pagination import InvoicePagination
-from .services import refresh_overdue
+from .services import add_year, generate_due, generate_renewal, refresh_overdue
 from .serializers import (
     InvoiceDetailSerializer,
     InvoiceItemSerializer,
     InvoiceListSerializer,
     PaymentSerializer,
+    RenewalPlanSerializer,
 )
 
 
@@ -59,7 +61,16 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     def perform_destroy(self, instance):
         if instance.status != Invoice.Status.DRAFT:
             raise ValidationError("Only draft invoices can be deleted. Cancel an issued invoice instead.")
+        plan, start, amount = instance.plan, instance.period_start, instance.subtotal
         instance.delete()
+        if plan is not None and start is not None:
+            # Deleting a draft renewal re-opens its year, so the plan can generate it again.
+            with transaction.atomic():
+                plan = RenewalPlan.objects.select_for_update().get(pk=plan.pk)
+                if plan.next_renewal_date == add_year(start):
+                    plan.next_renewal_date = start
+                    plan.annual_amount = amount
+                    plan.save(update_fields=["next_renewal_date", "annual_amount", "updated_at"])
 
     @action(detail=True, methods=["post"])
     def issue(self, request, pk=None):
@@ -130,3 +141,53 @@ class PaymentViewSet(viewsets.ModelViewSet):
         invoice = instance.invoice
         instance.delete()
         invoice.refresh_status()
+
+
+class RenewalPlanViewSet(viewsets.ModelViewSet):
+    queryset = RenewalPlan.objects.select_related("client", "project", "source_invoice").prefetch_related("invoices")
+    serializer_class = RenewalPlanSerializer
+    permission_classes = [ModuleRolePermission]
+    module = "finance"
+    action_codes = {
+        "list": ("finance.access_invoices",),
+        "retrieve": ("finance.access_invoices",),
+        "create": "finance.edit_invoice",
+        "update": "finance.edit_invoice",
+        "partial_update": "finance.edit_invoice",
+        "destroy": "finance.delete_invoice",
+        "generate": "finance.edit_invoice",
+        "generate_due": "finance.edit_invoice",
+    }
+    pagination_class = InvoicePagination
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ["status", "client", "project"]
+    search_fields = ["name", "client__name"]
+    ordering_fields = ["next_renewal_date", "name", "annual_amount", "status"]
+    ordering = ["next_renewal_date"]
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    def perform_destroy(self, instance):
+        if instance.invoices.exists():
+            raise ValidationError("This plan has renewal invoices. End it instead of deleting it.")
+        instance.delete()
+
+    @action(detail=True, methods=["post"])
+    def generate(self, request, pk=None):
+        """Generate the next renewal draft now, even before the notice window (up to a year ahead)."""
+        plan = self.get_object()
+        invoice = generate_renewal(plan.pk, force=True)
+        if invoice is None:
+            if plan.status != RenewalPlan.Status.ACTIVE:
+                raise ValidationError("Only an active plan can generate invoices.")
+            raise ValidationError("The next renewal is more than a year away.")
+        return Response(InvoiceDetailSerializer(invoice, context={"request": request}).data, status=201)
+
+    @action(detail=False, methods=["post"], url_path="generate-due")
+    def generate_due(self, request):
+        """Generate every renewal that is inside its notice window."""
+        created = generate_due()
+        return Response(
+            {"generated": [{"id": i.id, "reference": i.reference, "plan": i.plan_id} for i in created]}
+        )

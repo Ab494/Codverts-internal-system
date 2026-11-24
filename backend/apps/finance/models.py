@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from apps.clients.models import Client
@@ -21,6 +22,7 @@ class Invoice(models.Model):
         NEW_SYSTEM = "new_system", "New system"
         UPGRADE = "upgrade", "Upgrade"
         SERVER_RENEWAL = "server_renewal", "Server renewal"
+        ANNUAL_RENEWAL = "annual_renewal", "Annual renewal"
         OTHER = "other", "Other"
 
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="invoices")
@@ -35,6 +37,11 @@ class Invoice(models.Model):
     invoice_type = models.CharField(
         max_length=20, choices=InvoiceType.choices, default=InvoiceType.OTHER
     )
+    plan = models.ForeignKey(
+        "RenewalPlan", null=True, blank=True, on_delete=models.SET_NULL, related_name="invoices"
+    )
+    period_start = models.DateField(null=True, blank=True)
+    period_end = models.DateField(null=True, blank=True)
     issue_date = models.DateField()
     due_date = models.DateField()
     tax_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
@@ -167,3 +174,59 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"KES {self.amount} on {self.invoice.reference}"
+
+
+class RenewalPlan(models.Model):
+    """A flat yearly fee billed to a client, usually for a large custom system."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        PAUSED = "paused", "Paused"
+        ENDED = "ended", "Ended"
+
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="renewal_plans")
+    project = models.ForeignKey(
+        Project, null=True, blank=True, on_delete=models.SET_NULL, related_name="renewal_plans"
+    )
+    source_invoice = models.OneToOneField(
+        Invoice, null=True, blank=True, on_delete=models.SET_NULL, related_name="started_plan"
+    )
+    name = models.CharField(max_length=150)
+    annual_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+        help_text="The fee for the next renewal, before tax.",
+    )
+    increase_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+        help_text="Added to the fee after each renewal invoice is generated.",
+    )
+    tax_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+    )
+    covered_modules = models.TextField(blank=True, help_text="Printed on each renewal invoice, e.g. POS, Reports.")
+    next_renewal_date = models.DateField(help_text="Start of the next service year.")
+    notice_days = models.PositiveSmallIntegerField(
+        default=30,
+        validators=[MaxValueValidator(120)],
+        help_text="How many days before the renewal date the draft invoice is generated.",
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["next_renewal_date"]
+
+    def __str__(self):
+        return self.name
