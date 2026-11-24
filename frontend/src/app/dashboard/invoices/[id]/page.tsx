@@ -15,6 +15,7 @@ import {
   MapPin,
   Pencil,
   Phone,
+  Plus,
   Printer,
   Receipt,
   Send,
@@ -30,9 +31,17 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchClient } from "@/lib/clients-api";
 import { cn } from "@/lib/cn";
 import { firstError } from "@/lib/errors";
-import { cancelInvoice, deleteInvoice, fetchInvoice, issueInvoice, recordPayment } from "@/lib/finance-api";
+import {
+  addInvoiceItem,
+  cancelInvoice,
+  deleteInvoice,
+  fetchInvoice,
+  issueInvoice,
+  recordPayment,
+} from "@/lib/finance-api";
 import { formatDate } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/invoice-labels";
+import { CORE_MODULES } from "@/lib/project-parts-api";
 import { useCan } from "@/lib/use-can";
 
 type Tab = "overview" | "items" | "payments";
@@ -146,6 +155,11 @@ export default function InvoiceDetailPage() {
   const [reference, setReference] = useState("");
   const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState("");
+  const [showItem, setShowItem] = useState(false);
+  const [itemDesc, setItemDesc] = useState("");
+  const [itemModule, setItemModule] = useState("");
+  const [itemQty, setItemQty] = useState("1");
+  const [itemPrice, setItemPrice] = useState("0");
 
   // Open on the tab named in the link (#items, #payments).
   useEffect(() => {
@@ -214,6 +228,26 @@ export default function InvoiceDetailPage() {
     onError: (err) => setError(firstError(err)),
   });
 
+  const addItem = useMutation({
+    mutationFn: () =>
+      addInvoiceItem(id, {
+        description: itemDesc.trim(),
+        module: itemModule.trim(),
+        quantity: itemQty,
+        unit_price: itemPrice,
+      }),
+    onSuccess: () => {
+      refresh();
+      setShowItem(false);
+      setItemDesc("");
+      setItemModule("");
+      setItemQty("1");
+      setItemPrice("0");
+      setError("");
+    },
+    onError: (err) => setError(firstError(err)),
+  });
+
   if (isLoading) {
     return (
       <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
@@ -230,6 +264,7 @@ export default function InvoiceDetailPage() {
   const payable = open && !isDraft;
   const canCancel = payable && Number(invoice.amount_paid) === 0 && can("finance.edit_invoice");
   const canDelete = isDraft && can("finance.delete_invoice");
+  const canAddItem = can("finance.edit_invoice") && (isDraft || (open && Number(invoice.amount_paid) === 0));
   const balance = Number(invoice.balance_due);
   const note = dueNote(invoice.status, invoice.due_date);
   const contacts = clientDetail?.contacts ?? [];
@@ -477,7 +512,80 @@ export default function InvoiceDetailPage() {
       )}
 
       {tab === "items" && (
-        <Card icon={List} title="Invoice items">
+        <Card
+          icon={List}
+          title="Invoice items"
+          action={
+            canAddItem && !showItem ? (
+              <Button size="sm" onClick={() => setShowItem(true)}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Add item
+              </Button>
+            ) : undefined
+          }
+        >
+          {showItem && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setError("");
+                addItem.mutate();
+              }}
+              className="space-y-3 border-b border-line bg-gray-50/60 p-4"
+            >
+              {!isDraft && (
+                <p className="rounded-control bg-amber-50 px-3 py-2 text-[14px] text-amber-800">
+                  This invoice has been issued. Adding an item increases the total the client was billed.
+                </p>
+              )}
+              <datalist id="invoice-item-modules">
+                {CORE_MODULES.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+              <div className="grid gap-3 sm:grid-cols-[1fr_12rem_6rem_9rem]">
+                <Field label="Description">
+                  <Input required value={itemDesc} onChange={(e) => setItemDesc(e.target.value)} />
+                </Field>
+                <Field label="Module">
+                  <Input
+                    list="invoice-item-modules"
+                    placeholder="Optional"
+                    value={itemModule}
+                    onChange={(e) => setItemModule(e.target.value)}
+                  />
+                </Field>
+                <Field label="Qty">
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    required
+                    value={itemQty}
+                    onChange={(e) => setItemQty(e.target.value)}
+                  />
+                </Field>
+                <Field label="Unit price (KES)">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={itemPrice}
+                    onChange={(e) => setItemPrice(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setShowItem(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={addItem.isPending}>
+                  {addItem.isPending ? "Adding..." : "Add item"}
+                </Button>
+              </div>
+            </form>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[15px]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
@@ -515,7 +623,8 @@ export default function InvoiceDetailPage() {
           title="Payments"
           action={
             payable && can("finance.record_payment") ? (
-              <Button variant="secondary" size="sm" onClick={openPayment}>
+              <Button size="sm" onClick={openPayment}>
+                <CreditCard className="h-4 w-4" aria-hidden="true" />
                 Record payment
               </Button>
             ) : undefined
@@ -590,6 +699,12 @@ export default function InvoiceDetailPage() {
                     ? "Issue this invoice to start recording payments."
                     : "This invoice is still unpaid."}
               </p>
+              {payable && can("finance.record_payment") && (
+                <Button className="mt-3" onClick={openPayment}>
+                  <CreditCard className="h-4 w-4" aria-hidden="true" />
+                  Record payment
+                </Button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">

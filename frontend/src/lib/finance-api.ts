@@ -74,3 +74,11 @@ export async function updateInvoice(id: number, payload: Partial<CreateInvoicePa
 export async function deleteInvoice(id: number) {
   await apiClient.delete(`/invoices/${id}/`);
 }
+
+export async function addInvoiceItem(
+  id: number,
+  item: { description: string; module?: string; quantity: string; unit_price: string },
+) {
+  const { data } = await apiClient.post<InvoiceDetail>(`/invoices/${id}/items/`, item);
+  return data;
+}
