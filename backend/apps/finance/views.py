@@ -6,11 +6,12 @@ from rest_framework.response import Response
 from apps.accounts.permissions import ModuleRolePermission
 
 from .filters import InvoiceFilter
-from .models import Invoice, Payment
+from .models import Invoice, InvoiceItem, Payment
 from .pagination import InvoicePagination
 from .services import refresh_overdue
 from .serializers import (
     InvoiceDetailSerializer,
+    InvoiceItemSerializer,
     InvoiceListSerializer,
     PaymentSerializer,
 )
@@ -31,6 +32,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         "destroy": "finance.delete_invoice",
         "issue": "finance.edit_invoice",
         "cancel": "finance.edit_invoice",
+        "add_item": "finance.edit_invoice",
     }
     pagination_class = InvoicePagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
@@ -79,6 +81,33 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         invoice.status = Invoice.Status.CANCELLED
         invoice.save(update_fields=["status", "updated_at"])
         return Response(self.get_serializer(invoice).data)
+
+    @action(detail=True, methods=["post"], url_path="items")
+    def add_item(self, request, pk=None):
+        """Append one line. Allowed on a draft, or on an issued invoice while nothing has been paid."""
+        invoice = self.get_object()
+        if invoice.status == Invoice.Status.CANCELLED:
+            raise ValidationError("A cancelled invoice cannot be changed.")
+        if invoice.status == Invoice.Status.PAID or invoice.amount_paid > 0:
+            raise ValidationError("Items cannot be added once a payment has been recorded.")
+        serializer = InvoiceItemSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        if data["quantity"] <= 0:
+            raise ValidationError({"quantity": "Quantity must be greater than zero."})
+        if data["unit_price"] < 0:
+            raise ValidationError({"unit_price": "The price cannot be negative."})
+        last = invoice.items.order_by("-sort_order").first()
+        InvoiceItem.objects.create(
+            invoice=invoice,
+            description=data["description"],
+            module=data.get("module", ""),
+            quantity=data["quantity"],
+            unit_price=data["unit_price"],
+            sort_order=(last.sort_order + 1) if last else 0,
+        )
+        invoice = self.get_queryset().get(pk=invoice.pk)
+        return Response(self.get_serializer(invoice).data, status=201)
 
 
 class PaymentViewSet(viewsets.ModelViewSet):
