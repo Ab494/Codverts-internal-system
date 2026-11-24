@@ -132,7 +132,7 @@ export interface ProjectDetail extends Project {
   created_at: string;
 }
 
-export type InvoiceType = "new_system" | "upgrade" | "server_renewal" | "other";
+export type InvoiceType = "new_system" | "upgrade" | "server_renewal" | "annual_renewal" | "other";
 
 export interface InvoiceItem {
   id?: number;

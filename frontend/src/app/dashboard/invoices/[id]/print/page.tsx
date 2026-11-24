@@ -68,6 +68,14 @@ function InvoiceDocument({ invoice, contact }: { invoice: InvoiceDetail; contact
             <dd className="text-right font-medium">
               {INVOICE_TYPE_LABELS[invoice.invoice_type] ?? invoice.invoice_type}
             </dd>
+            {invoice.period_start && invoice.period_end && (
+              <>
+                <dt className="text-gray-600">Service period</dt>
+                <dd className="text-right font-medium">
+                  {formatDate(invoice.period_start)} to {formatDate(invoice.period_end)}
+                </dd>
+              </>
+            )}
             {invoice.project_name && (
               <>
                 <dt className="text-gray-600">System</dt>

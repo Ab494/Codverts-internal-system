@@ -4,7 +4,7 @@ import { Can } from "@/components/can";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Plus, Search } from "lucide-react";
+import { Plus, Repeat, Search } from "lucide-react";
 import { fetchInvoices } from "@/lib/finance-api";
 import { formatDate, formatMoney } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/invoice-labels";
@@ -90,12 +90,18 @@ export default function InvoicesPage() {
             <h1 className="text-[19px] font-semibold text-ink">Invoices register</h1>
             <p className="text-[14px] text-muted">Every invoice with its status and balance.</p>
           </div>
-          <Can code="finance.create_invoice">
-            <Link href="/dashboard/invoices/new" className={buttonClass("primary")}>
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              New invoice
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/dashboard/invoices/renewals" className={buttonClass("secondary")}>
+              <Repeat className="h-4 w-4" aria-hidden="true" />
+              Upcoming renewals
             </Link>
-          </Can>
+            <Can code="finance.create_invoice">
+              <Link href="/dashboard/invoices/new" className={buttonClass("primary")}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                New invoice
+              </Link>
+            </Can>
+          </div>
         </header>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">

@@ -4,5 +4,6 @@ export const INVOICE_TYPE_LABELS: Record<InvoiceType, string> = {
   new_system: "New system",
   upgrade: "Upgrade",
   server_renewal: "Server renewal",
+  annual_renewal: "Annual renewal",
   other: "Other",
 };

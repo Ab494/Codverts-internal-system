@@ -43,8 +43,9 @@ import { formatDate } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/invoice-labels";
 import { CORE_MODULES } from "@/lib/project-parts-api";
 import { useCan } from "@/lib/use-can";
+import { RenewalPanel } from "@/components/renewal-panel";
 
-type Tab = "overview" | "items" | "payments";
+type Tab = "overview" | "items" | "payments" | "renewal";
 
 /** "KES 16,000", with cents only when there are any. */
 const kes = (v: string | number) => {
@@ -164,7 +165,7 @@ export default function InvoiceDetailPage() {
   // Open on the tab named in the link (#items, #payments).
   useEffect(() => {
     const h = window.location.hash.replace("#", "");
-    if (h === "items" || h === "payments") setTab(h);
+    if (h === "items" || h === "payments" || h === "renewal") setTab(h);
   }, []);
 
   function selectTab(next: Tab) {
@@ -274,6 +275,7 @@ export default function InvoiceDetailPage() {
     { key: "overview", label: "Overview" },
     { key: "items", label: `Items (${invoice.items.length})` },
     { key: "payments", label: `Payments (${invoice.payments.length})` },
+    { key: "renewal", label: "Renewal" },
   ];
 
   function openPayment() {
@@ -320,12 +322,6 @@ export default function InvoiceDetailPage() {
             >
               <Send className="h-4 w-4" aria-hidden="true" />
               {issue.isPending ? "Issuing..." : "Issue invoice"}
-            </Button>
-          )}
-          {payable && can("finance.record_payment") && (
-            <Button onClick={openPayment}>
-              <CreditCard className="h-4 w-4" aria-hidden="true" />
-              Record payment
             </Button>
           )}
           {(canCancel || canDelete) && (
@@ -617,6 +613,8 @@ export default function InvoiceDetailPage() {
         </Card>
       )}
 
+      {tab === "renewal" && <RenewalPanel invoice={invoice} />}
+
       {tab === "payments" && (
         <Card
           icon={CreditCard}
@@ -699,12 +697,6 @@ export default function InvoiceDetailPage() {
                     ? "Issue this invoice to start recording payments."
                     : "This invoice is still unpaid."}
               </p>
-              {payable && can("finance.record_payment") && (
-                <Button className="mt-3" onClick={openPayment}>
-                  <CreditCard className="h-4 w-4" aria-hidden="true" />
-                  Record payment
-                </Button>
-              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
