@@ -1,7 +1,6 @@
 "use client";
 
-import { Can } from "@/components/can";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,10 +28,14 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchClient } from "@/lib/clients-api";
+import { cn } from "@/lib/cn";
 import { firstError } from "@/lib/errors";
 import { cancelInvoice, deleteInvoice, fetchInvoice, issueInvoice, recordPayment } from "@/lib/finance-api";
 import { formatDate } from "@/lib/format";
 import { INVOICE_TYPE_LABELS } from "@/lib/invoice-labels";
+import { useCan } from "@/lib/use-can";
+
+type Tab = "overview" | "items" | "payments";
 
 /** "KES 16,000", with cents only when there are any. */
 const kes = (v: string | number) => {
@@ -99,17 +102,61 @@ function Stat({ icon: Icon, label, children }: { icon: LucideIcon; label: string
   );
 }
 
+const MENU_ITEM = "flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-[15px] hover:bg-gray-100";
+
+function MoreMenu({ children }: { children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function onDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, []);
+
+  return (
+    <div className="relative" ref={ref}>
+      <Button variant="secondary" aria-label="More actions" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        •••
+      </Button>
+      {open && (
+        <div
+          className="absolute right-0 z-20 mt-2 w-52 rounded-card border border-line bg-surface p-1 shadow-lg"
+          onClick={() => setOpen(false)}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function InvoiceDetailPage() {
   const params = useParams();
   const id = Number(params.id);
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { can } = useCan();
+  const [tab, setTab] = useState<Tab>("overview");
   const [showPayment, setShowPayment] = useState(false);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("mpesa");
   const [reference, setReference] = useState("");
   const [paidOn, setPaidOn] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState("");
+
+  // Open on the tab named in the link (#items, #payments).
+  useEffect(() => {
+    const h = window.location.hash.replace("#", "");
+    if (h === "items" || h === "payments") setTab(h);
+  }, []);
+
+  function selectTab(next: Tab) {
+    setTab(next);
+    window.history.replaceState(null, "", `#${next}`);
+  }
 
   const { data: invoice, isLoading, isError } = useQuery({
     queryKey: ["invoice", id],
@@ -181,17 +228,25 @@ export default function InvoiceDetailPage() {
   const isDraft = invoice.status === "draft";
   const open = invoice.status !== "paid" && invoice.status !== "cancelled";
   const payable = open && !isDraft;
-  const canCancel = payable && Number(invoice.amount_paid) === 0;
+  const canCancel = payable && Number(invoice.amount_paid) === 0 && can("finance.edit_invoice");
+  const canDelete = isDraft && can("finance.delete_invoice");
   const balance = Number(invoice.balance_due);
   const note = dueNote(invoice.status, invoice.due_date);
   const contacts = clientDetail?.contacts ?? [];
   const primary = contacts.find((c) => c.is_primary) ?? contacts[0];
 
+  const tabs: { key: Tab; label: string }[] = [
+    { key: "overview", label: "Overview" },
+    { key: "items", label: `Items (${invoice.items.length})` },
+    { key: "payments", label: `Payments (${invoice.payments.length})` },
+  ];
+
   function openPayment() {
     setAmount(balance.toFixed(2));
     setError("");
     setShowPayment(true);
-    setTimeout(() => document.getElementById("record-payment")?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+    selectTab("payments");
+    setTimeout(() => document.getElementById("record-payment")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   }
 
   function submitPayment(e: React.FormEvent) {
@@ -215,34 +270,57 @@ export default function InvoiceDetailPage() {
             <Printer className="h-4 w-4" aria-hidden="true" />
             Print / Save as PDF
           </Link>
-          {invoice.status !== "cancelled" && (
-            <Can code="finance.edit_invoice">
-              <Link href={`/dashboard/invoices/${invoice.id}/edit`} className={buttonClass("secondary")}>
-                <Pencil className="h-4 w-4" aria-hidden="true" />
-                Edit
-              </Link>
-            </Can>
+          {invoice.status !== "cancelled" && can("finance.edit_invoice") && (
+            <Link href={`/dashboard/invoices/${invoice.id}/edit`} className={buttonClass("secondary")}>
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              Edit
+            </Link>
           )}
-          {isDraft && (
-            <Can code="finance.edit_invoice">
-              <Button
-                disabled={issue.isPending}
-                onClick={() => {
-                  if (window.confirm(`Issue ${invoice.reference}? Its lines can no longer be changed.`)) issue.mutate();
-                }}
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                {issue.isPending ? "Issuing..." : "Issue invoice"}
-              </Button>
-            </Can>
+          {isDraft && can("finance.edit_invoice") && (
+            <Button
+              disabled={issue.isPending}
+              onClick={() => {
+                if (window.confirm(`Issue ${invoice.reference}? Its lines can no longer be changed.`)) issue.mutate();
+              }}
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              {issue.isPending ? "Issuing..." : "Issue invoice"}
+            </Button>
           )}
-          {payable && (
-            <Can code="finance.record_payment">
-              <Button onClick={openPayment}>
-                <CreditCard className="h-4 w-4" aria-hidden="true" />
-                Record payment
-              </Button>
-            </Can>
+          {payable && can("finance.record_payment") && (
+            <Button onClick={openPayment}>
+              <CreditCard className="h-4 w-4" aria-hidden="true" />
+              Record payment
+            </Button>
+          )}
+          {(canCancel || canDelete) && (
+            <MoreMenu>
+              {canCancel && (
+                <button
+                  type="button"
+                  className={cn(MENU_ITEM, "text-red-600")}
+                  disabled={cancel.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Cancel ${invoice.reference}? It will stay on record as cancelled.`)) cancel.mutate();
+                  }}
+                >
+                  Cancel invoice
+                </button>
+              )}
+              {canDelete && (
+                <button
+                  type="button"
+                  className={cn(MENU_ITEM, "text-red-600")}
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Delete draft ${invoice.reference}? This cannot be undone.`)) remove.mutate();
+                  }}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  Delete draft
+                </button>
+              )}
+            </MoreMenu>
           )}
         </div>
       </div>
@@ -287,259 +365,257 @@ export default function InvoiceDetailPage() {
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-[3fr_2fr] lg:items-start">
-        <Card icon={User} title="Client information">
-          <div className="grid gap-5 p-4 sm:grid-cols-2">
-            <div className="space-y-1.5 text-[15px]">
-              <p className="text-[13px] text-muted">Company</p>
-              <p className="text-[16px] font-semibold text-ink">{invoice.client_name}</p>
-              {primary && (
-                <p className="text-gray-600">
-                  Attn: {`${primary.first_name} ${primary.last_name}`.trim()}
-                  {primary.job_title ? `, ${primary.job_title}` : ""}
-                </p>
-              )}
-              {invoice.client_email && (
-                <p className="flex items-center gap-2 text-gray-700">
-                  <Mail className="h-4 w-4 text-gray-400" aria-hidden="true" />
-                  {invoice.client_email}
-                </p>
-              )}
-              {invoice.client_phone && (
-                <p className="flex items-center gap-2 text-gray-700">
-                  <Phone className="h-4 w-4 text-gray-400" aria-hidden="true" />
-                  {invoice.client_phone}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5 border-line text-[15px] sm:border-l sm:pl-5">
-              <p className="flex items-center gap-2 text-[13px] text-muted">
-                <MapPin className="h-4 w-4 text-gray-400" aria-hidden="true" />
-                Billing address
-              </p>
-              {invoice.client_address ? (
-                <p className="whitespace-pre-line text-gray-700">{invoice.client_address}</p>
-              ) : (
-                <p className="text-gray-400">No address on file</p>
-              )}
-              {invoice.project && invoice.project_name && (
-                <p className="pt-2 text-gray-600">
-                  System:{" "}
-                  <Link href={`/dashboard/projects/${invoice.project}`} className="text-info hover:underline">
-                    {invoice.project_name}
-                  </Link>
-                </p>
-              )}
-            </div>
-          </div>
-        </Card>
-
-        <Card icon={Receipt} title="Invoice summary">
-          <dl className="divide-y divide-line text-[15px]">
-            <div className="flex justify-between px-4 py-2">
-              <dt className="text-gray-600">Subtotal</dt>
-              <dd className="tabular-nums">{kes(invoice.subtotal)}</dd>
-            </div>
-            <div className="flex justify-between px-4 py-2">
-              <dt className="text-gray-600">Discount ({Number(invoice.discount_percent)}%)</dt>
-              <dd className="tabular-nums">{kes(invoice.discount_amount)}</dd>
-            </div>
-            <div className="flex justify-between px-4 py-2">
-              <dt className="text-gray-600">Tax ({Number(invoice.tax_percent)}%)</dt>
-              <dd className="tabular-nums">{kes(invoice.tax_amount)}</dd>
-            </div>
-            <div className="flex justify-between bg-brand-50 px-4 py-2.5 text-[17px] font-semibold text-ink">
-              <dt>Total</dt>
-              <dd className="tabular-nums">{kes(invoice.total)}</dd>
-            </div>
-            {Number(invoice.amount_paid) > 0 && (
-              <>
-                <div className="flex justify-between px-4 py-2">
-                  <dt className="text-gray-600">Paid</dt>
-                  <dd className="tabular-nums">{kes(invoice.amount_paid)}</dd>
-                </div>
-                <div className="flex justify-between px-4 py-2 font-semibold">
-                  <dt>Balance due</dt>
-                  <dd className="tabular-nums">{kes(invoice.balance_due)}</dd>
-                </div>
-              </>
+      <div role="tablist" className="flex gap-6 overflow-x-auto border-b border-line">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => selectTab(t.key)}
+            className={cn(
+              "-mb-px whitespace-nowrap border-b-2 px-1 pb-2.5 pt-1 text-[15px] transition-colors",
+              tab === t.key ? "border-danger font-medium text-ink" : "border-transparent text-muted hover:text-ink",
             )}
-          </dl>
-        </Card>
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
-      <Card icon={List} title="Invoice items">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-[15px]">
-            <thead className="border-b border-line bg-gray-50 text-gray-600">
-              <tr>
-                <th className="w-12 px-4 py-2.5 font-medium">#</th>
-                <th className="px-4 py-2.5 font-medium">Description</th>
-                <th className="px-4 py-2.5 font-medium">Module</th>
-                <th className="px-4 py-2.5 text-right font-medium">Qty</th>
-                <th className="px-4 py-2.5 text-right font-medium">Unit price</th>
-                <th className="px-4 py-2.5 text-right font-medium">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoice.items.map((item, idx) => (
-                <tr key={item.id ?? idx} className="border-b border-line last:border-0 even:bg-gray-50/60">
-                  <td className="px-4 py-2.5 text-gray-500">{idx + 1}</td>
-                  <td className="px-4 py-2.5 text-ink">{item.description}</td>
-                  <td className="px-4 py-2.5 text-gray-600">{item.module || "-"}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums">{Number(item.quantity)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums text-gray-600">{kes(item.unit_price)}</td>
-                  <td className="px-4 py-2.5 text-right tabular-nums font-medium text-ink">
-                    {kes(item.line_total ?? 0)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      {error && <p className="text-[15px] text-red-600">{error}</p>}
 
-      <Card
-        icon={CreditCard}
-        title="Payments"
-        action={
-          payable ? (
-            <Can code="finance.record_payment">
-              <Button variant="secondary" size="sm" onClick={openPayment}>
-                Record payment
-              </Button>
-            </Can>
-          ) : undefined
-        }
-      >
-        {showPayment && (
-          <form id="record-payment" onSubmit={submitPayment} className="space-y-3 border-b border-line bg-gray-50/60 p-4">
-            <div className="grid gap-3 sm:grid-cols-4">
-              <Field label="Amount (KES)">
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  required
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                />
-              </Field>
-              <Field label="Method">
-                <Select value={method} onChange={(e) => setMethod(e.target.value)}>
-                  {Object.entries(METHODS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="Reference">
-                <Input
-                  placeholder="e.g. M-Pesa code"
-                  value={reference}
-                  onChange={(e) => setReference(e.target.value)}
-                />
-              </Field>
-              <Field label="Paid on">
-                <Input type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
-              </Field>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setShowPayment(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={payment.isPending}>
-                {payment.isPending ? "Saving..." : "Save payment"}
-              </Button>
-            </div>
-          </form>
-        )}
+      {tab === "overview" && (
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-[3fr_2fr] lg:items-start">
+            <Card icon={User} title="Client information">
+              <div className="grid gap-5 p-4 sm:grid-cols-2">
+                <div className="space-y-1.5 text-[15px]">
+                  <p className="text-[13px] text-muted">Company</p>
+                  <p className="text-[16px] font-semibold text-ink">{invoice.client_name}</p>
+                  {primary && (
+                    <p className="text-gray-600">
+                      Attn: {`${primary.first_name} ${primary.last_name}`.trim()}
+                      {primary.job_title ? `, ${primary.job_title}` : ""}
+                    </p>
+                  )}
+                  {invoice.client_email && (
+                    <p className="flex items-center gap-2 text-gray-700">
+                      <Mail className="h-4 w-4 text-gray-400" aria-hidden="true" />
+                      {invoice.client_email}
+                    </p>
+                  )}
+                  {invoice.client_phone && (
+                    <p className="flex items-center gap-2 text-gray-700">
+                      <Phone className="h-4 w-4 text-gray-400" aria-hidden="true" />
+                      {invoice.client_phone}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-1.5 border-line text-[15px] sm:border-l sm:pl-5">
+                  <p className="flex items-center gap-2 text-[13px] text-muted">
+                    <MapPin className="h-4 w-4 text-gray-400" aria-hidden="true" />
+                    Billing address
+                  </p>
+                  {invoice.client_address ? (
+                    <p className="whitespace-pre-line text-gray-700">{invoice.client_address}</p>
+                  ) : (
+                    <p className="text-gray-400">No address on file</p>
+                  )}
+                  {invoice.project && invoice.project_name && (
+                    <p className="pt-2 text-gray-600">
+                      System:{" "}
+                      <Link href={`/dashboard/projects/${invoice.project}`} className="text-info hover:underline">
+                        {invoice.project_name}
+                      </Link>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </Card>
 
-        {invoice.payments.length === 0 ? (
-          <div className="px-4 py-6">
-            <p className="font-medium text-ink">No payments recorded yet.</p>
-            <p className="text-[14px] text-muted">
-              {invoice.status === "cancelled"
-                ? "This invoice was cancelled."
-                : isDraft
-                  ? "Issue this invoice to start recording payments."
-                  : "This invoice is still unpaid."}
-            </p>
+            <Card icon={Receipt} title="Invoice summary">
+              <dl className="divide-y divide-line text-[15px]">
+                <div className="flex justify-between px-4 py-2">
+                  <dt className="text-gray-600">Subtotal</dt>
+                  <dd className="tabular-nums">{kes(invoice.subtotal)}</dd>
+                </div>
+                <div className="flex justify-between px-4 py-2">
+                  <dt className="text-gray-600">Discount ({Number(invoice.discount_percent)}%)</dt>
+                  <dd className="tabular-nums">{kes(invoice.discount_amount)}</dd>
+                </div>
+                <div className="flex justify-between px-4 py-2">
+                  <dt className="text-gray-600">Tax ({Number(invoice.tax_percent)}%)</dt>
+                  <dd className="tabular-nums">{kes(invoice.tax_amount)}</dd>
+                </div>
+                <div className="flex justify-between bg-brand-50 px-4 py-2.5 text-[17px] font-semibold text-ink">
+                  <dt>Total</dt>
+                  <dd className="tabular-nums">{kes(invoice.total)}</dd>
+                </div>
+                {Number(invoice.amount_paid) > 0 && (
+                  <>
+                    <div className="flex justify-between px-4 py-2">
+                      <dt className="text-gray-600">Paid</dt>
+                      <dd className="tabular-nums">{kes(invoice.amount_paid)}</dd>
+                    </div>
+                    <div className="flex justify-between px-4 py-2 font-semibold">
+                      <dt>Balance due</dt>
+                      <dd className="tabular-nums">{kes(invoice.balance_due)}</dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+            </Card>
           </div>
-        ) : (
+
+          {invoice.notes && (
+            <Card icon={FileText} title="Notes">
+              <p className="whitespace-pre-line px-4 py-3 text-[15px] text-gray-700">{invoice.notes}</p>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {tab === "items" && (
+        <Card icon={List} title="Invoice items">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[15px]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium">Date</th>
-                  <th className="px-4 py-2.5 font-medium">Method</th>
-                  <th className="px-4 py-2.5 font-medium">Reference</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+                  <th className="w-12 px-4 py-2.5 font-medium">#</th>
+                  <th className="px-4 py-2.5 font-medium">Description</th>
+                  <th className="px-4 py-2.5 font-medium">Module</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Qty</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Unit price</th>
+                  <th className="px-4 py-2.5 text-right font-medium">Total</th>
                 </tr>
               </thead>
               <tbody>
-                {invoice.payments.map((p) => (
-                  <tr key={p.id} className="border-b border-line last:border-0 even:bg-gray-50/60">
-                    <td className="px-4 py-2.5 text-gray-600">{formatDate(p.paid_on)}</td>
-                    <td className="px-4 py-2.5 text-gray-600">{METHODS[p.method] ?? p.method}</td>
-                    <td className="px-4 py-2.5 text-gray-600">{p.reference || "-"}</td>
-                    <td className="px-4 py-2.5 text-right tabular-nums font-medium text-ink">{kes(p.amount)}</td>
+                {invoice.items.map((item, idx) => (
+                  <tr key={item.id ?? idx} className="border-b border-line last:border-0 even:bg-gray-50/60">
+                    <td className="px-4 py-2.5 text-gray-500">{idx + 1}</td>
+                    <td className="px-4 py-2.5 text-ink">{item.description}</td>
+                    <td className="px-4 py-2.5 text-gray-600">{item.module || "-"}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums">{Number(item.quantity)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums text-gray-600">{kes(item.unit_price)}</td>
+                    <td className="px-4 py-2.5 text-right tabular-nums font-medium text-ink">
+                      {kes(item.line_total ?? 0)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        )}
-      </Card>
-
-      {invoice.notes && (
-        <Card icon={FileText} title="Notes">
-          <p className="whitespace-pre-line px-4 py-3 text-[15px] text-gray-700">{invoice.notes}</p>
         </Card>
       )}
 
-      {error && <p className="text-[15px] text-red-600">{error}</p>}
+      {tab === "payments" && (
+        <Card
+          icon={CreditCard}
+          title="Payments"
+          action={
+            payable && can("finance.record_payment") ? (
+              <Button variant="secondary" size="sm" onClick={openPayment}>
+                Record payment
+              </Button>
+            ) : undefined
+          }
+        >
+          <dl className="grid grid-cols-3 divide-x divide-line border-b border-line text-center">
+            <div className="px-4 py-3">
+              <dt className="text-[13px] text-muted">Total</dt>
+              <dd className="text-[17px] font-semibold tabular-nums text-ink">{kes(invoice.total)}</dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-[13px] text-muted">Paid</dt>
+              <dd className="text-[17px] font-semibold tabular-nums text-ink">{kes(invoice.amount_paid)}</dd>
+            </div>
+            <div className="px-4 py-3">
+              <dt className="text-[13px] text-muted">Balance due</dt>
+              <dd className="text-[17px] font-semibold tabular-nums text-ink">{kes(invoice.balance_due)}</dd>
+            </div>
+          </dl>
 
-      {open && (
-        <div className="flex flex-wrap justify-end gap-2">
-          {isDraft && (
-            <Can code="finance.delete_invoice">
-              <Button
-                variant="secondary"
-                className="text-red-600"
-                disabled={remove.isPending}
-                onClick={() => {
-                  if (window.confirm(`Delete draft ${invoice.reference}? This cannot be undone.`)) remove.mutate();
-                }}
-              >
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-                Delete draft
-              </Button>
-            </Can>
+          {showPayment && (
+            <form id="record-payment" onSubmit={submitPayment} className="space-y-3 border-b border-line bg-gray-50/60 p-4">
+              <div className="grid gap-3 sm:grid-cols-4">
+                <Field label="Amount (KES)">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                </Field>
+                <Field label="Method">
+                  <Select value={method} onChange={(e) => setMethod(e.target.value)}>
+                    {Object.entries(METHODS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Reference">
+                  <Input
+                    placeholder="e.g. M-Pesa code"
+                    value={reference}
+                    onChange={(e) => setReference(e.target.value)}
+                  />
+                </Field>
+                <Field label="Paid on">
+                  <Input type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+                </Field>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setShowPayment(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={payment.isPending}>
+                  {payment.isPending ? "Saving..." : "Save payment"}
+                </Button>
+              </div>
+            </form>
           )}
-          {canCancel && (
-            <Can code="finance.edit_invoice">
-              <Button
-                variant="secondary"
-                className="text-red-600"
-                disabled={cancel.isPending}
-                onClick={() => {
-                  if (window.confirm(`Cancel ${invoice.reference}? It will stay on record as cancelled.`)) cancel.mutate();
-                }}
-              >
-                Cancel invoice
-              </Button>
-            </Can>
+
+          {invoice.payments.length === 0 ? (
+            <div className="px-4 py-6">
+              <p className="font-medium text-ink">No payments recorded yet.</p>
+              <p className="text-[14px] text-muted">
+                {invoice.status === "cancelled"
+                  ? "This invoice was cancelled."
+                  : isDraft
+                    ? "Issue this invoice to start recording payments."
+                    : "This invoice is still unpaid."}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[15px]">
+                <thead className="border-b border-line bg-gray-50 text-gray-600">
+                  <tr>
+                    <th className="px-4 py-2.5 font-medium">Date</th>
+                    <th className="px-4 py-2.5 font-medium">Method</th>
+                    <th className="px-4 py-2.5 font-medium">Reference</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoice.payments.map((p) => (
+                    <tr key={p.id} className="border-b border-line last:border-0 even:bg-gray-50/60">
+                      <td className="px-4 py-2.5 text-gray-600">{formatDate(p.paid_on)}</td>
+                      <td className="px-4 py-2.5 text-gray-600">{METHODS[p.method] ?? p.method}</td>
+                      <td className="px-4 py-2.5 text-gray-600">{p.reference || "-"}</td>
+                      <td className="px-4 py-2.5 text-right tabular-nums font-medium text-ink">{kes(p.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-          {payable && (
-            <Can code="finance.record_payment">
-              <Button variant="success" onClick={openPayment}>
-                Mark as paid
-              </Button>
-            </Can>
-          )}
-        </div>
+        </Card>
       )}
     </div>
   );
