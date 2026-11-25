@@ -1,6 +1,6 @@
 # People and Payroll: design plan (Phase 0)
 
-Status: DRAFT for approval. Branch: feature/people-payroll. Written 2026-11-25.
+Status: decisions D1 to D8 recorded 2026-11-25; waiting for final approval to start Phase 1. Branch: feature/people-payroll.
 Nothing in this plan has been built. No migrations have been run.
 
 ## 1. Goal and the end-user rule
@@ -123,7 +123,7 @@ MODULE_ACCESS, MODULE_ACTIONS and DERIVE get "people" and "payroll" entries so t
 - Nobody approves their own request. If the only possible approver is the requester, the step moves to the next approver and the skip is logged.
 - Outcomes: Waiting for approval, Approved, Sent back (with a comment), Rejected, Cancelled. Every action is stored in ApprovalAction and shown on the request page.
 - On final approval the engine calls a handler for that kind: for example creating the EmploymentRecord or Compensation row, or posting leave ledger entries.
-- PROPOSED defaults (to confirm, see D3): time off is approved by the line manager if there is one, otherwise HR; loans and advances by HR then Steve; pay or position changes prepared by HR and approved by Steve; payroll runs prepared by HR or Payroll and approved by Steve.
+- CONFIRMED defaults (D3): time off is approved by the line manager if there is one, otherwise HR; loans and advances by HR then Steve; pay or position changes prepared by HR and approved by Steve; payroll runs prepared by HR or Payroll and approved by Steve.
 
 ## 10. Notifications
 
@@ -178,7 +178,18 @@ Phase 5: Payroll foundation (pay items, structures, effective-dated compensation
 Phase 6: Variable pay, loans, monthly payroll run wizard (draft, review with exceptions, approve, paid), payslips (printable, PDF through the browser first), payment records and a bank payment CSV, statutory reports
 Phase 7: Dashboards, polish, accessibility, phone testing, usability pass with real staff
 
-## 15. Decisions needed from you
+## 15. Decisions (answered 2026-11-25)
+
+- D1. Salary and sensitive-ID codes are held only by roles assigned on purpose. Implication: these codes are excluded from the automatic grant to super-admin and administrator (tiny edit to accounts/permissions.py in Phase 1.2). The Django superuser flag stays for the developer only.
+- D2. Leave policy is editable data, checked against the Employment Act before first use.
+- D3. Approval defaults in section 9 confirmed.
+- D4. HR person is Caroline Andela, who works closely with Steve. She has no account yet, so she is created through the hire wizard and given the hr role. No backup named yet. Proposed fallback (change if wrong): a step whose approver is the requester goes to the next step; Caroline's own requests go to Steve and Steve's own requests go to Caroline, so nothing gets stuck. During development the developer account keeps the hr role for testing; remove it before real use.
+- D5. Team and Meetings stay on the sidebar for roles that already have them.
+- D6. Bank is Co-op or Stanbic. Phase 6 starts with a generic payment CSV, then we match that bank's current bulk-upload template.
+- D7. No Connecteam export yet. The import has a column-mapping step, so it works once a real export exists.
+- D8. Payslip PDF through browser Print to PDF first.
+
+Original questions, kept for reference:
 
 - D1. Should super-admin and administrator roles see salaries? Today those roles get every code. I recommend payroll.view_salaries is held only by roles you assign on purpose.
 - D2. Leave policy: annual days, sick days, other types, carry-over, and whether new joiners earn leave monthly or get the full amount upfront. Entered as editable data, and checked against the Employment Act before first use.
