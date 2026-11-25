@@ -7,6 +7,8 @@ from .test_invoice_lifecycle import PAYMENTS, URL, body, make_user, today
 
 
 class InvoiceAddItemTests(TestCase):
+    """Lines can only be added to a draft. Once approved, an invoice is locked."""
+
     def setUp(self):
         self.api = APIClient()
         self.api.force_authenticate(make_user("admin@example.com"))
@@ -42,21 +44,17 @@ class InvoiceAddItemTests(TestCase):
         self.assertEqual(items[-1]["description"], "Hosting")
         self.assertEqual(items[-1]["sort_order"], items[-2]["sort_order"] + 1)
 
-    def test_add_to_an_issued_invoice_with_no_payments_is_allowed(self):
+    def test_an_approved_invoice_takes_no_new_items(self):
         inv_id = self.create(issue=True)
-        response = self.add(inv_id)
-        self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(response.json()["status"], "unpaid")
-        self.assertEqual(response.json()["total"], "1500.00")
-
-    def test_add_is_refused_once_a_payment_exists(self):
-        inv_id = self.create(issue=True)
-        self.pay(inv_id, "100.00")
         response = self.add(inv_id)
         self.assertEqual(response.status_code, 400)
-        self.assertIn("payment", str(response.json()))
+        self.assertIn("draft", str(response.json()).lower())
+        self.assertEqual(self.api.get(f"{URL}{inv_id}/").json()["total"], "1000.00")
 
-    def test_add_is_refused_on_paid_and_cancelled_invoices(self):
+    def test_partly_paid_paid_and_cancelled_invoices_are_locked_too(self):
+        partly = self.create(issue=True)
+        self.pay(partly, "100.00")
+        self.assertEqual(self.add(partly).status_code, 400)
         paid = self.create(issue=True)
         self.pay(paid, "1000.00")
         self.assertEqual(self.add(paid).status_code, 400)

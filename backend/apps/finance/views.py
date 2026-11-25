@@ -95,12 +95,13 @@ class InvoiceViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="items")
     def add_item(self, request, pk=None):
-        """Append one line. Allowed on a draft, or on an issued invoice while nothing has been paid."""
+        """Append one line to a draft. An approved invoice is locked: cancel it and create a corrected one."""
         invoice = self.get_object()
-        if invoice.status == Invoice.Status.CANCELLED:
-            raise ValidationError("A cancelled invoice cannot be changed.")
-        if invoice.status == Invoice.Status.PAID or invoice.amount_paid > 0:
-            raise ValidationError("Items cannot be added once a payment has been recorded.")
+        if invoice.status != Invoice.Status.DRAFT:
+            raise ValidationError(
+                "Items can only be added to a draft. This invoice is approved and locked; "
+                "cancel it and create a corrected invoice instead."
+            )
         serializer = InvoiceItemSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
