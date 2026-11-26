@@ -23,13 +23,16 @@ def allowed(user, module, method):
 
 class ResolverParityTests(TestCase):
     def test_every_role_gets_the_same_decisions_as_before(self):
+        from apps.accounts.permissions import NO_BYPASS_MODULES
+
         for role in Role.objects.all():
             user = User.objects.create_user(email=f"{role.slug}@test.local", password="x")
             user.roles.add(role)
             full = role.slug in FULL_ACCESS_ROLES
             for module, rule in MODULE_ACCESS.items():
-                can_read = full or role.slug in (rule["read"] | rule["write"])
-                can_write = full or role.slug in rule["write"]
+                bypass = full and module not in NO_BYPASS_MODULES
+                can_read = bypass or role.slug in (rule["read"] | rule["write"])
+                can_write = bypass or role.slug in rule["write"]
                 self.assertEqual(can_read_module(user, module), can_read, f"{role.slug} {module} read")
                 self.assertEqual(allowed(user, module, "GET"), can_read, f"{role.slug} {module} GET")
                 for method in ("POST", "PATCH", "DELETE"):

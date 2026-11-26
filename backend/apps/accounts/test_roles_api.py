@@ -71,7 +71,9 @@ class RolesApiTests(TestCase):
             role = Role.objects.get(slug=slug)
             self.assertEqual(self.patch(f"{ROLES}{role.id}/", {"permission_codes": []}).status_code, 403)
             self.assertEqual(self.api.delete(f"{ROLES}{role.id}/", **H).status_code, 403)
-            self.assertEqual(role.grants.count(), len(all_codes()))
+            from apps.accounts.catalogue import SENSITIVE_CODES
+
+            self.assertEqual(role.grants.count(), len(set(all_codes()) - SENSITIVE_CODES))
 
     def test_system_role_keeps_its_name_and_cannot_be_deleted(self):
         dev = Role.objects.get(slug="developer")
@@ -111,7 +113,7 @@ class RolesApiTests(TestCase):
         r = self.api.get(f"{ROLES}catalogue/", **H)
         self.assertEqual(r.status_code, 200, r.content)
         mods = {m["module"]: m for m in r.json()}
-        self.assertEqual(len(mods), 11)
+        self.assertEqual(len(mods), 13)
         self.assertEqual(sum(len(m["actions"]) for m in mods.values()), len(all_codes()))
         codes = [a["code"] for a in mods["technical"]["actions"]]
         self.assertIn("technical.reveal_passwords", codes)

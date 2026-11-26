@@ -18,7 +18,12 @@ class CatalogueTests(TestCase):
 
     def test_every_old_code_has_a_mapping_and_every_new_code_is_reachable(self):
         self.assertEqual(set(DERIVE), set(LEGACY_CODES))
-        self.assertEqual({c for v in FORWARD.values() for c in v}, set(all_codes()))
+        # Salary and sensitive-ID codes are deliberately not reachable by conversion:
+        # they are only ever assigned on purpose (plan decision D1).
+        from apps.accounts.catalogue import SENSITIVE_CODES
+
+        reachable = {c for v in FORWARD.values() for c in v}
+        self.assertEqual(reachable | (SENSITIVE_CODES & set(all_codes())), set(all_codes()))
         # 0005 is a frozen snapshot: it covers every code that existed then, not later modules.
         converted = {c for v in CONVERT.FORWARD.values() for c in v}
         dropped = {
@@ -28,7 +33,12 @@ class CatalogueTests(TestCase):
         later = {"finance.approve_invoice", "finance.cancel_invoice"}  # added after 0005, granted by finance 0004
         self.assertEqual(
             converted - dropped,
-            {c for c in all_codes() if not c.startswith("meetings.") and c not in later},
+            {
+                c
+                for c in all_codes()
+                if not c.startswith(("meetings.", "people.", "payroll."))  # these modules came after 0005
+                and c not in later
+            },
         )
 
 
@@ -40,7 +50,10 @@ class RoleSeedParityTests(TestCase):
         for role in Role.objects.all():
             granted = set(role.grants.values_list("code", flat=True))
             if role.slug in FULL_ACCESS_ROLES:
-                self.assertEqual(granted, set(all_codes()), role.slug)
+                # Every code except salary and sensitive-ID codes, which are assigned on purpose.
+                from apps.accounts.catalogue import SENSITIVE_CODES
+
+                self.assertEqual(granted, set(all_codes()) - SENSITIVE_CODES, role.slug)
                 continue
             legacy = derive_legacy(granted)
             for module, rule in MODULE_ACCESS.items():

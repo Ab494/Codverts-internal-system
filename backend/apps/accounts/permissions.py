@@ -1,5 +1,7 @@
 from rest_framework.permissions import SAFE_METHODS, BasePermission
 
+from .catalogue import SENSITIVE_CODES
+
 FULL_ACCESS_ROLES = {"super-admin", "administrator"}
 
 # Role slugs come from Role.slug. Note "Technical/DevOps" slugifies to "technicaldevops".
@@ -46,7 +48,12 @@ MODULE_ACCESS = {
         },
         "write": {"hr"},
     },
+    "people": {"read": {"hr"}, "write": {"hr"}},
+    "payroll": {"read": set(), "write": set()},
 }
+
+# Full-access roles never skip the checks on these modules (salary data is assigned on purpose).
+NO_BYPASS_MODULES = {"payroll"}
 
 
 def user_role_slugs(user):
@@ -68,11 +75,16 @@ def user_codes(user):
         from .catalogue import LEGACY_CODES, all_codes, derive_legacy
         from .models import RolePermission
 
-        if user.is_superuser or user_role_slugs(user) & FULL_ACCESS_ROLES:
+        if user.is_superuser:
             cached = set(all_codes()) | set(LEGACY_CODES)
         else:
             raw = set(RolePermission.objects.filter(role__users=user).values_list("code", flat=True))
-            cached = raw | derive_legacy(raw)
+            if user_role_slugs(user) & FULL_ACCESS_ROLES:
+                # Full access, except salary and sensitive-ID codes: those only come from a role given them on purpose.
+                cached = (set(all_codes()) | set(LEGACY_CODES)) - SENSITIVE_CODES
+                cached |= raw | derive_legacy(raw)
+            else:
+                cached = raw | derive_legacy(raw)
         user._perm_codes = cached
     return cached
 
@@ -92,7 +104,7 @@ def can_read_module(user, module):
     if user.is_superuser:
         return True
     roles = user_role_slugs(user)
-    if roles & FULL_ACCESS_ROLES:
+    if roles & FULL_ACCESS_ROLES and module not in NO_BYPASS_MODULES:
         return True
     return has_code(user, f"{module}.view") or has_code(user, f"{module}.edit")
 
@@ -122,13 +134,19 @@ class ModuleRolePermission(BasePermission):
             return False
 
         roles = user_role_slugs(user)
-        if roles & FULL_ACCESS_ROLES:
-            return True
 
         codes = getattr(view, "action_codes", None) or {}
         specific = codes.get(getattr(view, "action", None)) or codes.get(request.method)
+        wanted = ()
         if specific:
             wanted = (specific,) if isinstance(specific, str) else tuple(specific)
+
+        # A full-access role does not imply salary or sensitive-ID codes, nor any Payroll action.
+        guarded = module in NO_BYPASS_MODULES or bool(set(wanted) & SENSITIVE_CODES)
+        if roles & FULL_ACCESS_ROLES and not guarded:
+            return True
+
+        if wanted:
             return any(has_code(user, c) for c in wanted)
 
         if request.method in SAFE_METHODS:

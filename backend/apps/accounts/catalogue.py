@@ -69,6 +69,28 @@ CATALOGUE = [
         ("edit_role_permissions", "Edit Role Permissions"), ("delete_roles", "Delete Roles"),
         ("access_audit", "Access Audit Logs"),
     ]),
+    ("people", "People", [
+        ("access", "Open People"), ("view_records", "View Staff Records"),
+        ("edit_records", "Edit Staff Records"), ("hire", "Hire and Add Staff"),
+        ("manage_positions", "Manage Job Positions"), ("manage_leave_policy", "Manage Time Off Rules"),
+        ("manage_attendance", "Manage Attendance"), ("import_attendance", "Import Attendance"),
+        ("view_contracts", "View Contracts"), ("manage_contracts", "Manage Contracts"),
+        ("view_documents", "View Staff Documents"), ("manage_documents", "Manage Staff Documents"),
+        ("manage_recruitment", "Manage Recruitment"), ("manage_onboarding", "Manage Onboarding"),
+        ("manage_offboarding", "Manage Offboarding"), ("view_reviews", "View Performance Reviews"),
+        ("manage_reviews", "Manage Performance Reviews"), ("view_discipline", "View Disciplinary Records"),
+        ("manage_discipline", "Manage Disciplinary Records"),
+        ("view_sensitive_ids", "View ID, KRA, NSSF and SHA Numbers"),
+        ("manage_approval_flows", "Manage Approval Flows"),
+    ]),
+    ("payroll", "Payroll", [
+        ("access", "Open Payroll"), ("view_salaries", "View Salaries"),
+        ("edit_compensation", "Edit Pay and Compensation"),
+        ("manage_items", "Manage Allowances and Deductions"), ("manage_loans", "Manage Loans and Advances"),
+        ("run_payroll", "Prepare Payroll"), ("approve_payroll", "Approve Payroll"),
+        ("mark_paid", "Record Payments"), ("view_all_payslips", "View All Payslips"),
+        ("manage_statutory_rules", "Manage Tax and Statutory Rules"), ("view_reports", "View Payroll Reports"),
+    ]),
 ]
 
 _CRUD = ["view", "create", "edit", "delete"]
@@ -85,8 +107,21 @@ MODULE_ACTIONS = {
     "team": ["view", "edit"],
     "organization": ["view", "edit"],
     "administration": ["view", "edit"],
+    "people": ["view", "edit"],
+    "payroll": ["view", "edit"],
 }
 LEGACY_CODES = [f"{m}.{a}" for m, acts in MODULE_ACTIONS.items() for a in acts]
+
+# Salary and sensitive personal data. A full-access role does NOT imply these codes: they only
+# apply when a role is given them on purpose (People and Payroll plan, decision D1).
+SENSITIVE_CODES = frozenset(
+    [f"payroll.{a}" for m, _, acts in CATALOGUE if m == "payroll" for a, _ in acts]
+    + ["payroll.view", "payroll.edit"]
+    + [f"people.{a}" for a in (
+        "view_sensitive_ids", "view_contracts", "manage_contracts", "view_documents",
+        "manage_documents", "view_discipline", "manage_discipline",
+    )]
+)
 
 # An old generic code is true when the user holds ANY of these new codes.
 DERIVE = {
@@ -132,6 +167,20 @@ DERIVE = {
         "administration.add_roles", "administration.edit_role_names",
         "administration.edit_role_permissions", "administration.delete_roles",
     ],
+    "people.view": ["people.access"],
+    "people.edit": [
+        "people.edit_records", "people.hire", "people.manage_positions", "people.manage_leave_policy",
+        "people.manage_attendance", "people.import_attendance", "people.manage_contracts",
+        "people.manage_documents", "people.manage_recruitment", "people.manage_onboarding",
+        "people.manage_offboarding", "people.manage_reviews", "people.manage_discipline",
+        "people.manage_approval_flows",
+    ],
+    "payroll.view": ["payroll.access"],
+    "payroll.edit": [
+        "payroll.edit_compensation", "payroll.manage_items", "payroll.manage_loans",
+        "payroll.run_payroll", "payroll.approve_payroll", "payroll.mark_paid",
+        "payroll.manage_statutory_rules",
+    ],
 }
 
 # New codes a role also receives when it is converted from the old codes (never derived back).
@@ -145,6 +194,7 @@ EXTRA_FORWARD = {
         "meetings.record_minutes", "meetings.manage_actions", "meetings.upload_documents",
         "meetings.view_reports",
     ],
+    "people.view": ["people.view_records", "people.view_reviews"],
     "team.view": ["team.view_profiles"],
     "team.edit": ["team.view_assessments", "team.add_assessments"],
     "finance.edit": ["finance.approve_invoice", "finance.cancel_invoice"],
