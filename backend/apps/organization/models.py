@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
 from django.utils import timezone
@@ -16,6 +17,13 @@ class Department(models.Model):
         on_delete=models.SET_NULL,
         related_name="departments_headed",
     )
+    parent = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="children",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -26,6 +34,13 @@ class Department(models.Model):
         if not self.slug:
             self.slug = slugify(self.name)
         super().save(*args, **kwargs)
+
+    def clean(self):
+        node = self.parent
+        while node is not None:
+            if self.pk is not None and node.pk == self.pk:
+                raise ValidationError({"parent": "A department cannot sit under itself."})
+            node = node.parent
 
     def __str__(self):
         return self.name
@@ -73,6 +88,10 @@ class EmployeeProfile(models.Model):
     )
     date_hired = models.DateField(null=True, blank=True)
     date_ended = models.DateField(null=True, blank=True)
+    date_of_birth = models.DateField(null=True, blank=True)
+    probation_ends_on = models.DateField(null=True, blank=True)
+    emergency_contact_name = models.CharField(max_length=120, blank=True, db_default="")
+    emergency_contact_phone = models.CharField(max_length=30, blank=True, db_default="")
     national_id = models.CharField(max_length=30, blank=True)
     github_url = models.URLField(blank=True)
     specialization = models.CharField(max_length=150, blank=True)
