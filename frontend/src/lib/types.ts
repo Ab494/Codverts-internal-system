@@ -170,6 +170,10 @@ export interface Invoice {
 }
 
 export interface InvoiceDetail extends Invoice {
+  plan: number | null;
+  renewal_plan: number | null;
+  period_start: string | null;
+  period_end: string | null;
   client_email: string;
   client_phone: string;
   client_address: string;
