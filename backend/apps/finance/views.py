@@ -6,6 +6,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from apps.accounts.permissions import ModuleRolePermission
 
+from .access import may_modify, visible_invoices
 from .filters import InvoiceFilter
 from .models import Invoice, InvoiceItem, Payment, RenewalPlan
 from .pagination import InvoicePagination
@@ -19,6 +20,17 @@ from .serializers import (
 )
 
 
+# Holding any of these lets a user open the invoice list at all (what they see is decided in access.py).
+SEE_INVOICES = (
+    "finance.access_invoices",
+    "finance.access_payments",
+    "finance.create_invoice",
+    "finance.approve_invoice",
+    "finance.cancel_invoice",
+    "finance.edit_invoice",
+)
+
+
 class InvoiceViewSet(viewsets.ModelViewSet):
     queryset = Invoice.objects.select_related("client", "project", "sales_order").prefetch_related(
         "items", "payments"
@@ -26,15 +38,22 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     permission_classes = [ModuleRolePermission]
     module = "finance"
     action_codes = {
-        "list": ("finance.access_invoices", "finance.access_payments"),
-        "retrieve": ("finance.access_invoices", "finance.access_payments"),
+        "list": SEE_INVOICES,
+        "retrieve": SEE_INVOICES,
         "create": "finance.create_invoice",
+        "update": ("finance.edit_invoice", "finance.create_invoice"),
+        "partial_update": ("finance.edit_invoice", "finance.create_invoice"),
+        "destroy": ("finance.delete_invoice", "finance.create_invoice"),
+        "issue": "finance.approve_invoice",
+        "cancel": "finance.cancel_invoice",
+        "add_item": ("finance.edit_invoice", "finance.create_invoice"),
+    }
+    # The wider right changes any invoice. A creator may also change their own drafts (see check_object_permissions).
+    modify_codes = {
         "update": "finance.edit_invoice",
         "partial_update": "finance.edit_invoice",
-        "destroy": "finance.delete_invoice",
-        "issue": "finance.edit_invoice",
-        "cancel": "finance.edit_invoice",
         "add_item": "finance.edit_invoice",
+        "destroy": "finance.delete_invoice",
     }
     pagination_class = InvoicePagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
@@ -42,6 +61,18 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     search_fields = ["reference", "client__name"]
     ordering_fields = ["reference", "status", "client__name", "issue_date", "due_date", "created_at"]
     ordering = ["-issue_date"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if getattr(self, "swagger_fake_view", False):
+            return queryset
+        return visible_invoices(self.request.user, queryset)
+
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+        wanted = self.modify_codes.get(self.action)
+        if wanted and not may_modify(request.user, obj, wanted):
+            self.permission_denied(request, message="You can only change your own drafts.")
 
     # Statuses are recalculated when an invoice is saved, so catch invoices that
     # simply passed their due date before anyone reads them.
@@ -137,6 +168,12 @@ class PaymentViewSet(viewsets.ModelViewSet):
     }
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["invoice", "method"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if getattr(self, "swagger_fake_view", False):
+            return queryset
+        return queryset.filter(invoice__in=visible_invoices(self.request.user))
 
     def perform_destroy(self, instance):
         invoice = instance.invoice

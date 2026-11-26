@@ -192,8 +192,10 @@ class InvoicePermissionTests(TestCase):
         self.assertEqual(api.post(f"{URL}{inv_id}/issue/").status_code, 403)
         self.assertEqual(api.post(f"{URL}{inv_id}/cancel/").status_code, 403)
 
-    def test_a_role_with_edit_rights_can_issue_and_cancel(self):
-        api = self.api_for(("finance.access_invoices", "finance.create_invoice", "finance.edit_invoice"))
+    def test_a_role_with_approve_and_cancel_rights_can_issue_and_cancel(self):
+        api = self.api_for(
+            ("finance.access_invoices", "finance.create_invoice", "finance.approve_invoice", "finance.cancel_invoice")
+        )
         created = api.post(URL, body(self.acme, issue=True), format="json")
         self.assertEqual(created.status_code, 201, created.content)
         self.assertEqual(created.json()["status"], "unpaid")

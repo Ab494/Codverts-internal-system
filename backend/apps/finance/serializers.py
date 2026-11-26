@@ -169,8 +169,8 @@ class InvoiceDetailSerializer(serializers.ModelSerializer):
         if attrs.get("issue"):
             if instance is not None:
                 raise serializers.ValidationError({"issue": "Use the issue action on an existing invoice."})
-            if not (user and has_code(user, "finance.edit_invoice")):
-                raise serializers.ValidationError({"issue": "Your role cannot issue invoices."})
+            if not (user and has_code(user, "finance.approve_invoice")):
+                raise serializers.ValidationError({"issue": "Your role cannot approve invoices, so this is saved as a draft."})
             total = sum(
                 (i["quantity"] * i["unit_price"] for i in attrs.get("items", [])), Decimal("0")
             )
