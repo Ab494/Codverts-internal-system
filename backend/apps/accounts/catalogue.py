@@ -19,6 +19,7 @@ CATALOGUE = [
     ("finance", "Finance", [
         ("access_invoices", "Access Invoices"), ("create_invoice", "Create Invoice"),
         ("edit_invoice", "Edit Invoice"), ("delete_invoice", "Delete Invoice"),
+        ("approve_invoice", "Approve Invoice"), ("cancel_invoice", "Cancel Invoice"),
         ("access_payments", "Access Payments"), ("record_payment", "Record Payment"),
         ("edit_payment", "Edit Payment"), ("delete_payment", "Delete Payment"),
     ]),
@@ -146,6 +147,7 @@ EXTRA_FORWARD = {
     ],
     "team.view": ["team.view_profiles"],
     "team.edit": ["team.view_assessments", "team.add_assessments"],
+    "finance.edit": ["finance.approve_invoice", "finance.cancel_invoice"],
 }
 
 FORWARD = {old: DERIVE[old] + EXTRA_FORWARD.get(old, []) for old in DERIVE}

@@ -62,7 +62,8 @@ class MoreCodeTests(TestCase):
         self.ok(["finance.create_invoice"], "post", i)
         self.no(["finance.edit_invoice"], "post", i)
         self.ok(["finance.edit_invoice"], "patch", self.item("InvoiceViewSet"))
-        self.no(["finance.create_invoice"], "patch", self.item("InvoiceViewSet"))
+        # A creator may change their own drafts, so the permission check passes and a missing id is a 404.
+        self.assertEqual(self.status(["finance.create_invoice"], "patch", self.item("InvoiceViewSet")), 404)
         self.ok(["finance.delete_invoice"], "delete", self.item("InvoiceViewSet"))
         self.no(["finance.edit_invoice"], "delete", self.item("InvoiceViewSet"))
         self.assertEqual(self.status(["finance.access_invoices"], "get", i), 200)

@@ -25,7 +25,11 @@ class CatalogueTests(TestCase):
             "sales.access_leads", "sales.add_leads", "sales.edit_leads", "sales.delete_leads",
             "sales.access_opportunities", "sales.add_opportunities", "sales.edit_opportunities",
         }
-        self.assertEqual(converted - dropped, {c for c in all_codes() if not c.startswith("meetings.")})
+        later = {"finance.approve_invoice", "finance.cancel_invoice"}  # added after 0005, granted by finance 0004
+        self.assertEqual(
+            converted - dropped,
+            {c for c in all_codes() if not c.startswith("meetings.") and c not in later},
+        )
 
 
 class RoleSeedParityTests(TestCase):
