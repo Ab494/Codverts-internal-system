@@ -18,7 +18,7 @@ import { useCan } from "@/lib/use-can";
 import type { InvoiceDetail, InvoiceItem, InvoiceType } from "@/lib/types";
 
 const TYPE_OPTIONS: { value: InvoiceType; label: string }[] = [
-  { value: "new_system", label: "New system" },
+  { value: "new_system", label: "New project" },
   { value: "upgrade", label: "Upgrade" },
   { value: "server_renewal", label: "Server renewal" },
   { value: "other", label: "Other" },
@@ -233,9 +233,9 @@ export function InvoiceForm({ invoice }: { invoice?: InvoiceDetail }) {
           )}
 
           {!projectsError && (
-            <Field label="System (optional)">
+            <Field label="Project (optional)">
               <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                <option value="">Not linked to a system</option>
+                <option value="">Not linked to a project</option>
                 {selectedMissing && invoice && <option value={projectId}>{invoice.project_name}</option>}
                 {systemOptions.map((p) => (
                   <option key={p.id} value={p.id}>

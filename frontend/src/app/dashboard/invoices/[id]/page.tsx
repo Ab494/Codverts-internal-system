@@ -44,6 +44,7 @@ import { INVOICE_TYPE_LABELS } from "@/lib/invoice-labels";
 import { CORE_MODULES } from "@/lib/project-parts-api";
 import { useCan } from "@/lib/use-can";
 import { RenewalPanel } from "@/components/renewal-panel";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 type Tab = "overview" | "items" | "payments" | "renewal";
 
@@ -149,6 +150,7 @@ export default function InvoiceDetailPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { can } = useCan();
+  const { confirm, confirmDialog } = useConfirm();
   const [tab, setTab] = useState<Tab>("overview");
   const [showPayment, setShowPayment] = useState(false);
   const [amount, setAmount] = useState("");
@@ -313,17 +315,6 @@ export default function InvoiceDetailPage() {
               Edit
             </Link>
           )}
-          {isDraft && can("finance.edit_invoice") && (
-            <Button
-              disabled={issue.isPending}
-              onClick={() => {
-                if (window.confirm(`Issue ${invoice.reference}? Its lines can no longer be changed.`)) issue.mutate();
-              }}
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              {issue.isPending ? "Issuing..." : "Issue invoice"}
-            </Button>
-          )}
           {(canCancel || canDelete) && (
             <MoreMenu>
               {canCancel && (
@@ -332,7 +323,7 @@ export default function InvoiceDetailPage() {
                   className={cn(MENU_ITEM, "text-red-600")}
                   disabled={cancel.isPending}
                   onClick={() => {
-                    if (window.confirm(`Cancel ${invoice.reference}? It will stay on record as cancelled.`)) cancel.mutate();
+                    confirm({ title: `Cancel ${invoice.reference}?`, message: "It will stay on record as cancelled.", confirmLabel: "Cancel invoice", cancelLabel: "Keep invoice", danger: true }, () => cancel.mutate());
                   }}
                 >
                   Cancel invoice
@@ -344,7 +335,7 @@ export default function InvoiceDetailPage() {
                   className={cn(MENU_ITEM, "text-red-600")}
                   disabled={remove.isPending}
                   onClick={() => {
-                    if (window.confirm(`Delete draft ${invoice.reference}? This cannot be undone.`)) remove.mutate();
+                    confirm({ title: `Delete draft ${invoice.reference}?`, message: "This cannot be undone.", confirmLabel: "Delete draft", danger: true }, () => remove.mutate());
                   }}
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -396,7 +387,8 @@ export default function InvoiceDetailPage() {
         </div>
       </section>
 
-      <div role="tablist" className="flex gap-6 overflow-x-auto border-b border-line">
+      <div className="flex items-end gap-6 border-b border-line">
+      <div role="tablist" className="flex gap-6 overflow-x-auto">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -413,6 +405,22 @@ export default function InvoiceDetailPage() {
           </button>
         ))}
       </div>
+      {isDraft && can("finance.edit_invoice") && (
+        <button
+          type="button"
+          disabled={issue.isPending}
+          onClick={() => {
+            confirm({ title: `Issue ${invoice.reference}?`, message: "Its lines can no longer be changed.", confirmLabel: "Issue invoice" }, () => issue.mutate());
+          }}
+          className="-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-1 pb-2.5 pt-1 text-[15px] font-medium text-brand-600 transition-colors hover:text-ink disabled:opacity-50"
+        >
+          <Send className="h-4 w-4" aria-hidden="true" />
+          {issue.isPending ? "Issuing..." : "Issue invoice"}
+        </button>
+      )}
+      </div>
+
+      {confirmDialog}
 
       {error && <p className="text-[15px] text-red-600">{error}</p>}
 
@@ -455,7 +463,7 @@ export default function InvoiceDetailPage() {
                   )}
                   {invoice.project && invoice.project_name && (
                     <p className="pt-2 text-gray-600">
-                      System:{" "}
+                      Project:{" "}
                       <Link href={`/dashboard/projects/${invoice.project}`} className="text-info hover:underline">
                         {invoice.project_name}
                       </Link>

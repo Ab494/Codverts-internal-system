@@ -78,7 +78,7 @@ function InvoiceDocument({ invoice, contact }: { invoice: InvoiceDetail; contact
             )}
             {invoice.project_name && (
               <>
-                <dt className="text-gray-600">System</dt>
+                <dt className="text-gray-600">Project</dt>
                 <dd className="text-right font-medium">{invoice.project_name}</dd>
               </>
             )}

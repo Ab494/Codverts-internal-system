@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Play, Repeat } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { firstError } from "@/lib/errors";
 import {
@@ -170,6 +171,7 @@ function PlanView({ planId, currentInvoiceId, canEdit }: { planId: number; curre
   const router = useRouter();
   const queryClient = useQueryClient();
   const { can } = useCan();
+  const { confirm, confirmDialog } = useConfirm();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
   const [error, setError] = useState("");
@@ -236,6 +238,7 @@ function PlanView({ planId, currentInvoiceId, canEdit }: { planId: number; curre
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <Shell title={plan.name}>
         <div className="space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -249,8 +252,7 @@ function PlanView({ planId, currentInvoiceId, canEdit }: { planId: number; curre
                     size="sm"
                     disabled={busy}
                     onClick={() => {
-                      if (window.confirm(`Generate the renewal draft for ${formatDate(plan.next_renewal_date)} now?`))
-                        generate.mutate();
+                      confirm({ title: "Generate renewal now?", message: `Creates a draft renewal invoice for ${formatDate(plan.next_renewal_date)}. Nothing is issued until you issue it.`, confirmLabel: "Generate draft" }, () => generate.mutate());
                     }}
                   >
                     <Play className="h-4 w-4" aria-hidden="true" />
@@ -276,7 +278,7 @@ function PlanView({ planId, currentInvoiceId, canEdit }: { planId: number; curre
                     variant="secondary"
                     disabled={busy}
                     onClick={() => {
-                      if (window.confirm("End this plan? It will stop generating renewal invoices.")) update.mutate({ status: "ended" });
+                      confirm({ title: "End this plan?", message: "It will stop generating renewal invoices.", confirmLabel: "End plan", danger: true }, () => update.mutate({ status: "ended" }));
                     }}
                   >
                     End plan
@@ -288,7 +290,7 @@ function PlanView({ planId, currentInvoiceId, canEdit }: { planId: number; curre
                     variant="secondary"
                     disabled={busy}
                     onClick={() => {
-                      if (window.confirm("Delete this plan? This cannot be undone.")) remove.mutate();
+                      confirm({ title: "Delete this plan?", message: "This cannot be undone.", confirmLabel: "Delete plan", danger: true }, () => remove.mutate());
                     }}
                   >
                     Delete plan

@@ -8,6 +8,7 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select } from "@/components/ui/field";
 import { NumberedPagination } from "@/components/ui/numbered-pagination";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { firstError } from "@/lib/errors";
 import { fetchRenewalPlans, generateDueRenewals } from "@/lib/finance-api";
@@ -28,6 +29,7 @@ function dayDiff(fromIso: string, toIso: string) {
 export default function UpcomingRenewalsPage() {
   const queryClient = useQueryClient();
   const { can } = useCan();
+  const { confirm, confirmDialog } = useConfirm();
   const [status, setStatus] = useState("active");
   const [page, setPage] = useState(1);
   const [message, setMessage] = useState("");
@@ -65,6 +67,7 @@ export default function UpcomingRenewalsPage() {
 
   return (
     <div className="p-4 sm:p-6">
+      {confirmDialog}
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
@@ -80,8 +83,7 @@ export default function UpcomingRenewalsPage() {
               <Button
                 disabled={generate.isPending}
                 onClick={() => {
-                  if (window.confirm("Create draft renewal invoices for every plan inside its notice window?"))
-                    generate.mutate();
+                  confirm({ title: "Generate due renewals?", message: "Creates a draft renewal invoice for every active plan inside its notice window. Nothing is issued automatically.", confirmLabel: "Generate drafts" }, () => generate.mutate());
                 }}
               >
                 <Play className="h-4 w-4" aria-hidden="true" />
