@@ -44,9 +44,10 @@ import { INVOICE_TYPE_LABELS } from "@/lib/invoice-labels";
 import { CORE_MODULES } from "@/lib/project-parts-api";
 import { useCan } from "@/lib/use-can";
 import { RenewalPanel } from "@/components/renewal-panel";
+import { InvoiceDocument, type Contact } from "@/components/invoice-document";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
-type Tab = "overview" | "items" | "payments" | "renewal";
+type Tab = "overview" | "invoice" | "items" | "payments" | "renewal";
 
 /** "KES 16,000", with cents only when there are any. */
 const kes = (v: string | number) => {
@@ -167,7 +168,7 @@ export default function InvoiceDetailPage() {
   // Open on the tab named in the link (#items, #payments).
   useEffect(() => {
     const h = window.location.hash.replace("#", "");
-    if (h === "items" || h === "payments" || h === "renewal") setTab(h);
+    if (h === "invoice" || h === "items" || h === "payments" || h === "renewal") setTab(h);
   }, []);
 
   function selectTab(next: Tab) {
@@ -209,6 +210,17 @@ export default function InvoiceDetailPage() {
     onSuccess: () => {
       refresh();
       setError("");
+      if (can("finance.create_invoice")) {
+        confirm(
+          {
+            title: "Invoice cancelled",
+            message: "It stays on record. Create a corrected invoice, prefilled from this one?",
+            confirmLabel: "Create corrected invoice",
+            cancelLabel: "Not now",
+          },
+          () => router.push(`/dashboard/invoices/new?from=${id}`),
+        );
+      }
     },
     onError: (err) => setError(firstError(err)),
   });
@@ -265,16 +277,24 @@ export default function InvoiceDetailPage() {
   const isDraft = invoice.status === "draft";
   const open = invoice.status !== "paid" && invoice.status !== "cancelled";
   const payable = open && !isDraft;
-  const canCancel = payable && Number(invoice.amount_paid) === 0 && can("finance.edit_invoice");
-  const canDelete = isDraft && can("finance.delete_invoice");
-  const canAddItem = can("finance.edit_invoice") && (isDraft || (open && Number(invoice.amount_paid) === 0));
+  const canCancel = payable && Number(invoice.amount_paid) === 0 && can("finance.cancel_invoice");
+  const canDelete = isDraft && (can("finance.delete_invoice") || can("finance.create_invoice"));
+  const canAddItem = isDraft && (can("finance.edit_invoice") || can("finance.create_invoice"));
+  const canEdit =
+    invoice.status !== "cancelled" &&
+    (isDraft ? can("finance.edit_invoice") || can("finance.create_invoice") : can("finance.edit_invoice"));
+  const canApprove = isDraft && can("finance.approve_invoice");
   const balance = Number(invoice.balance_due);
   const note = dueNote(invoice.status, invoice.due_date);
   const contacts = clientDetail?.contacts ?? [];
   const primary = contacts.find((c) => c.is_primary) ?? contacts[0];
+  const contact: Contact = primary
+    ? { name: `${primary.first_name} ${primary.last_name}`.trim(), title: primary.job_title }
+    : null;
 
   const tabs: { key: Tab; label: string }[] = [
     { key: "overview", label: "Overview" },
+    { key: "invoice", label: "Invoice" },
     { key: "items", label: `Items (${invoice.items.length})` },
     { key: "payments", label: `Payments (${invoice.payments.length})` },
     { key: "renewal", label: "Renewal" },
@@ -309,10 +329,16 @@ export default function InvoiceDetailPage() {
             <Printer className="h-4 w-4" aria-hidden="true" />
             Print / Save as PDF
           </Link>
-          {invoice.status !== "cancelled" && can("finance.edit_invoice") && (
+          {canEdit && (
             <Link href={`/dashboard/invoices/${invoice.id}/edit`} className={buttonClass("secondary")}>
               <Pencil className="h-4 w-4" aria-hidden="true" />
               Edit
+            </Link>
+          )}
+          {invoice.status === "cancelled" && can("finance.create_invoice") && (
+            <Link href={`/dashboard/invoices/new?from=${invoice.id}`} className={buttonClass("primary")}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Create corrected invoice
             </Link>
           )}
           {(canCancel || canDelete) && (
@@ -405,7 +431,7 @@ export default function InvoiceDetailPage() {
           </button>
         ))}
       </div>
-      {isDraft && can("finance.edit_invoice") && (
+      {canApprove && (
         <button
           type="button"
           disabled={issue.isPending}
@@ -515,6 +541,12 @@ export default function InvoiceDetailPage() {
         </div>
       )}
 
+      {tab === "invoice" && (
+        <div className="mx-auto w-full max-w-[210mm] overflow-hidden rounded-card border border-line shadow-card">
+          <InvoiceDocument invoice={invoice} contact={contact} />
+        </div>
+      )}
+
       {tab === "items" && (
         <Card
           icon={List}
@@ -537,11 +569,6 @@ export default function InvoiceDetailPage() {
               }}
               className="space-y-3 border-b border-line bg-gray-50/60 p-4"
             >
-              {!isDraft && (
-                <p className="rounded-control bg-amber-50 px-3 py-2 text-[14px] text-amber-800">
-                  This invoice has been issued. Adding an item increases the total the client was billed.
-                </p>
-              )}
               <datalist id="invoice-item-modules">
                 {CORE_MODULES.map((m) => (
                   <option key={m} value={m} />

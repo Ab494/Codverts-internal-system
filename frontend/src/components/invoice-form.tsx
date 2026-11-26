@@ -45,24 +45,26 @@ function addDays(from: string, days: number) {
 }
 
 /** New invoice (no prop) or edit an existing one. An issued invoice only allows due date, notes and system. */
-export function InvoiceForm({ invoice }: { invoice?: InvoiceDetail }) {
+export function InvoiceForm({ invoice, template }: { invoice?: InvoiceDetail; template?: InvoiceDetail }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { can } = useCan();
   const today = new Date().toISOString().slice(0, 10);
   const locked = !!invoice && invoice.status !== "draft";
+  // A template pre-fills a new invoice (for example from a cancelled one); an invoice is being edited.
+  const source = invoice ?? template;
 
-  const [client, setClient] = useState(invoice ? String(invoice.client) : "");
-  const [invoiceType, setInvoiceType] = useState<InvoiceType>(invoice?.invoice_type ?? "new_system");
-  const [projectId, setProjectId] = useState(invoice?.project ? String(invoice.project) : "");
+  const [client, setClient] = useState(source ? String(source.client) : "");
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>(source?.invoice_type ?? "new_system");
+  const [projectId, setProjectId] = useState(source?.project ? String(source.project) : "");
   const [issueDate, setIssueDate] = useState(invoice?.issue_date ?? today);
   const [dueDate, setDueDate] = useState(invoice?.due_date ?? "");
-  const [taxPercent, setTaxPercent] = useState(invoice ? String(Number(invoice.tax_percent)) : "0");
-  const [discountPercent, setDiscountPercent] = useState(invoice ? String(Number(invoice.discount_percent)) : "0");
-  const [notes, setNotes] = useState(invoice?.notes ?? "");
+  const [taxPercent, setTaxPercent] = useState(source ? String(Number(source.tax_percent)) : "0");
+  const [discountPercent, setDiscountPercent] = useState(source ? String(Number(source.discount_percent)) : "0");
+  const [notes, setNotes] = useState(source?.notes ?? "");
   const [items, setItems] = useState<InvoiceItem[]>(
-    invoice
-      ? invoice.items.map((i, idx) => ({
+    source
+      ? source.items.map((i, idx) => ({
           id: i.id,
           description: i.description,
           module: i.module ?? "",
@@ -168,7 +170,7 @@ export function InvoiceForm({ invoice }: { invoice?: InvoiceDetail }) {
 
   const title = invoice ? `Edit ${invoice.reference}` : "New invoice";
   const backHref = invoice ? `/dashboard/invoices/${invoice.id}` : "/dashboard/invoices";
-  const canIssue = can("finance.edit_invoice");
+  const canIssue = can("finance.approve_invoice");
 
   return (
     <div className="p-4 sm:p-6">
@@ -179,6 +181,11 @@ export function InvoiceForm({ invoice }: { invoice?: InvoiceDetail }) {
             {locked && (
               <p className="text-[14px] text-muted">
                 This invoice has been issued. Only the due date, notes and system can be changed.
+              </p>
+            )}
+            {template && !invoice && (
+              <p className="text-[14px] text-muted">
+                Prefilled from {template.reference}. Check the details, set the dates, then save.
               </p>
             )}
           </div>
