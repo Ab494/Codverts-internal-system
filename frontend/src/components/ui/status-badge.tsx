@@ -11,6 +11,7 @@ const STATUS_TONES: Record<string, Tone> = {
   confirmed: "success",
   qualified: "success",
   converted: "success",
+  approved: "success",
   // info
   lead: "info",
   new: "info",
@@ -23,6 +24,9 @@ const STATUS_TONES: Record<string, Tone> = {
   partly_paid: "warning",
   pending: "warning",
   on_hold: "warning",
+  on_leave: "warning",
+  waiting_for_approval: "warning",
+  sent_back: "warning",
   high: "warning",
   // danger
   overdue: "danger",
@@ -33,6 +37,7 @@ const STATUS_TONES: Record<string, Tone> = {
   // neutral
   inactive: "neutral",
   retired: "neutral",
+  terminated: "neutral",
   planned: "neutral",
   in_development: "info",
   live: "success",
@@ -47,6 +52,17 @@ const STATUS_TONES: Record<string, Tone> = {
   expired: "warning",
 };
 
+const STATUS_LABELS: Record<string, string> = {
+  active: "Active",
+  on_leave: "On leave",
+  suspended: "Suspended",
+  terminated: "Employment ended",
+  waiting_for_approval: "Waiting for approval",
+  approved: "Approved",
+  paid: "Paid",
+  sent_back: "Sent back",
+};
+
 function toLabel(value: string): string {
   const spaced = value.replace(/_/g, " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
@@ -55,7 +71,7 @@ function toLabel(value: string): string {
 export function StatusBadge({ status, className }: { status: string; className?: string }) {
   return (
     <Badge solid tone={STATUS_TONES[status] ?? "neutral"} className={className}>
-      {toLabel(status)}
+      {STATUS_LABELS[status] ?? toLabel(status)}
     </Badge>
   );
 }
