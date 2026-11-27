@@ -209,3 +209,21 @@ class EmployeePrivate(models.Model):
         if not digest:
             return cls.objects.none()
         return cls.objects.filter(**{f"{name}_hash": digest})
+
+
+class SensitiveAccessLog(models.Model):
+    """A record of access to protected employee data, without the revealed value."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    employee = models.ForeignKey(
+        EmployeeProfile, null=True, on_delete=models.SET_NULL, related_name="sensitive_access_logs"
+    )
+    kind = models.CharField(max_length=60, help_text="The category of data that was viewed.")
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["employee", "-created_at"])]
