@@ -1,1 +1,211 @@
-"""People (HR) models arrive in Phase 1.4."""
+import hashlib
+import hmac
+import os
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models import Q
+
+from apps.organization.models import Department, EmployeeProfile
+from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
+
+
+def _master_secret():
+    key = getattr(settings, "SECRETS_ENCRYPTION_KEY", "") or os.environ.get("SECRETS_ENCRYPTION_KEY", "")
+    if not key:
+        raise SecretsUnavailable()
+    return key.encode() if isinstance(key, str) else key
+
+
+def normalize_identifier(value):
+    """Spaces removed and upper-cased, so 'a001 234 b' and 'A001234B' count as the same number."""
+    return "".join(str(value or "").split()).upper()
+
+
+def blind_index(value):
+    """A keyed hash that can only answer 'is this number already on file?'. It cannot be reversed."""
+    normalized = normalize_identifier(value)
+    if not normalized:
+        return ""
+    key = hashlib.sha256(b"hr-blind-index:" + _master_secret()).digest()
+    return hmac.new(key, normalized.encode(), hashlib.sha256).hexdigest()
+
+
+class Position(models.Model):
+    """A job position, for example 'Software Engineer', optionally inside one department."""
+
+    title = models.CharField(max_length=120)
+    department = models.ForeignKey(
+        Department, null=True, blank=True, on_delete=models.SET_NULL, related_name="positions"
+    )
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["title"]
+        constraints = [
+            models.UniqueConstraint(fields=["title", "department"], name="unique_position_per_department"),
+            models.UniqueConstraint(
+                fields=["title"],
+                condition=Q(department__isnull=True),
+                name="unique_position_without_department",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.title} ({self.department})" if self.department_id else self.title
+
+
+class EmploymentRecord(models.Model):
+    """
+    One dated change to how a person is employed. History is only ever added to: to fix a
+    mistake, add a newer record with the reason 'correction'.
+    The record with the latest effective date on or before a day (the later entry wins a tie)
+    is the person's employment on that day.
+    """
+
+    class Reason(models.TextChoices):
+        HIRED = "hired", "Hired"
+        PROMOTION = "promotion", "Promotion"
+        TRANSFER = "transfer", "Transfer"
+        STATUS_CHANGE = "status_change", "Status change"
+        CONTRACT_CHANGE = "contract_change", "Contract change"
+        CORRECTION = "correction", "Correction"
+        LEFT = "left", "Left the company"
+
+    employee = models.ForeignKey(
+        EmployeeProfile, on_delete=models.CASCADE, related_name="employment_records"
+    )
+    effective_from = models.DateField()
+    department = models.ForeignKey(
+        Department, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    position = models.ForeignKey(
+        Position, null=True, blank=True, on_delete=models.SET_NULL, related_name="employment_records"
+    )
+    supervisor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    employment_type = models.CharField(
+        max_length=20,
+        choices=EmployeeProfile.EmploymentType.choices,
+        default=EmployeeProfile.EmploymentType.FULL_TIME,
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=EmployeeProfile.EmploymentStatus.choices,
+        default=EmployeeProfile.EmploymentStatus.ACTIVE,
+    )
+    reason = models.CharField(max_length=20, choices=Reason.choices)
+    note = models.TextField(blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-effective_from", "-id"]
+        indexes = [models.Index(fields=["employee", "effective_from"])]
+
+    def clean(self):
+        if self.supervisor_id and self.supervisor_id == self.employee.user_id:
+            raise ValidationError({"supervisor": "A person cannot supervise themselves."})
+
+    def __str__(self):
+        return f"{self.employee.employee_id} from {self.effective_from}"
+
+
+SECRET_FIELDS = ("national_id", "kra_pin", "nssf_number", "sha_number", "bank_account_number")
+HASHED_FIELDS = ("national_id", "kra_pin")
+
+
+class EmployeePrivate(models.Model):
+    """
+    Protected personal details, one row per employee.
+    Numbers are stored only as ciphertext (plus the last four characters for masked display).
+    Always go through set_secret, get_secret and masked, so no serializer or log can show a number.
+    """
+
+    employee = models.OneToOneField(
+        EmployeeProfile, on_delete=models.CASCADE, related_name="private"
+    )
+
+    national_id_enc = models.TextField(blank=True, default="")
+    national_id_last4 = models.CharField(max_length=4, blank=True, default="")
+    national_id_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
+
+    kra_pin_enc = models.TextField(blank=True, default="")
+    kra_pin_last4 = models.CharField(max_length=4, blank=True, default="")
+    kra_pin_hash = models.CharField(max_length=64, blank=True, default="", db_index=True)
+
+    nssf_number_enc = models.TextField(blank=True, default="")
+    nssf_number_last4 = models.CharField(max_length=4, blank=True, default="")
+
+    sha_number_enc = models.TextField(blank=True, default="")
+    sha_number_last4 = models.CharField(max_length=4, blank=True, default="")
+
+    bank_name = models.CharField(max_length=100, blank=True)
+    bank_branch = models.CharField(max_length=100, blank=True)
+    bank_account_name = models.CharField(max_length=150, blank=True)
+    bank_account_number_enc = models.TextField(blank=True, default="")
+    bank_account_number_last4 = models.CharField(max_length=4, blank=True, default="")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["national_id_hash"],
+                condition=~Q(national_id_hash=""),
+                name="unique_private_national_id",
+            ),
+            models.UniqueConstraint(
+                fields=["kra_pin_hash"],
+                condition=~Q(kra_pin_hash=""),
+                name="unique_private_kra_pin",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Private details of {self.employee.employee_id}"
+
+    def set_secret(self, name, value):
+        if name not in SECRET_FIELDS:
+            raise ValueError(f"{name} is not a protected field.")
+        cleaned = str(value or "").strip()
+        if not cleaned:
+            setattr(self, f"{name}_enc", "")
+            setattr(self, f"{name}_last4", "")
+            if name in HASHED_FIELDS:
+                setattr(self, f"{name}_hash", "")
+            return
+        setattr(self, f"{name}_enc", encrypt(cleaned))
+        setattr(self, f"{name}_last4", normalize_identifier(cleaned)[-4:])
+        if name in HASHED_FIELDS:
+            setattr(self, f"{name}_hash", blind_index(cleaned))
+
+    def get_secret(self, name):
+        if name not in SECRET_FIELDS:
+            raise ValueError(f"{name} is not a protected field.")
+        token = getattr(self, f"{name}_enc")
+        return decrypt(token) if token else ""
+
+    def masked(self, name):
+        if name not in SECRET_FIELDS:
+            raise ValueError(f"{name} is not a protected field.")
+        last4 = getattr(self, f"{name}_last4")
+        return f"\u2022\u2022\u2022\u2022 {last4}" if last4 else ""
+
+    @classmethod
+    def with_identifier(cls, name, value):
+        """People already holding this national ID or KRA PIN (for the duplicate check)."""
+        if name not in HASHED_FIELDS:
+            raise ValueError(f"{name} cannot be searched.")
+        digest = blind_index(value)
+        if not digest:
+            return cls.objects.none()
+        return cls.objects.filter(**{f"{name}_hash": digest})
