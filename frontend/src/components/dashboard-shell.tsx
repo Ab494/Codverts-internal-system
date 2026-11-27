@@ -58,6 +58,10 @@ const NAV_ITEMS: NavItem[] = [
     label: "Leave", href: "/dashboard/my-space/time-off", module: "", icon: Calendar,
     contextFlag: "has_profile", section: "My space",
   },
+  {
+    label: "Documents", href: "/dashboard/my-space/documents", module: "", icon: FileText,
+    contextFlag: "has_profile", section: "My space",
+  },
   { label: "My team", href: "/dashboard/my-team", module: "", icon: Users, contextFlag: "is_manager" },
   { label: "Clients", href: "/dashboard/clients", module: "clients", icon: Building2 },
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales", icon: ShoppingCart },
@@ -112,6 +116,11 @@ const NAV_ITEMS: NavItem[] = [
     permissions: ["people.manage_attendance"], section: "HR",
   },
   {
+    label: "Contracts and documents", href: "/dashboard/hr/documents", module: "people", icon: FileText,
+    permissions: ["people.view_contracts", "people.manage_contracts", "people.view_documents", "people.manage_documents"],
+    section: "HR",
+  },
+  {
     label: "Users",
     href: "/dashboard/admin/users",
     module: "administration",
@@ -150,7 +159,6 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
 };
 
 const UPCOMING_HR_AREAS = [
-  "Contracts and documents",
   "Recruitment",
   "Onboarding and offboarding",
   "Performance reviews",
