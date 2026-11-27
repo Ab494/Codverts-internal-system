@@ -227,3 +227,28 @@ class SensitiveAccessLog(models.Model):
     class Meta:
         ordering = ["-created_at", "-pk"]
         indexes = [models.Index(fields=["employee", "-created_at"])]
+
+
+class TimeOffRequest(models.Model):
+    class Status(models.TextChoices):
+        WAITING = "waiting_for_approval", "Waiting for approval"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="time_off_requests")
+    start_date = models.DateField()
+    end_date = models.DateField()
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.WAITING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__gte=models.F("start_date")), name="hr_time_off_dates_in_order"
+            ),
+        ]

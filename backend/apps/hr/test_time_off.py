@@ -1,0 +1,111 @@
+from datetime import timedelta
+
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework.test import APITestCase
+
+from apps.accounts.models import Role, RolePermission, User
+from apps.organization.models import EmployeeProfile
+
+from .models import TimeOffRequest
+
+
+class TimeOffTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.manager = User.objects.create(email="manager@example.test")
+        cls.worker = User.objects.create(email="worker@example.test", first_name="Amina")
+        cls.hr = User.objects.create(email="hr@example.test")
+        role = Role.objects.create(name="Time off reviewers")
+        RolePermission.objects.create(role=role, code="people.approve_time_off")
+        cls.hr.roles.add(role)
+        cls.worker_profile = EmployeeProfile.objects.create(
+            user=cls.worker, employee_id="E-1", supervisor=cls.manager
+        )
+        cls.hr_profile = EmployeeProfile.objects.create(user=cls.hr, employee_id="E-2")
+        cls.unassigned = User.objects.create(email="unassigned@example.test")
+        cls.start = timezone.localdate() + timedelta(days=2)
+        cls.end = cls.start + timedelta(days=2)
+
+    def setUp(self):
+        self.mine = reverse("time-off-mine")
+
+    def request(self, profile):
+        return TimeOffRequest.objects.create(employee=profile, start_date=self.start, end_date=self.end)
+
+    def post_dates(self, start, end, **extra):
+        return self.client.post(self.mine, {"start_date": start, "end_date": end, **extra}, format="json")
+
+    def queue(self, scope):
+        return self.client.get(reverse("time-off-review", args=[scope]))
+
+    def decide(self, scope, request, status="approved"):
+        return self.client.post(reverse("time-off-decision", args=[scope, request.pk]), {"status": status})
+
+    def test_employee_owns_the_request_and_only_sees_their_own(self):
+        self.request(self.hr_profile)
+        self.client.force_authenticate(self.worker)
+        response = self.post_dates(self.start, self.end, employee=self.hr_profile.pk, status="approved")
+        self.assertEqual(response.status_code, 201, response.data)
+        request = TimeOffRequest.objects.get(employee=self.worker_profile)
+        self.assertEqual(request.status, TimeOffRequest.Status.WAITING)
+        result = self.client.get(self.mine, {"employee": self.hr_profile.pk}).data
+        self.assertEqual([row["id"] for row in result["results"]], [request.pk])
+
+    def test_rejects_invalid_past_and_overlapping_dates(self):
+        self.client.force_authenticate(self.worker)
+        self.assertEqual(self.post_dates(self.end, self.start).status_code, 400)
+        self.assertEqual(self.post_dates(timezone.localdate() - timedelta(days=1), self.end).status_code, 400)
+        self.assertEqual(self.post_dates(self.start, self.end).status_code, 201)
+        self.assertEqual(self.post_dates(self.end, self.end + timedelta(days=1)).status_code, 400)
+        self.assertEqual(TimeOffRequest.objects.count(), 1)
+
+    def test_manager_queue_only_allows_direct_reports_and_one_decision(self):
+        team_request = self.request(self.worker_profile)
+        other_request = self.request(self.hr_profile)
+        indirect_user = User.objects.create(email="indirect@example.test")
+        indirect = EmployeeProfile.objects.create(user=indirect_user, employee_id="E-3", supervisor=self.worker)
+        indirect_request = self.request(indirect)
+        self.client.force_authenticate(self.manager)
+        self.assertEqual([row["id"] for row in self.queue("team").data["results"]], [team_request.pk])
+        for item in (other_request, indirect_request):
+            self.assertEqual(self.decide("team", item).status_code, 404)
+        self.assertEqual(self.decide("team", team_request).status_code, 200)
+        self.assertEqual(self.decide("team", team_request, "rejected").status_code, 400)
+        team_request.refresh_from_db()
+        self.assertEqual(team_request.decided_by, self.manager)
+        self.assertIsNotNone(team_request.decided_at)
+        self.assertEqual(team_request.status, TimeOffRequest.Status.APPROVED)
+        self.assertEqual(self.queue("team").data["count"], 0)
+
+    def test_hr_handles_unassigned_requests_and_cannot_decide_its_own(self):
+        self_request = self.request(self.hr_profile)
+        employee_request = self.request(self.worker_profile)
+        self.client.force_authenticate(self.hr)
+        self.assertEqual(self.queue("hr").data["count"], 0)
+        self.assertEqual(self.decide("hr", self_request).status_code, 404)
+        self.assertEqual(self.decide("hr", employee_request).status_code, 404)
+
+        self.worker_profile.supervisor = None
+        self.worker_profile.save(update_fields=["supervisor"])
+        self.assertEqual([row["id"] for row in self.queue("hr").data["results"]], [employee_request.pk])
+        self.assertEqual(self.decide("hr", employee_request, "rejected").status_code, 200)
+        self.client.force_authenticate(self.worker)
+        self.assertEqual(self.client.get(self.mine).data["results"][0]["status"], "rejected")
+        self.assertEqual(self.post_dates(self.start, self.end).status_code, 201)
+
+    def test_no_profile_cannot_submit_and_nonreviewers_cannot_review(self):
+        self.assertEqual(self.client.get(self.mine).status_code, 401)
+        role = Role.objects.create(name="Leave policy editor")
+        RolePermission.objects.create(role=role, code="people.manage_leave_policy")
+        self.unassigned.roles.add(role)
+        self.client.force_authenticate(self.unassigned)
+        self.assertEqual(self.post_dates(self.start, self.end).status_code, 403)
+        for scope in ("team", "hr"):
+            self.assertEqual(self.queue(scope).status_code, 403)
+
+    def test_administrator_needs_the_explicit_hr_approval_grant(self):
+        administrator = Role.objects.get(slug="administrator")
+        self.unassigned.roles.add(administrator)
+        self.client.force_authenticate(self.unassigned)
+        self.assertEqual(self.queue("hr").status_code, 403)
