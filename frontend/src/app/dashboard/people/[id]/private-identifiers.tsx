@@ -50,8 +50,8 @@ export function PrivateIdentifiers({
 
   return (
     <Card>
-      <h2 className="text-base font-semibold text-ink">Private identifiers</h2>
-      {canReveal && <p className="mt-1 text-sm text-muted">Each reveal is recorded in the access log.</p>}
+      <h2 className="text-base font-semibold text-ink">Bank and ID details</h2>
+      {canReveal && <p className="mt-1 text-sm text-muted">The system records each time you reveal a number.</p>}
       <dl className="mt-3 divide-y divide-line">
         {fields.map((field) => {
           const label = IDENTIFIER_LABELS[field];

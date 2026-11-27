@@ -7,6 +7,7 @@ import { isAxiosError } from "axios";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Explain } from "@/components/ui/explain";
 import { Input } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
@@ -46,6 +47,20 @@ export default function MyTeamPage() {
 
   const denied = isAxiosError(team.error) && team.error.response?.status === 403;
   const error = account.error ?? team.error;
+  const result = team.data;
+  const teamCount = result && result.count > 0 ? (
+    <Explain
+      value={deferredSearch.trim()
+        ? `${result.count} ${result.count === 1 ? "match" : "matches"}`
+        : result.count === 1 ? "1 person reports to you" : `${result.count} people report to you`}
+      steps={[
+        "Find employees who have you listed as their supervisor.",
+        "Leave out employees who no longer work here.",
+        ...(deferredSearch.trim() ? ["Keep only employees who match your search."] : []),
+        "Count everyone left on the list, including people on other pages.",
+      ]}
+    />
+  ) : null;
 
   function changeSearch(value: string) {
     setSearch(value);
@@ -56,7 +71,7 @@ export default function MyTeamPage() {
     <div className="p-4 sm:p-8">
       <PageHeader title="My team" />
       {denied ? (
-        <EmptyState title="You don’t have any current direct reports" />
+        <EmptyState title="No one reports to you yet" description="If someone should be on your team, ask HR to check their supervisor." />
       ) : error ? (
         <EmptyState
           title="Couldn’t load your team"
@@ -67,7 +82,7 @@ export default function MyTeamPage() {
         <>
           <Input
             type="search"
-            aria-label="Search direct reports"
+            aria-label="Search your team"
             placeholder="Search by name, job title or department"
             className="mb-4 sm:w-80"
             value={search}
@@ -75,7 +90,7 @@ export default function MyTeamPage() {
           />
           {team.data?.count === 0 && deferredSearch.trim() ? (
             <EmptyState
-              title="No direct reports match your search"
+              title="No one matches your search"
               action={<Button variant="secondary" onClick={() => changeSearch("")}>Clear search</Button>}
             />
           ) : (
@@ -84,19 +99,19 @@ export default function MyTeamPage() {
               rows={team.data?.results}
               rowKey={(report) => report.id}
               isLoading={team.isPending}
-              emptyTitle="No current direct reports"
+              emptyTitle="No one reports to you yet"
             />
           )}
-          {!!team.data?.count && (
+          {result && (result.next || result.previous) ? (
             <Pagination
               page={page}
-              count={team.data.count}
-              hasNext={!!team.data.next}
-              hasPrevious={!!team.data.previous}
-              noun={team.data.count === 1 ? "direct report" : "direct reports"}
+              count={result.count}
+              hasNext={!!result.next}
+              hasPrevious={!!result.previous}
+              summary={teamCount}
               onPageChange={setPage}
             />
-          )}
+          ) : teamCount && <div className="mt-4">{teamCount}</div>}
         </>
       )}
     </div>

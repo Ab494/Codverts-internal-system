@@ -152,7 +152,7 @@ function EmployeeProfile({ id }: { id: string }) {
             <ProfileDetails person={profile.data} />
             {identifiers.isError ? (
               <EmptyState
-                title="Couldn’t load private identifiers"
+                title="Couldn’t load bank and ID details"
                 description={firstError(identifiers.error)}
                 action={<Button variant="secondary" onClick={() => void identifiers.refetch()}>Try again</Button>}
               />
