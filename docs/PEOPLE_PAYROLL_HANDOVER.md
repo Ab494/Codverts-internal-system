@@ -8,7 +8,7 @@ Written 2026-11-27 at the end of a chat-based session. Read CLAUDE.md, docs/WORK
 - On the branch only (pushed): `1001d9c` organization.0003_people_fields (Department.parent; EmployeeProfile date_of_birth, probation_ends_on, emergency contact name and phone, with db_default on the two text fields).
 - Step 1.4b-1 is committed as `5db16e6`. All 20 HR tests for this step passed on in-memory SQLite.
 - Step 1.4b-2 is committed as `0bb27cb`. All 28 HR tests passed on in-memory SQLite. The shared database rollout on this machine is complete.
-- Step 1.5 is committed as `802ba3a` and `117fee0`. Applied `hr.0004_sensitive_access_log` on this machine after validating the backup at `/tmp/codverts-pre-hr0004-7Kk3IXM0.dump`. The access-log table was verified and no migrations remain pending here.
+- Step 1.5 is committed as `802ba3a` and `117fee0`. Applied `hr.0004_sensitive_access_log` on this machine after validating the backup at `/tmp/codverts-pre-hr0004-7Kk3IXM0.dump`. The access-log table was verified and the migration plan was empty at that point.
 - Step 1.6 adds the People API under `/api/v1/people/employees/`.
 - Step 1.7 has started. The People directory and employee profile are available at `/dashboard/people`. The profile includes employment history, masked identifiers and an audited reveal for users with the sensitive-ID permission.
 - The four-step hire wizard is at `/dashboard/people/new` for users with `people.hire`. It can attach an unassigned account or create an employee account with an initial password. The API saves the account, profile, employment record and private details in one transaction. Creating a position also requires `people.manage_positions`. Wizard input stays in memory until submission.
@@ -16,6 +16,7 @@ Written 2026-11-27 at the end of a chat-based session. Read CLAUDE.md, docs/WORK
 - My team is available at `/dashboard/my-team` for accounts with direct reports whose employment is still open. `/api/v1/me/team/` returns only the signed-in manager's direct reports and basic directory fields. Team and Meetings keep their existing access rules.
 - Phase 1 UI includes plain-language status labels and a reusable `Explain` disclosure. The My team count opens a short explanation of who was counted.
 - The dashboard groups People under HR. The dropdown lists the planned HR areas under Coming soon until they have working screens. My space and My team stay separate.
+- The first Time off slice adds a date request and status history under My space, direct-report review under My team, and the HR fallback queue under HR. `hr.0005_time_off_requests` creates the request table and explicitly grants `people.approve_time_off` to the HR role. The shared database rollout is pending.
 - Environment: `backend/venv` (Python 3.13) and `frontend/node_modules` exist in the worktree. Baseline when last measured: 325 backend tests OK on main.
 - Database on this machine: `codverts_ops`, in container `codverts_ops_db` on port 5435. Applied `organization.0003` and `hr.0001` through `hr.0003` after validating the backup at `/tmp/codverts-pre-hr-bZDEmsDO.dump`. The final migration plan was empty. Verified three employee profiles, one employment record per profile, and one encrypted national ID against the legacy value. The other machine's database still requires its own backup, migration plan, migration, and verification.
 
@@ -46,7 +47,7 @@ Written 2026-11-27 at the end of a chat-based session. Read CLAUDE.md, docs/WORK
 2. Step 1.5: the audit signal masks sensitive profile and HR fields and tracks `RolePermission` changes. Commit `audit/signals.py` on its own. `SensitiveAccessLog` records who viewed which employee's protected data and when. Add masks for salary fields when the payroll models are introduced, before enabling audit tracking for those models.
 3. Step 1.6: the read-only People directory and profile, employment history, and masked private details use `people.view_records`. The POST to `private-details/reveal/` uses `people.view_sensitive_ids` and logs each successful reveal. The legacy employee profile API exposes only the masked national ID from `EmployeePrivate`, and accepts no national ID writes.
 4. Phase 1 acceptance: have someone who has never used the screens try the hire wizard, My space, and My team without coaching. The context API exposes the payroll flag for navigation when the Payroll screens are ready.
-5. Phase 2: start with Request time off on a phone. Show the balance and how it was calculated, then guide the employee through choosing dates, checking the request, and submitting it for manager or HR approval. Continue with the remaining Phase 2 work in docs/PEOPLE_PAYROLL.md section 14.
+5. Phase 2: after the approved rollout of `hr.0005`, add leave types, balances and policies. Make balances explain how they were calculated and integrate the request flow with the shared approval and notification system. Continue with the remaining work in docs/PEOPLE_PAYROLL.md section 14.
 
 ## Gotchas learned
 - `accounts/test_roles_api.py` hard-codes the number of catalogue groups (13). Adding a catalogue group changes it.

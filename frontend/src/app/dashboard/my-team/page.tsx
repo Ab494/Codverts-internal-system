@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Explain } from "@/components/ui/explain";
@@ -69,7 +70,9 @@ export default function MyTeamPage() {
 
   return (
     <div className="p-4 sm:p-8">
-      <PageHeader title="My team" />
+      <PageHeader title="My team" actions={team.isSuccess && (
+        <Link href="/dashboard/my-team/time-off" className={buttonClass()}>Review time off</Link>
+      )} />
       {denied ? (
         <EmptyState title="No one reports to you yet" description="If someone should be on your team, ask HR to check their supervisor." />
       ) : error ? (

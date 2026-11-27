@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -39,7 +40,9 @@ export default function MySpacePage() {
 
   return (
     <div className="p-4 sm:p-8">
-      <PageHeader title="My space" />
+      <PageHeader title="My space" actions={person && person.employment_status !== "terminated" && (
+        <Link href="/dashboard/my-space/time-off" className={buttonClass()}>Request time off</Link>
+      )} />
       {missingProfile ? (
         <EmptyState title="Your employee profile hasn’t been set up" description="Contact HR to get access to your details." />
       ) : error ? (
