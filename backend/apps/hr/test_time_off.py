@@ -34,7 +34,9 @@ class TimeOffTests(APITestCase):
         return TimeOffRequest.objects.create(employee=profile, start_date=self.start, end_date=self.end)
 
     def post_dates(self, start, end, **extra):
-        return self.client.post(self.mine, {"start_date": start, "end_date": end, **extra}, format="json")
+        return self.client.post(self.mine, {
+            "start_date": start, "end_date": end, "leave_type": "annual", **extra,
+        }, format="json")
 
     def queue(self, scope):
         return self.client.get(reverse("time-off-review", args=[scope]))
@@ -45,10 +47,16 @@ class TimeOffTests(APITestCase):
     def test_employee_owns_the_request_and_only_sees_their_own(self):
         self.request(self.hr_profile)
         self.client.force_authenticate(self.worker)
-        response = self.post_dates(self.start, self.end, employee=self.hr_profile.pk, status="approved")
+        response = self.post_dates(
+            self.start, self.end, employee=self.hr_profile.pk, status="approved", days=99,
+            leave_type="compassionate", reason="Family commitment",
+        )
         self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["days"], 3)
         request = TimeOffRequest.objects.get(employee=self.worker_profile)
         self.assertEqual(request.status, TimeOffRequest.Status.WAITING)
+        self.assertEqual(request.leave_type, "compassionate")
+        self.assertEqual(request.reason, "Family commitment")
         result = self.client.get(self.mine, {"employee": self.hr_profile.pk}).data
         self.assertEqual([row["id"] for row in result["results"]], [request.pk])
 
@@ -60,14 +68,30 @@ class TimeOffTests(APITestCase):
         self.assertEqual(self.post_dates(self.end, self.end + timedelta(days=1)).status_code, 400)
         self.assertEqual(TimeOffRequest.objects.count(), 1)
 
+    def test_leave_type_is_required_and_reason_is_optional(self):
+        self.client.force_authenticate(self.worker)
+        dates = {"start_date": self.start, "end_date": self.start}
+        self.assertEqual(self.client.post(self.mine, dates).status_code, 400)
+        self.assertEqual(self.post_dates(self.start, self.start, leave_type="invalid").status_code, 400)
+        self.assertEqual(self.post_dates(self.start, self.start, reason="x" * 501).status_code, 400)
+        response = self.post_dates(self.start, self.start, leave_type="sick")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["days"], 1)
+        self.assertEqual(response.data["reason"], "")
+
     def test_manager_queue_only_allows_direct_reports_and_one_decision(self):
         team_request = self.request(self.worker_profile)
+        team_request.leave_type = "annual"
+        team_request.reason = "Family commitment"
+        team_request.save(update_fields=["leave_type", "reason"])
         other_request = self.request(self.hr_profile)
         indirect_user = User.objects.create(email="indirect@example.test")
         indirect = EmployeeProfile.objects.create(user=indirect_user, employee_id="E-3", supervisor=self.worker)
         indirect_request = self.request(indirect)
         self.client.force_authenticate(self.manager)
-        self.assertEqual([row["id"] for row in self.queue("team").data["results"]], [team_request.pk])
+        row, = self.queue("team").data["results"]
+        self.assertEqual(row["id"], team_request.pk)
+        self.assertEqual((row["leave_type"], row["days"], row["reason"]), ("annual", 3, "Family commitment"))
         for item in (other_request, indirect_request):
             self.assertEqual(self.decide("team", item).status_code, 404)
         self.assertEqual(self.decide("team", team_request).status_code, 200)

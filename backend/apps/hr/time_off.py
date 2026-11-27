@@ -18,16 +18,22 @@ from .self_service import direct_reports
 
 
 class TimeOffSerializer(serializers.ModelSerializer):
+    days = serializers.IntegerField(read_only=True)
+    leave_type = serializers.ChoiceField(
+        choices=TimeOffRequest.LeaveType.choices,
+        error_messages={"invalid_choice": "Choose a leave type from the list."},
+    )
+
     class Meta:
         model = TimeOffRequest
-        fields = ["id", "start_date", "end_date", "status", "created_at"]
+        fields = ["id", "start_date", "end_date", "days", "leave_type", "reason", "status", "created_at"]
         read_only_fields = ["id", "status", "created_at"]
 
     def validate(self, attrs):
         if attrs["start_date"] < timezone.localdate():
             raise ValidationError({"start_date": "Choose today or a later date."})
         if attrs["end_date"] < attrs["start_date"]:
-            raise ValidationError({"end_date": "Choose a last day on or after your first day off."})
+            raise ValidationError({"end_date": "Choose an end date on or after the start date."})
         return attrs
 
 

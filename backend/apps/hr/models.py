@@ -230,6 +230,13 @@ class SensitiveAccessLog(models.Model):
 
 
 class TimeOffRequest(models.Model):
+    class LeaveType(models.TextChoices):
+        ANNUAL = "annual", "Annual leave"
+        SICK = "sick", "Sick leave"
+        COMPASSIONATE = "compassionate", "Compassionate leave"
+        UNPAID = "unpaid", "Unpaid leave"
+        OTHER = "other", "Other leave"
+
     class Status(models.TextChoices):
         WAITING = "waiting_for_approval", "Waiting for approval"
         APPROVED = "approved", "Approved"
@@ -238,12 +245,18 @@ class TimeOffRequest(models.Model):
     employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="time_off_requests")
     start_date = models.DateField()
     end_date = models.DateField()
+    leave_type = models.CharField(max_length=20, choices=LeaveType.choices, blank=True, db_default="")
+    reason = models.CharField(max_length=500, blank=True, db_default="")
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.WAITING)
     created_at = models.DateTimeField(auto_now_add=True)
     decided_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     decided_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def days(self):
+        return (self.end_date - self.start_date).days + 1
 
     class Meta:
         ordering = ["-created_at", "-pk"]
