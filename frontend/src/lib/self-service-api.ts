@@ -1,4 +1,5 @@
 import { apiClient } from "./api-client";
+import type { PaginatedResponse } from "./types";
 
 export interface MyContext {
   has_profile: boolean;
@@ -20,6 +21,14 @@ export interface MyProfile {
   date_ended: string | null;
 }
 
+export interface DirectReport {
+  id: number;
+  full_name: string;
+  job_title: string;
+  department_name: string;
+  employment_status: string;
+}
+
 export async function fetchMyContext(signal: AbortSignal) {
   const { data } = await apiClient.get<MyContext>("/me/context/", { signal });
   return data;
@@ -27,5 +36,13 @@ export async function fetchMyContext(signal: AbortSignal) {
 
 export async function fetchMyProfile(signal: AbortSignal) {
   const { data } = await apiClient.get<MyProfile>("/me/profile/", { signal });
+  return data;
+}
+
+export async function fetchMyTeam(page: number, search: string, signal: AbortSignal) {
+  const { data } = await apiClient.get<PaginatedResponse<DirectReport>>("/me/team/", {
+    params: { page, search: search.trim() || undefined },
+    signal,
+  });
   return data;
 }
