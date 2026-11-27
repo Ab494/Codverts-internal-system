@@ -14,7 +14,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
-import { decideTimeOff, fetchTimeOffReviews, type ReviewScope, type TimeOffDecision } from "@/lib/time-off-api";
+import { decideTimeOff, fetchTimeOffReviews, LEAVE_TYPES, type ReviewScope, type TimeOffDecision } from "@/lib/time-off-api";
 
 export function TimeOffReviewPage({ scope }: { scope: ReviewScope }) {
   const account = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -73,9 +73,14 @@ export function TimeOffReviewPage({ scope }: { scope: ReviewScope }) {
               const name = item.employee_name || item.employee_id;
               return (
                 <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-sm font-medium text-ink">{name}</p>
                     <p className="text-sm text-muted"><TimeOffDateRange {...item} /></p>
+                    <p className="text-sm text-muted">
+                      {item.leave_type ? `${LEAVE_TYPES[item.leave_type]} · ` : ""}
+                      {item.days} {item.days === 1 ? "day" : "days"}
+                    </p>
+                    {item.reason && <p className="mt-1 whitespace-pre-wrap wrap-anywhere text-sm text-ink">{item.reason}</p>}
                   </div>
                   <div className="flex gap-2">
                     <Button variant="secondary" className="min-h-11" disabled={decision.isPending}

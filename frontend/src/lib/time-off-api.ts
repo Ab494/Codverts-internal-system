@@ -6,8 +6,26 @@ export interface TimeOffDates {
   end_date: string;
 }
 
+export const LEAVE_TYPES = {
+  annual: "Annual leave",
+  sick: "Sick leave",
+  compassionate: "Compassionate leave",
+  unpaid: "Unpaid leave",
+  other: "Other leave",
+};
+
+export type LeaveType = keyof typeof LEAVE_TYPES;
+
+export interface TimeOffApplication extends TimeOffDates {
+  leave_type: LeaveType;
+  reason: string;
+}
+
 export interface TimeOffRequest extends TimeOffDates {
   id: number;
+  days: number;
+  leave_type: LeaveType | "";
+  reason: string;
   status: "waiting_for_approval" | "approved" | "rejected";
 }
 
@@ -26,8 +44,8 @@ export async function fetchTimeOff(page: number, signal: AbortSignal) {
   return data;
 }
 
-export async function requestTimeOff(dates: TimeOffDates) {
-  await apiClient.post("/me/time-off/", dates);
+export async function requestTimeOff(application: TimeOffApplication) {
+  await apiClient.post("/me/time-off/", application);
 }
 
 export async function fetchTimeOffReviews(scope: ReviewScope, page: number, signal: AbortSignal) {

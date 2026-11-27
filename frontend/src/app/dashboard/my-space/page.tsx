@@ -41,7 +41,7 @@ export default function MySpacePage() {
   return (
     <div className="p-4 sm:p-8">
       <PageHeader title="My space" actions={person && person.employment_status !== "terminated" && (
-        <Link href="/dashboard/my-space/time-off" className={buttonClass()}>Request time off</Link>
+        <Link href="/dashboard/my-space/time-off" className={buttonClass()}>Time off</Link>
       )} />
       {missingProfile ? (
         <EmptyState title="Your employee profile hasn’t been set up" description="Contact HR to get access to your details." />
