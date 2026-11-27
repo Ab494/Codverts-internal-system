@@ -121,6 +121,10 @@ const NAV_ITEMS: NavItem[] = [
     section: "HR",
   },
   {
+    label: "Recruitment", href: "/dashboard/hr/recruitment", module: "people", icon: Briefcase,
+    permissions: ["people.manage_recruitment"], section: "HR",
+  },
+  {
     label: "Users",
     href: "/dashboard/admin/users",
     module: "administration",
@@ -159,7 +163,6 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
 };
 
 const UPCOMING_HR_AREAS = [
-  "Recruitment",
   "Onboarding and offboarding",
   "Performance reviews",
   "Disciplinary cases",
