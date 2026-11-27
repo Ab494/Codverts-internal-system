@@ -8,6 +8,7 @@ from django.db import models, transaction
 from django.db.models import Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils import timezone
 
 from apps.organization.models import Department, EmployeeProfile
 from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
@@ -393,3 +394,44 @@ def delete_employee_document_file(sender, instance, using, **kwargs):
         transaction.on_commit(
             lambda: instance.file.storage.delete(instance.file.name), using=using, robust=True,
         )
+
+
+class EmploymentContract(models.Model):
+    class Kind(models.TextChoices):
+        PERMANENT = "permanent", "Permanent"
+        FIXED_TERM = "fixed_term", "Fixed-term"
+        INTERNSHIP = "internship", "Internship"
+        CONTRACTOR = "contractor", "Contractor"
+        OTHER = "other", "Other"
+
+    class Status(models.TextChoices):
+        SCHEDULED = "scheduled", "Scheduled"
+        ACTIVE = "active", "Active"
+        EXPIRED = "expired", "Expired"
+
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="contracts")
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    start_date = models.DateField()
+    end_date = models.DateField(null=True, blank=True)
+    signed_document = models.ForeignKey(
+        EmployeeDocument, on_delete=models.SET_NULL, null=True, blank=True, related_name="contracts",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def status(self):
+        today = timezone.localdate()
+        if self.start_date > today:
+            return self.Status.SCHEDULED
+        if self.end_date is not None and self.end_date < today:
+            return self.Status.EXPIRED
+        return self.Status.ACTIVE
+
+    class Meta:
+        ordering = ["-start_date", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_date__isnull=True) | Q(end_date__gte=models.F("start_date")),
+                name="hr_contract_dates_in_order",
+            ),
+        ]
