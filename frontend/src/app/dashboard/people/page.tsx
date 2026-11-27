@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Select } from "@/components/ui/field";
@@ -43,6 +43,9 @@ const columns: Column<TeamMember>[] = [
 export default function PeoplePage() {
   const { ready, can } = useCan();
   const allowed = can("people.view_records");
+  const hireAction = can("people.hire") && (
+    <Link className={buttonClass()} href="/dashboard/people/new">Hire employee</Link>
+  );
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [employmentType, setEmploymentType] = useState("");
@@ -53,7 +56,7 @@ export default function PeoplePage() {
     enabled: allowed,
   });
 
-  if (ready && !allowed) return <EmptyState title="You don’t have access to People" />;
+  if (ready && !allowed) return <EmptyState title="You don’t have access to employee records" action={hireAction} />;
 
   function clearFilters() {
     setSearch("");
@@ -63,7 +66,7 @@ export default function PeoplePage() {
 
   return (
     <div className="p-4 sm:p-8">
-      <PageHeader title="People" />
+      <PageHeader title="People" actions={hireAction} />
       <div className="mb-4 flex flex-wrap gap-3">
         <Input
           type="search"

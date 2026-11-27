@@ -60,3 +60,43 @@ export async function revealIdentifier(id: string, field: Identifier, signal: Ab
   );
   return data.value;
 }
+
+export interface HireAccountOption {
+  id: number;
+  full_name: string;
+  email: string;
+}
+
+export interface HireOptions {
+  accounts: HireAccountOption[];
+  supervisors: HireAccountOption[];
+  departments: { id: number; name: string }[];
+  positions: { id: number; title: string; department: number | null }[];
+}
+
+export type HirePrivateDetails = Partial<Record<Identifier | "bank_name" | "bank_branch" | "bank_account_name", string>>;
+
+export type HireInput = {
+  employee_id: string;
+  date_hired: string;
+  employment_type: string;
+  department: number | null;
+  supervisor: number | null;
+  private_details: HirePrivateDetails;
+} & (
+  | { existing_user: number }
+  | { new_account: { first_name: string; last_name: string; email: string; password: string } }
+) & (
+  | { position: number }
+  | { position_title: string }
+);
+
+export async function fetchHireOptions(signal: AbortSignal) {
+  const { data } = await apiClient.get<HireOptions>(`${employees}hire/`, { signal });
+  return data;
+}
+
+export async function hireEmployee(input: HireInput, signal: AbortSignal) {
+  const { data } = await apiClient.post<PeopleProfile>(`${employees}hire/`, input, { signal });
+  return data;
+}
