@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DataTable, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -14,13 +15,42 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { firstError } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/team-api";
-import { DAY_COUNT_LABELS, fetchLeavePolicies, saveLeavePolicy, type DayCount, type LeavePolicyType } from "@/lib/time-off-api";
+import { DAY_COUNT_LABELS, fetchLeavePolicies, saveLeavePolicy, type DayCount, type LeavePolicyType, type LeaveRule } from "@/lib/time-off-api";
 import { useCan } from "@/lib/use-can";
 
 function todayInNairobi() {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
+}
+
+function effectiveDateLabel(rule: LeaveRule) {
+  return rule.effective_from === "1900-01-01" ? "Default rule" : formatDate(rule.effective_from);
+}
+
+function eligibilityLabel(rule: LeaveRule) {
+  return rule.employment_types.length
+    ? rule.employment_types.map((type) => EMPLOYMENT_TYPE_LABELS[type] ?? type).join(", ")
+    : "All employment types";
+}
+
+function RuleHistory({ item, current }: { item: LeavePolicyType; current?: LeaveRule }) {
+  if (!item.rules.length) return <span>No rules yet</span>;
+  return (
+    <details>
+      <summary className="cursor-pointer underline decoration-gray-400 underline-offset-4">
+        {current ? effectiveDateLabel(current) : "No rule in effect"}
+      </summary>
+      <dl className="mt-2 space-y-2 text-xs sm:min-w-32">
+        {item.rules.map((rule) => (
+          <div key={rule.effective_from}>
+            <dt className="font-medium text-ink">{effectiveDateLabel(rule)}</dt>
+            <dd>{DAY_COUNT_LABELS[rule.day_count]} · {eligibilityLabel(rule)}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
 }
 
 function PolicyEditor({ item, onClose, onSaved }: {
@@ -110,8 +140,56 @@ export default function LeavePoliciesPage() {
   const [editing, setEditing] = useState<LeavePolicyType | "new">();
   const [notice, setNotice] = useState("");
 
+  const today = todayInNairobi();
+  const currentRule = (item: LeavePolicyType) => item.rules.find((rule) => rule.effective_from <= today);
+  const columns: Column<LeavePolicyType>[] = [
+    {
+      header: "Leave type",
+      cell: (item) => (
+        <>
+          <p className="wrap-anywhere font-medium text-ink">{item.name}</p>
+          <div className="mt-1 sm:hidden">
+            <RuleHistory item={item} current={currentRule(item)} />
+          </div>
+        </>
+      ),
+    },
+    {
+      header: "How days are counted",
+      className: "hidden lg:table-cell",
+      cell: (item) => {
+        const rule = currentRule(item);
+        return rule ? DAY_COUNT_LABELS[rule.day_count] : "Not in effect yet";
+      },
+    },
+    {
+      header: "Who can use it",
+      className: "hidden lg:table-cell",
+      cell: (item) => {
+        const rule = currentRule(item);
+        return rule ? eligibilityLabel(rule) : "Not in effect yet";
+      },
+    },
+    {
+      header: "Effective date and rules",
+      className: "hidden sm:table-cell",
+      cell: (item) => <RuleHistory item={item} current={currentRule(item)} />,
+    },
+    {
+      header: "Status",
+      cell: (item) => <StatusBadge status={item.is_active ? "active" : "inactive"} />,
+    },
+    {
+      header: "Action",
+      cell: (item) => (
+        <Button variant="secondary" size="sm" className="min-h-11" onClick={() => setEditing(item)}
+          aria-label={`Edit policy for ${item.name}`}>Edit policy</Button>
+      ),
+    },
+  ];
+
   return (
-    <div className="mx-auto max-w-5xl p-4 sm:p-8">
+    <div className="mx-auto max-w-7xl p-4 sm:p-8">
       <PageHeader title="Leave policies" description="Set up the leave types employees can request and choose how days are counted."
         actions={allowed && <Button onClick={() => setEditing("new")}>Add leave type</Button>} />
       {notice && <p role="status" className="mb-3 text-sm text-green-800">{notice}</p>}
@@ -120,33 +198,12 @@ export default function LeavePoliciesPage() {
           <EmptyState title="Couldn’t load leave policies" description={firstError(policies.error)}
             action={<Button variant="secondary" onClick={() => void policies.refetch()}>Try again</Button>} />
         ) : policies.isPending ? <Skeleton className="h-28 w-full" />
-          : policies.data?.length ? (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {policies.data.map((item) => (
-                <Card key={item.code}>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-semibold text-ink">{item.name}</h2>
-                      <StatusBadge status={item.is_active ? "active" : "inactive"} />
-                    </div>
-                    <Button variant="secondary" size="sm" onClick={() => setEditing(item)}>Edit policy</Button>
-                  </div>
-                  <dl className="mt-3 space-y-2 text-sm">
-                    {item.rules.map((rule) => (
-                      <div key={rule.effective_from} className="border-t border-line pt-2">
-                        <dt className="font-medium text-ink">{rule.effective_from === "1900-01-01" ? "Default rule" : `From ${formatDate(rule.effective_from)}`}</dt>
-                        <dd className="text-muted">
-                          {DAY_COUNT_LABELS[rule.day_count]} · {rule.employment_types.length
-                            ? rule.employment_types.map((type) => EMPLOYMENT_TYPE_LABELS[type] ?? type).join(", ")
-                            : "All employment types"}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </Card>
-              ))}
-            </div>
-          ) : <EmptyState title="No leave types yet" />}
+          : (
+            <Card className="p-2 sm:p-5">
+              <DataTable columns={columns} rows={policies.data} rowKey={(item) => item.code}
+                emptyTitle="No leave types yet" />
+            </Card>
+          )}
       {editing && <PolicyEditor item={editing === "new" ? undefined : editing} onClose={() => setEditing(undefined)}
         onSaved={(name) => {
           setEditing(undefined);
