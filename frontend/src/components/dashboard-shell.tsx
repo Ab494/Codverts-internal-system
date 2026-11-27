@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { fetchMe, logout } from "@/lib/auth";
 import { initials } from "@/lib/format";
+import { fetchMyContext } from "@/lib/self-service-api";
 import { cn } from "@/lib/cn";
 import { NotificationBell } from "@/components/meetings/notification-bell";
 
@@ -40,6 +41,7 @@ interface NavItem {
   href: string;
   module: string;
   permissions?: string[];
+  requiresProfile?: boolean;
   icon: LucideIcon;
   section?: string;
   exact?: boolean;
@@ -48,6 +50,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", module: "", icon: LayoutDashboard, exact: true },
+  { label: "My space", href: "/dashboard/my-space", module: "", icon: UserCog, requiresProfile: true },
   { label: "Clients", href: "/dashboard/clients", module: "clients", icon: Building2 },
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales", icon: ShoppingCart },
   {
@@ -241,6 +244,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const menuRef = useRef<HTMLDivElement>(null);
 
   const { data: me, isLoading } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
+  const { data: myContext } = useQuery({
+    queryKey: ["self-service", me?.id, "context"],
+    queryFn: ({ signal }) => fetchMyContext(signal),
+    enabled: !!me,
+  });
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -259,7 +267,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     return !item.module || !!me?.modules.includes(item.module);
   }
 
-  const visibleItems = NAV_ITEMS.filter(canOpen);
+  const visibleItems = NAV_ITEMS.filter((item) => canOpen(item) && (!item.requiresProfile || myContext?.has_profile));
   const currentItem =
     NAV_ITEMS.find((item) => (item.exact ? pathname === item.href : pathname.startsWith(item.href))) ??
     NAV_ITEMS.find((item) => !!item.prefix && pathname.startsWith(item.prefix));
