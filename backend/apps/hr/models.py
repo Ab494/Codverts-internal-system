@@ -435,3 +435,41 @@ class EmploymentContract(models.Model):
                 name="hr_contract_dates_in_order",
             ),
         ]
+
+
+class Vacancy(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        ON_HOLD = "on_hold", "On hold"
+        CLOSED = "closed", "Closed"
+
+    title = models.CharField(max_length=150)
+    department = models.ForeignKey(
+        Department, on_delete=models.SET_NULL, null=True, blank=True, related_name="vacancies",
+    )
+    description = models.TextField(max_length=3000, blank=True)
+    closes_on = models.DateField(null=True, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+
+class Applicant(models.Model):
+    class Stage(models.TextChoices):
+        APPLIED = "applied", "Applied"
+        INTERVIEW = "interview", "Interview"
+        OFFER = "offer", "Offer"
+        HIRED = "hired", "Hired"
+        NOT_SELECTED = "not_selected", "Not selected"
+
+    vacancy = models.ForeignKey(Vacancy, on_delete=models.CASCADE, related_name="applicants")
+    name = models.CharField(max_length=150)
+    email = models.EmailField(blank=True)
+    stage = models.CharField(max_length=16, choices=Stage.choices, default=Stage.APPLIED)
+    notes = models.TextField(max_length=2000, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
