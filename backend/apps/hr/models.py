@@ -229,14 +229,43 @@ class SensitiveAccessLog(models.Model):
         indexes = [models.Index(fields=["employee", "-created_at"])]
 
 
-class TimeOffRequest(models.Model):
-    class LeaveType(models.TextChoices):
-        ANNUAL = "annual", "Annual leave"
-        SICK = "sick", "Sick leave"
-        COMPASSIONATE = "compassionate", "Compassionate leave"
-        UNPAID = "unpaid", "Unpaid leave"
-        OTHER = "other", "Other leave"
+class LeaveType(models.Model):
+    code = models.SlugField(max_length=50, primary_key=True)
+    name = models.CharField(max_length=80, unique=True)
+    is_active = models.BooleanField(default=True)
 
+    class Meta:
+        ordering = ["name"]
+
+
+class LeavePolicy(models.Model):
+    class DayCount(models.TextChoices):
+        CALENDAR = "calendar", "Calendar days"
+        WORKING = "working", "Working days (Monday to Friday)"
+
+    leave_type = models.ForeignKey(LeaveType, on_delete=models.CASCADE, related_name="policies")
+    effective_from = models.DateField()
+    day_count = models.CharField(max_length=10, choices=DayCount.choices)
+    employment_types = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["-effective_from"]
+        constraints = [
+            models.UniqueConstraint(fields=["leave_type", "effective_from"], name="hr_unique_leave_policy_date")
+        ]
+
+    def applies_to(self, employee):
+        return not self.employment_types or employee.employment_type in self.employment_types
+
+    def count_days(self, start, end):
+        span = (end - start).days + 1
+        if self.day_count == self.DayCount.WORKING:
+            weeks, remainder = divmod(span, 7)
+            return weeks * 5 + sum((start.weekday() + offset) % 7 < 5 for offset in range(remainder))
+        return span
+
+
+class TimeOffRequest(models.Model):
     class Status(models.TextChoices):
         WAITING = "waiting_for_approval", "Waiting for approval"
         APPROVED = "approved", "Approved"
@@ -245,7 +274,10 @@ class TimeOffRequest(models.Model):
     employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="time_off_requests")
     start_date = models.DateField()
     end_date = models.DateField()
-    leave_type = models.CharField(max_length=20, choices=LeaveType.choices, blank=True, db_default="")
+    leave_type = models.CharField(max_length=50, blank=True, db_default="")
+    leave_type_name = models.CharField(max_length=80, blank=True, db_default="")
+    charged_days = models.PositiveIntegerField(null=True, blank=True)
+    day_count = models.CharField(max_length=10, choices=LeavePolicy.DayCount.choices, db_default="calendar")
     reason = models.CharField(max_length=500, blank=True, db_default="")
     status = models.CharField(max_length=24, choices=Status.choices, default=Status.WAITING)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -256,7 +288,7 @@ class TimeOffRequest(models.Model):
 
     @property
     def days(self):
-        return (self.end_date - self.start_date).days + 1
+        return self.charged_days if self.charged_days is not None else (self.end_date - self.start_date).days + 1
 
     class Meta:
         ordering = ["-created_at", "-pk"]

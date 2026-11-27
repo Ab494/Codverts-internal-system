@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .leave_policies import AvailableLeaveTypesView
 from .self_service import MyContextView, MyProfileView, MyTeamView
 from .time_off import MyTimeOffView, TimeOffDecisionView, TimeOffReviewView
 
@@ -8,6 +9,7 @@ urlpatterns = [
     path("profile/", MyProfileView.as_view(), name="self-service-profile"),
     path("team/", MyTeamView.as_view(), name="self-service-team"),
     path("time-off/", MyTimeOffView.as_view(), name="time-off-mine"),
+    path("time-off/types/", AvailableLeaveTypesView.as_view(), name="time-off-types"),
     path("time-off/review/<str:scope>/", TimeOffReviewView.as_view(), name="time-off-review"),
     path("time-off/review/<str:scope>/<int:pk>/", TimeOffDecisionView.as_view(), name="time-off-decision"),
 ]

@@ -17,21 +17,21 @@ from rest_framework.response import Response
 from apps.accounts.permissions import has_code
 from apps.organization.models import EmployeeProfile
 
-from .models import TimeOffRequest
+from .models import LeavePolicy, LeaveType, TimeOffRequest
 from .self_service import direct_reports
 
 
 class TimeOffSerializer(serializers.ModelSerializer):
     days = serializers.IntegerField(read_only=True)
-    leave_type = serializers.ChoiceField(
-        choices=TimeOffRequest.LeaveType.choices,
-        error_messages={"invalid_choice": "Choose a leave type from the list."},
-    )
+    leave_type = serializers.SlugField(max_length=50)
 
     class Meta:
         model = TimeOffRequest
-        fields = ["id", "start_date", "end_date", "days", "leave_type", "reason", "status", "created_at"]
-        read_only_fields = ["id", "status", "created_at"]
+        fields = [
+            "id", "start_date", "end_date", "days", "leave_type", "leave_type_name", "day_count",
+            "reason", "status", "created_at",
+        ]
+        read_only_fields = ["id", "leave_type_name", "day_count", "status", "created_at"]
 
     def validate(self, attrs):
         if attrs["start_date"] < timezone.localdate():
@@ -66,7 +66,7 @@ def search_time_off(requests, value, *, employee_names=False):
     search = value.strip().casefold()
     if not search:
         return requests
-    types = [code for code, label in TimeOffRequest.LeaveType.choices if search in label.casefold()]
+    types = LeaveType.objects.filter(name__icontains=search).values("pk")
     statuses = [code for code, label in TimeOffRequest.Status.choices if search in label.casefold()]
     date_search = search
     try:
@@ -74,7 +74,7 @@ def search_time_off(requests, value, *, employee_names=False):
     except ValueError:
         pass
     matches = (
-        Q(leave_type__in=types) | Q(status__in=statuses)
+        Q(leave_type__in=types) | Q(leave_type_name__icontains=search) | Q(status__in=statuses)
         | Q(start_date__icontains=date_search) | Q(end_date__icontains=date_search)
     )
     if employee_names:
@@ -112,13 +112,25 @@ class MyTimeOffView(generics.ListCreateAPIView):
                 raise PermissionDenied("You need a current employee profile to request time off.")
 
             dates = serializer.validated_data
+            policy = LeavePolicy.objects.filter(
+                leave_type_id=dates["leave_type"], leave_type__is_active=True,
+                effective_from__lte=dates["start_date"],
+            ).select_related("leave_type").first()
+            if policy is None or not policy.applies_to(profile):
+                raise ValidationError({"leave_type": "This leave type isn’t available for your start date."})
+            days = policy.count_days(dates["start_date"], dates["end_date"])
+            if days == 0:
+                raise ValidationError({"end_date": "Choose a date range that includes a working day."})
             if profile.time_off_requests.exclude(status=TimeOffRequest.Status.REJECTED).filter(
                 start_date__lte=dates["end_date"], end_date__gte=dates["start_date"]
             ).exists():
                 raise ValidationError({
                     "non_field_errors": "These dates overlap another time off request. Choose different dates.",
                 })
-            serializer.save(employee=profile)
+            serializer.save(
+                employee=profile, leave_type_name=policy.leave_type.name,
+                day_count=policy.day_count, charged_days=days,
+            )
 
 
 def review_requests(user, scope):
