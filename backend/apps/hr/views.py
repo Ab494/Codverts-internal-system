@@ -1,21 +1,26 @@
 from django.http import Http404
+from django.views.decorators.debug import sensitive_variables
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
-from rest_framework import filters, viewsets
+from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.accounts.permissions import ModuleRolePermission
-from apps.organization.models import EmployeeProfile
+from apps.organization.models import Department, EmployeeProfile
 from apps.organization.serializers import TeamMemberSerializer
 
-from .models import SECRET_FIELDS, SensitiveAccessLog
+from .models import Position, SECRET_FIELDS, SensitiveAccessLog
 from .serializers import (
     EmploymentHistorySerializer,
+    HireEmployeeSerializer,
+    HireOptionsSerializer,
     MaskedPrivateDetailsSerializer,
     PeopleProfileSerializer,
     RevealedIdentifierSerializer,
     RevealIdentifierSerializer,
+    supervisor_accounts,
+    unassigned_accounts,
 )
 
 
@@ -32,6 +37,7 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
         "employment_history": "people.view_records",
         "private_details": "people.view_records",
         "reveal": "people.view_sensitive_ids",
+        "hire": "people.hire",
     }
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["department", "employment_type", "employment_status"]
@@ -46,6 +52,8 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
         return queryset
 
     def get_serializer_class(self):
+        if self.action == "hire":
+            return HireEmployeeSerializer if self.request.method == "POST" else HireOptionsSerializer
         return {
             "retrieve": PeopleProfileSerializer,
             "employment_history": EmploymentHistorySerializer,
@@ -87,3 +95,22 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
             ip_address=request.META.get("REMOTE_ADDR") or None,
         )
         return Response({"field": field, "value": value}, headers={"Cache-Control": "no-store"})
+
+    @extend_schema(methods=["GET"], responses=HireOptionsSerializer)
+    @extend_schema(methods=["POST"], request=HireEmployeeSerializer, responses={201: PeopleProfileSerializer})
+    @action(detail=False, methods=["get", "post"], filter_backends=[], pagination_class=None)
+    @sensitive_variables()
+    def hire(self, request):
+        if request.method != "POST":
+            options = {
+                "accounts": unassigned_accounts(),
+                "supervisors": supervisor_accounts(),
+                "departments": Department.objects.all(),
+                "positions": Position.objects.filter(is_active=True),
+            }
+            return Response(self.get_serializer(options).data)
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        profile = serializer.save()
+        return Response(PeopleProfileSerializer(profile).data, status=status.HTTP_201_CREATED)
