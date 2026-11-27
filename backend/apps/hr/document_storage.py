@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -30,3 +31,12 @@ class EmployeeDocumentStorage(FileSystemStorage):
 
 def employee_document_path(instance, filename):
     return f"employee-documents/{uuid4().hex}"
+
+
+def applicant_attachment_path(instance, filename):
+    return f"recruitment-attachments/{uuid4().hex}"
+
+
+def safe_download_name(name, fallback="document"):
+    basename = name.replace("\\", "/").rsplit("/", 1)[-1]
+    return re.sub(r"[\x00-\x1f\x7f]", "", basename).strip()[:255] or fallback

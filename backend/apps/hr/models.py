@@ -13,7 +13,7 @@ from django.utils import timezone
 from apps.organization.models import Department, EmployeeProfile
 from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
 
-from .document_storage import EmployeeDocumentStorage, employee_document_path
+from .document_storage import EmployeeDocumentStorage, applicant_attachment_path, employee_document_path
 
 
 def _master_secret():
@@ -388,14 +388,6 @@ class EmployeeDocument(models.Model):
         ordering = ["-created_at", "-pk"]
 
 
-@receiver(post_delete, sender=EmployeeDocument)
-def delete_employee_document_file(sender, instance, using, **kwargs):
-    if instance.file.name:
-        transaction.on_commit(
-            lambda: instance.file.storage.delete(instance.file.name), using=using, robust=True,
-        )
-
-
 class EmploymentContract(models.Model):
     class Kind(models.TextChoices):
         PERMANENT = "permanent", "Permanent"
@@ -464,12 +456,30 @@ class Applicant(models.Model):
         HIRED = "hired", "Hired"
         NOT_SELECTED = "not_selected", "Not selected"
 
-    vacancy = models.ForeignKey(Vacancy, on_delete=models.CASCADE, related_name="applicants")
+    vacancy = models.ForeignKey(Vacancy, on_delete=models.SET_NULL, null=True, blank=True, related_name="applicants")
     name = models.CharField(max_length=150)
     email = models.EmailField(blank=True)
     stage = models.CharField(max_length=16, choices=Stage.choices, default=Stage.APPLIED)
     notes = models.TextField(max_length=2000, blank=True)
+    email_import_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    email_subject = models.CharField(max_length=255, blank=True, db_default="")
+    email_message = models.TextField(max_length=4000, blank=True, db_default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+class ApplicantAttachment(models.Model):
+    applicant = models.ForeignKey(Applicant, on_delete=models.CASCADE, related_name="attachments")
+    original_name = models.CharField(max_length=255)
+    file = models.FileField(storage=EmployeeDocumentStorage(), upload_to=applicant_attachment_path)
+
+
+@receiver(post_delete, sender=EmployeeDocument)
+@receiver(post_delete, sender=ApplicantAttachment)
+def delete_private_document_file(sender, instance, using, **kwargs):
+    if instance.file.name:
+        transaction.on_commit(
+            lambda: instance.file.storage.delete(instance.file.name), using=using, robust=True,
+        )

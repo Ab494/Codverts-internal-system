@@ -1,5 +1,3 @@
-import re
-
 from django.conf import settings
 from django.db import transaction
 from django.http import FileResponse, Http404
@@ -19,6 +17,7 @@ from rest_framework.response import Response
 from apps.accounts.permissions import has_code
 from apps.organization.models import EmployeeProfile
 
+from .document_storage import safe_download_name
 from .models import EmployeeDocument, SensitiveAccessLog
 
 
@@ -68,9 +67,7 @@ class EmployeeDocumentUploadSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         upload = validated_data["file"]
-        original_name = upload.name.replace("\\", "/").rsplit("/", 1)[-1]
-        name = re.sub(r"[\x00-\x1f\x7f]", "", original_name).strip()
-        item = EmployeeDocument(original_name=name or "document", **validated_data)
+        item = EmployeeDocument(original_name=safe_download_name(upload.name), **validated_data)
         try:
             with transaction.atomic():
                 item.save()
