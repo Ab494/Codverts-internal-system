@@ -1,0 +1,51 @@
+# People and Payroll: handover to Codex
+
+Written 2026-11-27 at the end of a chat-based session. Read CLAUDE.md, docs/WORKSTREAMS.md and docs/PEOPLE_PAYROLL.md (the approved plan) first. This file holds the live state and the next steps. Update it as you go.
+
+## Where things are
+- Worktree: ~/Documents/Codverts-projects/Codverts-people (git worktree of ../Codverts-internal-system), branch feature/people-payroll, tracking origin/feature/people-payroll.
+- Already on origin/main (up to commit d7d1db9): the plan and decisions docs, empty `hr` and `payroll` apps registered in settings, People and Payroll permission codes with `SENSITIVE_CODES`, full-access roles no longer receiving sensitive codes automatically, the data migration `hr.0001_grant_people_codes`, and the updated accounts tests.
+- On the branch only (pushed): `1001d9c` organization.0003_people_fields (Department.parent; EmployeeProfile date_of_birth, probation_ends_on, emergency contact name and phone, with db_default on the two text fields).
+- Written in the last chat step and NOT confirmed committed or tested: `backend/apps/hr/models.py` (Position, EmploymentRecord, EmployeePrivate and the encryption helpers), `backend/apps/hr/test_models.py`, and a generated migration `hr/0002_employment_and_private`. First job: check `git status` and `git log`, read the migration, run `apps.hr` tests (expect about 25 passing), then commit if all is well.
+- Environment: `backend/venv` (Python 3.13) and `frontend/node_modules` exist in the worktree. Baseline when last measured: 325 backend tests OK on main.
+- Database: one shared database, `codverts_ops`, in container `codverts_ops_db` on port 5435. NOT yet applied to it: hr.0001, organization.0003, hr.0002 (and anything else you add). finance.0004 belongs to the other lane and is already applied. Back up, then `migrate --plan`, then `migrate`, once, at the end of step 1.4b-2.
+
+## Decisions (all approved by the user)
+- D1 Salary and sensitive-ID codes are only held by roles assigned on purpose. Full-access roles (super-admin, administrator) do not get them automatically. The Django superuser flag still sees everything and is for the developer only.
+- D2 Leave policy is editable data, checked against the Employment Act before first use.
+- D3 Approvals: time off by line manager, else HR; loans and advances by HR then Steve; pay or position changes prepared by HR and approved by Steve; payroll runs approved by Steve. Nobody approves their own request: it moves to the next approver. Caroline's own requests go to Steve, Steve's go to Caroline.
+- D4 HR person is Caroline Andela. She and Steve have no accounts yet: create them through the hire wizard and give Caroline the `hr` role. The `hr` role currently sits on the developer account for testing: remove it before real use.
+- D5 Team and Meetings stay on the sidebar for roles that already have them.
+- D6 Bank is Co-op or Stanbic. Phase 6 starts with a generic payment CSV, then match that bank's current bulk-upload template.
+- D7 No Connecteam export yet. The attendance import has a column-mapping step.
+- D8 Payslip PDF through browser Print to PDF first.
+- Full bank account numbers are visible only with `people.view_sensitive_ids` (everyone else sees the masked form). Open question for the user: should the super-admin ROLE also hold that code? It was left unchanged. If yes, add it on purpose (a small grant migration or the Roles screen).
+- 5 to 10 staff, paid monthly, by bank. Attendance can be imported or entered (each record has a source). Payslips reuse COMPANY details and the logo (`frontend/src/lib/company.ts`, `public/logo.jpg`).
+- Statutory payroll (Phase 5): look up current official KRA, NSSF and SHA sources, show the user, store every rate and band as effective-dated data with its source. Never rely on memory. A qualified accountant must verify before the first real run. Do not call it compliant until then.
+
+## Design facts already built
+- `EmployeePrivate` stores identifiers only as ciphertext (`*_enc`) plus `*_last4`, using `apps/projects/vault.py` and `SECRETS_ENCRYPTION_KEY`. Always use `set_secret`, `get_secret`, `masked`. National ID and KRA PIN also have a keyed hash for duplicate checks, with partial unique constraints.
+- `EmploymentRecord` is append-only. The employment on a day is the record with the latest `effective_from` on or before it (later id wins a tie). To fix a mistake, add a record with reason "correction".
+- The loss of `SECRETS_ENCRYPTION_KEY` makes encrypted fields unrecoverable: tell the user to keep a separate copy.
+
+## Next steps
+1. Step 1.4b-2:
+   - `apps/hr/services.py`: `employment_as_of(employee, on=None)`, `apply_due_records(employee=None, today=None)` (updates the cached EmployeeProfile department, supervisor, employment_type, employment_status, and job_title from the position title when set; returns a count), and `add_employment_record(...)` (create then apply).
+   - Backfill data migration `hr.0003`: one EmploymentRecord (reason hired) per existing profile, dated from `date_hired` else the creation date, copying department, supervisor, type and status. Copy any non-empty `EmployeeProfile.national_id` into `EmployeePrivate`, encrypted. Fail loudly if the key is missing and any ID exists. Use the vault and a frozen inline blind-index function: do not import live helpers into a migration. Keep the old plaintext column until a later, verified migration blanks and then drops it.
+   - A management command `apply_employment_changes` for a daily run.
+   - Tests for all of it. Then backup, `migrate --plan`, `migrate`, and verify the rows.
+2. Step 1.5 (tiny commit to `audit/signals.py`): add a per-model sensitive-field mask so amounts, identifiers and dates of birth show as "hidden". Do NOT add EmploymentRecord or EmployeePrivate to TRACKED_MODELS before the mask exists. Add `RolePermission` to the tracked models so role grants (including salary codes) leave a trace. Add a `SensitiveAccessLog` model (who viewed which employee's protected data, and when) in `hr`.
+3. Step 1.6: APIs and tests: people directory, profile, employment history, private details with masked values and an audited reveal gated by `people.view_sensitive_ids`. The existing `EmployeeProfileSerializer` still returns plaintext `national_id`: switch it to the encrypted record and add a test that nothing leaks.
+4. Step 1.7: frontend: a Wizard component (progress bar) and an Explain component ("how this was worked out"); plain labels in StatusBadge (tiny commit); role-simplified navigation via a small `me/context` endpoint and a tiny `dashboard-shell.tsx` edit ("My space", "My team", "People", "Payroll"); People directory and profile; the 4-step hire wizard (Person, Job, Bank and IDs, Check and create; it can pick an existing account that has no profile, such as `Evans Vanso`); the "My space" home. Ask the user to try it before calling Phase 1 done.
+5. Then Phases 2 to 7 as in docs/PEOPLE_PAYROLL.md section 14.
+
+## Gotchas learned
+- `accounts/test_roles_api.py` hard-codes the number of catalogue groups (13). Adding a catalogue group changes it.
+- `test_role_permissions.py` compares against the frozen conversion migration 0005: new codes added later must be excluded there, as the finance codes and People and Payroll codes already are.
+- Rebase conflicts happened in `accounts/catalogue.py` and `test_role_permissions.py` because both lanes edit them. Rebase often and keep commits to hot files tiny.
+- `git push origin <sha>:main` fast-forwards main after the full suite passes. It was done this way for the first merge.
+- The user's second machine scrambles long heredocs in the terminal: for long files, open the file in the editor and paste.
+- Existing users: `Codverts Systems` (superuser, has a profile), `Evans Vanso` (developer, hr, support, technicaldevops, no profile), `Evans Cheruiyot` (developer, support, has a profile). Roles `hr`, `employee`, `administrator` and `super-admin` already exist.
+
+## Open items for the user
+Super-admin role question above; Caroline and Steve accounts; a sample Connecteam export; the exact leave policy; the bank's bulk-upload template; the key backup; an accountant for the Phase 5 check.
