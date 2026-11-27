@@ -90,6 +90,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     label: "People", href: "/dashboard/people", module: "people", icon: UserCog,
     permissions: ["people.view_records", "people.hire"],
+    section: "HR",
   },
   {
     label: "Users",
@@ -125,7 +126,19 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
   Delivery: Layers,
   Administration: Settings,
   Meetings: CalendarDays,
+  HR: UserCog,
 };
+
+const UPCOMING_HR_AREAS = [
+  "Time off",
+  "Attendance",
+  "Contracts and documents",
+  "Recruitment",
+  "Onboarding and offboarding",
+  "Performance reviews",
+  "Disciplinary cases",
+  "Employee requests",
+];
 
 function NavLink({
   item,
@@ -221,6 +234,14 @@ function SidebarContent({
                     .map((item) => (
                       <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} nested />
                     ))}
+                  {section === "HR" && (
+                    <div className="px-3 pt-2 text-white/65">
+                      <p className="text-xs font-medium">Coming soon</p>
+                      <ul className="mt-1 space-y-1.5 text-[13px]">
+                        {UPCOMING_HR_AREAS.map((area) => <li key={area}>{area}</li>)}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -250,6 +271,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     queryFn: ({ signal }) => fetchMyContext(signal),
     enabled: !!me,
   });
+  const hrCollapsed = !pathname.startsWith("/dashboard/people");
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -260,7 +282,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   function toggleSection(section: string) {
-    setCollapsed((prev) => ({ ...prev, [section]: !prev[section] }));
+    setCollapsed((prev) => ({
+      ...prev,
+      [section]: !(prev[section] ?? (section === "HR" && hrCollapsed)),
+    }));
   }
 
   function canOpen(item: NavItem) {
@@ -286,7 +311,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <SidebarContent
       items={visibleItems}
       pathname={pathname}
-      collapsed={collapsed}
+      collapsed={{ HR: hrCollapsed, ...collapsed }}
       onToggle={toggleSection}
       onNavigate={() => setDrawerOpen(false)}
       empty={!isLoading && !!me && visibleItems.length === 0}
