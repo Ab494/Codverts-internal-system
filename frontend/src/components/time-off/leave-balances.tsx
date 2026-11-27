@@ -57,23 +57,21 @@ export function LeaveBalances({ accountId }: { accountId: number }) {
   const result = balances.data;
 
   return (
-    <section aria-labelledby="leave-balances-title" className="mb-6">
-      <h2 id="leave-balances-title" className="mb-3 text-base font-semibold text-ink">
-        Leave balances{result ? ` · ${result.year}` : ""}
-      </h2>
+    <div>
+      {result && <p className="mb-3 text-sm text-muted">Leave year {result.year}</p>}
       {balances.isError ? (
         <EmptyState title="Couldn’t load your leave balances"
           action={<Button variant="secondary" onClick={() => void balances.refetch()}>Try again</Button>} />
       ) : balances.isPending ? (
         <Skeleton className="h-28 w-full" />
       ) : result?.balances.length ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           {result.balances.map((balance) => <BalanceCard key={balance.code} balance={balance} year={result.year} />)}
         </div>
       ) : (
         <EmptyState title="No leave balances to show yet"
           description="Your balance appears when HR sets an allowance or you have a leave request for this year." />
       )}
-    </section>
+    </div>
   );
 }

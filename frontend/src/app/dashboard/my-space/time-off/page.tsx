@@ -200,8 +200,15 @@ export default function TimeOffPage() {
   const [selected, setSelected] = useState<TimeOffRequest>();
   const detailsTrigger = useRef<HTMLButtonElement | null>(null);
   const [showRequest, setShowRequest] = useState(false);
+  const [showBalances, setShowBalances] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const requestButton = useRef<HTMLButtonElement>(null);
+  const balancesButton = useRef<HTMLButtonElement>(null);
+
+  function closeBalances() {
+    setShowBalances(false);
+    balancesButton.current?.focus();
+  }
 
   function closeRequest() {
     setShowRequest(false);
@@ -253,11 +260,17 @@ export default function TimeOffPage() {
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-8">
       <Link href="/dashboard/my-space" className={buttonClass("ghost", "sm", "-ml-3 mb-3")}>Back to My details</Link>
-      <PageHeader title="Leave applications" actions={hasCurrentProfile && (
-        <button type="button" ref={requestButton} className={buttonClass("primary", "md", "min-h-11")} onClick={() => {
-          setSubmitted(false);
-          setShowRequest(true);
-        }}>Apply for leave</button>
+      <PageHeader title="Leave applications" actions={profile.data && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" ref={balancesButton} className={buttonClass("secondary", "md", "min-h-11")}
+            onClick={() => setShowBalances(true)}>Leave balances</button>
+          {hasCurrentProfile && (
+            <button type="button" ref={requestButton} className={buttonClass("primary", "md", "min-h-11")} onClick={() => {
+              setSubmitted(false);
+              setShowRequest(true);
+            }}>Apply for leave</button>
+          )}
+        </div>
       )} />
       {submitted && <p role="status" className="mb-4 text-sm text-green-800">Your leave request was sent for approval.</p>}
       {account.data && hasCurrentProfile && showRequest && (
@@ -277,7 +290,12 @@ export default function TimeOffPage() {
           )}
         </div>
       )}
-      {account.data && profile.data && <LeaveBalances accountId={account.data.id} />}
+      {account.data && profile.data && showBalances && (
+        <Modal title="Leave balances" size="lg" onClose={closeBalances}
+          footer={<Button variant="secondary" autoFocus onClick={closeBalances}>Close</Button>}>
+          <LeaveBalances accountId={account.data.id} />
+        </Modal>
+      )}
       <section aria-label="Leave history">
         <Card>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
