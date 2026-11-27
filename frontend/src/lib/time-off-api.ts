@@ -32,9 +32,12 @@ export interface TimeOffRequest extends TimeOffDates {
 interface ReviewRequest extends TimeOffRequest {
   employee_name: string;
   employee_id: string;
+  reviewed_by: string;
+  decided_at: string | null;
 }
 
 export type ReviewScope = "team" | "hr";
+export type ReviewView = "pending" | "reviewed";
 export type TimeOffDecision = "approved" | "rejected";
 
 export async function fetchTimeOff(page: number, pageSize: number, search: string, signal: AbortSignal) {
@@ -48,9 +51,9 @@ export async function requestTimeOff(application: TimeOffApplication) {
   await apiClient.post("/me/time-off/", application);
 }
 
-export async function fetchTimeOffReviews(scope: ReviewScope, page: number, signal: AbortSignal) {
+export async function fetchTimeOffReviews(scope: ReviewScope, page: number, view: ReviewView, signal: AbortSignal) {
   const { data } = await apiClient.get<PaginatedResponse<ReviewRequest>>(`/me/time-off/review/${scope}/`, {
-    params: { page }, signal,
+    params: { page, view: view === "reviewed" ? view : undefined }, signal,
   });
   return data;
 }

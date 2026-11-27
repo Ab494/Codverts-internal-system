@@ -155,3 +155,29 @@ class TimeOffTests(APITestCase):
         self.unassigned.roles.add(administrator)
         self.client.force_authenticate(self.unassigned)
         self.assertEqual(self.queue("hr").status_code, 403)
+
+    def test_hr_history_retains_previous_decisions_after_reassignment(self):
+        self.worker_profile.supervisor = None
+        self.worker_profile.save(update_fields=["supervisor"])
+        item = self.request(self.worker_profile)
+        self.client.force_authenticate(self.hr)
+        self.assertEqual(self.decide("hr", item).status_code, 200)
+        self.assertEqual(self.queue("hr").data["count"], 0)
+        self.worker_profile.supervisor = self.manager
+        self.worker_profile.save(update_fields=["supervisor"])
+        unrelated = self.request(self.worker_profile)
+        unrelated.status = TimeOffRequest.Status.REJECTED
+        unrelated.decided_by = self.manager
+        unrelated.save(update_fields=["status", "decided_by"])
+
+        history_url = reverse("time-off-review", args=["hr"])
+        result = self.client.get(history_url, {"view": "reviewed"})
+        self.assertEqual(result.status_code, 200)
+        row, = result.data["results"]
+        self.assertEqual(row["id"], item.pk)
+        self.assertEqual(row["status"], "approved")
+        self.assertEqual(row["reviewed_by"], self.hr.email)
+        self.assertIsNotNone(row["decided_at"])
+
+        self.client.force_authenticate(self.manager)
+        self.assertEqual(self.client.get(history_url, {"view": "reviewed"}).status_code, 403)

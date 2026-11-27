@@ -43,10 +43,16 @@ class TimeOffSerializer(serializers.ModelSerializer):
 class TimeOffReviewSerializer(TimeOffSerializer):
     employee_name = serializers.CharField(source="employee.user.full_name", read_only=True)
     employee_id = serializers.CharField(source="employee.employee_id", read_only=True)
+    reviewed_by = serializers.SerializerMethodField()
 
     class Meta(TimeOffSerializer.Meta):
-        fields = TimeOffSerializer.Meta.fields + ["employee_name", "employee_id"]
+        fields = TimeOffSerializer.Meta.fields + ["employee_name", "employee_id", "reviewed_by", "decided_at"]
         read_only_fields = fields
+
+    def get_reviewed_by(self, item) -> str:
+        if item.decided_by is None:
+            return ""
+        return item.decided_by.full_name or item.decided_by.email
 
 
 class TimeOffDecisionSerializer(serializers.Serializer):
@@ -126,6 +132,7 @@ def review_requests(user, scope):
     raise NotFound()
 
 
+@extend_schema(parameters=[OpenApiParameter("view", str, enum=["reviewed"], description="Show HR decision history.")])
 @method_decorator(never_cache, name="dispatch")
 class TimeOffReviewView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
@@ -134,9 +141,17 @@ class TimeOffReviewView(generics.ListAPIView):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return TimeOffRequest.objects.none()
-        return review_requests(self.request.user, self.kwargs["scope"]).filter(
-            status=TimeOffRequest.Status.WAITING
-        ).select_related("employee__user")
+        scope = self.kwargs["scope"]
+        requests = review_requests(self.request.user, scope)
+        if self.request.query_params.get("view") == "reviewed":
+            if scope != "hr":
+                raise NotFound()
+            return TimeOffRequest.objects.filter(
+                Q(pk__in=requests.values("pk")) | Q(decided_by=self.request.user)
+            ).filter(
+                status__in=[TimeOffRequest.Status.APPROVED, TimeOffRequest.Status.REJECTED]
+            ).select_related("employee__user", "decided_by").order_by(F("decided_at").desc(nulls_last=True), "-pk")
+        return requests.filter(status=TimeOffRequest.Status.WAITING).select_related("employee__user")
 
 
 @method_decorator(never_cache, name="dispatch")
