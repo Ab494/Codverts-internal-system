@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useRef, useState, type KeyboardEvent } from "react";
+import { useDeferredValue, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
@@ -60,22 +60,22 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
     if (!save.isPending) onClose();
   }
 
-  function keepFocusInForm(event: KeyboardEvent<HTMLFormElement>) {
-    if (event.key !== "Tab") return;
-    const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-      "input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, button:not(:disabled)",
-    );
-    const first = controls[0];
-    const last = controls[controls.length - 1];
-    if (event.target === (event.shiftKey ? first : last)) {
-      event.preventDefault();
-      (event.shiftKey ? last : first)?.focus();
-    }
-  }
+  const daysField = (
+    <div>
+      <p className="mb-1 text-sm font-medium text-ink">Days</p>
+      <div className="flex min-h-11 items-center rounded-control border border-line bg-gray-50 px-3">
+        {policy && start ? (
+          <Explain value={`${days} ${policy.day_count} ${days === 1 ? "day" : "days"}`}
+            steps={dayCountSteps(policy.day_count)} />
+        ) : <p className="py-2 text-sm text-muted">Calculated from your dates and leave type</p>}
+      </div>
+      {policy && start && !days && <p className="mt-1 text-sm text-muted">Choose dates that include a working day.</p>}
+    </div>
+  );
 
   return (
-    <Modal title={reviewing ? "Review your leave request" : "Request leave"} onClose={close}>
-      <form className="space-y-4" onKeyDown={keepFocusInForm} onSubmit={(event) => {
+    <Modal title={reviewing ? "Review your leave request" : "New leave application"} size="lg" onClose={close}>
+      <form className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (!policy || !days || save.isPending) return;
         if (reviewing) save.mutate({ ...dates, leave_type: leaveType, reason: reason.trim() });
@@ -99,7 +99,7 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
             )}
           </dl>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-4">
             <Field label="Start date">
               <Input type="date" aria-label="Start date" className="min-h-11" autoFocus required min={today} value={start}
                 onChange={(event) => {
@@ -112,7 +112,8 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
               <Input type="date" aria-label="End date" className="min-h-11" required min={start || today} value={endDate}
                 onChange={(event) => setEnd(event.target.value)} />
             </Field>
-            <div className="sm:col-span-2">
+            {daysField}
+            <div>
               <Field label="Leave type">
                 <Select aria-label="Leave type" className="min-h-11" required value={policy?.code ?? ""}
                   disabled={options.isPending} onChange={(event) => setLeaveType(event.target.value)}>
@@ -123,9 +124,9 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
               {options.isError && <Button variant="secondary" size="sm" onClick={() => void options.refetch()}>Retry loading leave types</Button>}
               {options.data?.length === 0 && <p className="mt-1 text-sm text-muted">No leave types are available for this start date. Contact HR if you need help.</p>}
             </div>
-            <div className="sm:col-span-2">
+            <div>
               <Field label="Reason (optional)">
-                <Textarea aria-label="Reason" aria-describedby="leave-reason-hint" rows={3} maxLength={500} value={reason}
+                <Textarea aria-label="Reason" aria-describedby="leave-reason-hint" rows={4} maxLength={500} value={reason}
                   onChange={(event) => setReason(event.target.value)} />
               </Field>
               <p id="leave-reason-hint" className="mt-1 text-xs text-muted">
@@ -134,22 +135,15 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
             </div>
           </div>
         )}
-        <div>
-          <p className="text-sm font-medium text-ink">Days</p>
-          {policy && start ? (
-            <Explain value={`${days} ${policy.day_count} ${days === 1 ? "day" : "days"}`}
-              steps={dayCountSteps(policy.day_count)} />
-          ) : <p className="mt-1 text-sm text-muted">Choose your dates and leave type to see the total.</p>}
-        </div>
-        {policy && start && !days && <p className="text-sm text-muted">Choose dates that include a working day.</p>}
+        {reviewing && daysField}
         {reviewing && <p className="text-sm text-muted">Your manager will review this request. If you don’t have one, HR will review it.</p>}
         {save.error && <p role="alert" className="text-sm text-red-700">{firstError(save.error)}</p>}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" disabled={save.isPending} onClick={reviewing ? () => {
+        <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+          {reviewing && <Button variant="secondary" disabled={save.isPending} onClick={() => {
             save.reset();
             setReviewing(false);
-          } : close}>{reviewing ? "Edit request" : "Cancel"}</Button>
-          <Button type="submit" className="min-h-11" disabled={save.isPending}>
+          }}>Edit request</Button>}
+          <Button type="submit" className="min-h-11 flex-1" disabled={save.isPending}>
             {save.isPending ? "Sending…" : reviewing ? "Send request" : "Review request"}
           </Button>
         </div>
