@@ -17,6 +17,14 @@ from apps.organization.models import EmployeeProfile
 from .models import LeavePolicy, LeaveType
 
 
+def leave_types_with_effective_rules(on, *, active_only=False):
+    types = LeaveType.objects.filter(is_active=True) if active_only else LeaveType.objects.all()
+    return types.prefetch_related(Prefetch(
+        "policies", queryset=LeavePolicy.objects.filter(effective_from__lte=on),
+        to_attr="effective_rules",
+    ))
+
+
 class CanManageLeavePolicies(BasePermission):
     def has_permission(self, request, view):
         return request.user.is_authenticated and has_code(request.user, "people.manage_leave_policy")
@@ -30,7 +38,7 @@ class PolicyRuleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = LeavePolicy
-        fields = ["effective_from", "day_count", "employment_types"]
+        fields = ["effective_from", "day_count", "employment_types", "annual_allowance_days"]
 
     def validate_employment_types(self, values):
         return list(dict.fromkeys(values))
@@ -105,10 +113,7 @@ class AvailableLeaveTypesView(generics.ListAPIView):
             raise PermissionDenied("You need a current employee profile to request leave.")
         raw_date = request.query_params.get("start_date")
         on = serializers.DateField().run_validation(raw_date) if raw_date else timezone.localdate()
-        types = LeaveType.objects.filter(is_active=True).prefetch_related(Prefetch(
-            "policies", queryset=LeavePolicy.objects.filter(effective_from__lte=on),
-            to_attr="effective_rules",
-        ))
+        types = leave_types_with_effective_rules(on, active_only=True)
         options = [
             {"code": item.code, "name": item.name, "day_count": item.effective_rules[0].day_count}
             for item in types

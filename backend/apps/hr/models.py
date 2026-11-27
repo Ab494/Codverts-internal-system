@@ -247,6 +247,7 @@ class LeavePolicy(models.Model):
     effective_from = models.DateField()
     day_count = models.CharField(max_length=10, choices=DayCount.choices)
     employment_types = models.JSONField(default=list, blank=True)
+    annual_allowance_days = models.PositiveIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["-effective_from"]
@@ -258,11 +259,15 @@ class LeavePolicy(models.Model):
         return not self.employment_types or employee.employment_type in self.employment_types
 
     def count_days(self, start, end):
-        span = (end - start).days + 1
-        if self.day_count == self.DayCount.WORKING:
-            weeks, remainder = divmod(span, 7)
-            return weeks * 5 + sum((start.weekday() + offset) % 7 < 5 for offset in range(remainder))
-        return span
+        return count_leave_days(start, end, self.day_count)
+
+
+def count_leave_days(start, end, day_count):
+    span = (end - start).days + 1
+    if day_count == LeavePolicy.DayCount.WORKING:
+        weeks, remainder = divmod(span, 7)
+        return weeks * 5 + sum((start.weekday() + offset) % 7 < 5 for offset in range(remainder))
+    return span
 
 
 class TimeOffRequest(models.Model):
