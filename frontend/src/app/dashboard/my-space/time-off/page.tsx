@@ -66,7 +66,7 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
   }
 
   return (
-    <Modal title={reviewing ? "Review your leave request" : "Request time off"} onClose={close}>
+    <Modal title={reviewing ? "Review your leave request" : "Request leave"} onClose={close}>
       <form className="space-y-4" onKeyDown={keepFocusInForm} onSubmit={(event) => {
         event.preventDefault();
         if (!leaveType || !days || save.isPending) return;
@@ -175,14 +175,14 @@ export default function TimeOffPage() {
 
   return (
     <div className="max-w-3xl p-4 sm:p-8">
-      <Link href="/dashboard/my-space" className={buttonClass("ghost", "sm", "-ml-3 mb-3")}>Back to My space</Link>
-      <PageHeader title="Time off" actions={hasCurrentProfile && (
+      <Link href="/dashboard/my-space" className={buttonClass("ghost", "sm", "-ml-3 mb-3")}>Back to My details</Link>
+      <PageHeader title="Leave" actions={hasCurrentProfile && (
         <button type="button" ref={requestButton} className={buttonClass("primary", "md", "min-h-11")} onClick={() => {
           setSubmitted(false);
           setShowRequest(true);
-        }}>Request time off</button>
+        }}>Request leave</button>
       )} />
-      {submitted && <p role="status" className="mb-4 text-sm text-green-800">Your time off request was sent for approval.</p>}
+      {submitted && <p role="status" className="mb-4 text-sm text-green-800">Your leave request was sent for approval.</p>}
       {account.data && hasCurrentProfile && showRequest && (
         <RequestModal accountId={account.data.id} onClose={closeRequest} onSubmitted={() => {
           setPage(1);
@@ -222,7 +222,7 @@ export default function TimeOffPage() {
               </li>
             ))}
           </ul>
-        ) : <EmptyState title="You haven’t requested time off yet" />}
+        ) : <EmptyState title="You haven’t requested leave yet" />}
         {result && (result.previous || result.next) && (
           <Pagination page={page} count={result.count} noun="requests" hasPrevious={!!result.previous}
             hasNext={!!result.next} onPageChange={setPage} />
