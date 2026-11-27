@@ -15,6 +15,7 @@ Written 2026-11-27 at the end of a chat-based session. Read CLAUDE.md, docs/WORK
 - My space is available at `/dashboard/my-space` for accounts with an employee profile. `/api/v1/me/context/` provides navigation flags. `/api/v1/me/profile/` is read-only and locates the employee through the authenticated account.
 - My team is available at `/dashboard/my-team` for accounts with direct reports whose employment is still open. `/api/v1/me/team/` returns only the signed-in manager's direct reports and basic directory fields. Team and Meetings keep their existing access rules.
 - Phase 1 UI includes plain-language status labels and a reusable `Explain` disclosure. The My team count opens a short explanation of who was counted.
+- The dashboard groups People under HR. The dropdown lists the planned HR areas under Coming soon until they have working screens. My space and My team stay separate.
 - Environment: `backend/venv` (Python 3.13) and `frontend/node_modules` exist in the worktree. Baseline when last measured: 325 backend tests OK on main.
 - Database on this machine: `codverts_ops`, in container `codverts_ops_db` on port 5435. Applied `organization.0003` and `hr.0001` through `hr.0003` after validating the backup at `/tmp/codverts-pre-hr-bZDEmsDO.dump`. The final migration plan was empty. Verified three employee profiles, one employment record per profile, and one encrypted national ID against the legacy value. The other machine's database still requires its own backup, migration plan, migration, and verification.
 
