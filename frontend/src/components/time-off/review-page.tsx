@@ -23,7 +23,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { decideTimeOff, fetchTimeOffReviews, LEAVE_TYPES, type ReviewRequest, type ReviewScope, type ReviewView, type TimeOffDecision } from "@/lib/time-off-api";
+import { dayCountSteps, decideTimeOff, fetchTimeOffReviews, type ReviewRequest, type ReviewScope, type ReviewView, type TimeOffDecision } from "@/lib/time-off-api";
 
 export function TimeOffReviewPage({ scope }: { scope: ReviewScope }) {
   const account = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -94,7 +94,7 @@ export function TimeOffReviewPage({ scope }: { scope: ReviewScope }) {
   }
 
   function leaveType(item: ReviewRequest) {
-    return item.leave_type ? LEAVE_TYPES[item.leave_type] : "Not specified";
+    return item.leave_type_name || "Not specified";
   }
 
   function stage(item: ReviewRequest) {
@@ -104,7 +104,7 @@ export function TimeOffReviewPage({ scope }: { scope: ReviewScope }) {
   function days(item: ReviewRequest) {
     return (
       <Explain value={item.days === 1 ? "1 day" : `${item.days} days`}
-        steps={["Count from the start date through the end date, including both dates.", "Weekends are included."]} />
+        steps={dayCountSteps(item.day_count)} />
     );
   }
 

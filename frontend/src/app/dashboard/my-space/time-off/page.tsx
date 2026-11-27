@@ -22,12 +22,7 @@ import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { fetchMyProfile } from "@/lib/self-service-api";
-import { fetchTimeOff, LEAVE_TYPES, requestTimeOff, type LeaveType, type TimeOffRequest } from "@/lib/time-off-api";
-
-const calendarDaySteps = [
-  "Count from the start date through the end date, including both dates.",
-  "Weekends are included.",
-];
+import { countLeaveDays, dayCountSteps, fetchAvailableLeaveTypes, fetchTimeOff, requestTimeOff, type TimeOffRequest } from "@/lib/time-off-api";
 
 function RequestModal({ accountId, onClose, onSubmitted }: {
   accountId: number;
@@ -37,7 +32,7 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
   const queryClient = useQueryClient();
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [leaveType, setLeaveType] = useState<LeaveType | "">("");
+  const [leaveType, setLeaveType] = useState("");
   const [reason, setReason] = useState("");
   const [reviewing, setReviewing] = useState(false);
   const today = new Intl.DateTimeFormat("en-CA", {
@@ -45,9 +40,12 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
   }).format(new Date());
   const endDate = end || start;
   const dates = { start_date: start, end_date: endDate };
-  const days = start && endDate && endDate >= start
-    ? (Date.parse(endDate) - Date.parse(start)) / 86_400_000 + 1
-    : 0;
+  const options = useQuery({
+    queryKey: ["leave-policies", "available", accountId, start],
+    queryFn: ({ signal }) => fetchAvailableLeaveTypes(start, signal),
+  });
+  const policy = options.data?.find((item) => item.code === leaveType);
+  const days = policy ? countLeaveDays(start, endDate, policy.day_count) : 0;
   const save = useMutation({
     mutationFn: requestTimeOff,
     meta: { silent: true },
@@ -78,7 +76,7 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
     <Modal title={reviewing ? "Review your leave request" : "Request leave"} onClose={close}>
       <form className="space-y-4" onKeyDown={keepFocusInForm} onSubmit={(event) => {
         event.preventDefault();
-        if (!leaveType || !days || save.isPending) return;
+        if (!policy || !days || save.isPending) return;
         if (reviewing) save.mutate({ ...dates, leave_type: leaveType, reason: reason.trim() });
         else setReviewing(true);
       }}>
@@ -90,7 +88,7 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
             </div>
             <div>
               <dt className="text-muted">Leave type</dt>
-              <dd className="text-ink">{leaveType && LEAVE_TYPES[leaveType]}</dd>
+              <dd className="text-ink">{policy?.name}</dd>
             </div>
             {reason.trim() && (
               <div>
@@ -115,12 +113,14 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
             </Field>
             <div className="sm:col-span-2">
               <Field label="Leave type">
-                <Select aria-label="Leave type" className="min-h-11" required value={leaveType}
-                  onChange={(event) => setLeaveType(event.target.value as LeaveType | "")}>
-                  <option value="">Choose a leave type</option>
-                  {Object.entries(LEAVE_TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                <Select aria-label="Leave type" className="min-h-11" required value={policy?.code ?? ""}
+                  disabled={options.isPending} onChange={(event) => setLeaveType(event.target.value)}>
+                  <option value="">{options.isPending ? "Loading leave types…" : "Choose a leave type"}</option>
+                  {options.data?.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
                 </Select>
               </Field>
+              {options.isError && <Button variant="secondary" size="sm" onClick={() => void options.refetch()}>Retry loading leave types</Button>}
+              {options.data?.length === 0 && <p className="mt-1 text-sm text-muted">No leave types are available for this start date. Contact HR if you need help.</p>}
             </div>
             <div className="sm:col-span-2">
               <Field label="Reason (optional)">
@@ -135,11 +135,12 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
         )}
         <div>
           <p className="text-sm font-medium text-ink">Days</p>
-          {days > 0 ? (
-            <Explain value={days === 1 ? "1 calendar day" : `${days} calendar days`}
-              steps={calendarDaySteps} />
-          ) : <p className="mt-1 text-sm text-muted">Choose your dates to see the total.</p>}
+          {policy && start ? (
+            <Explain value={`${days} ${policy.day_count} ${days === 1 ? "day" : "days"}`}
+              steps={dayCountSteps(policy.day_count)} />
+          ) : <p className="mt-1 text-sm text-muted">Choose your dates and leave type to see the total.</p>}
         </div>
+        {policy && start && !days && <p className="text-sm text-muted">Choose dates that include a working day.</p>}
         {reviewing && <p className="text-sm text-muted">Your manager will review this request. If you don’t have one, HR will review it.</p>}
         {save.error && <p role="alert" className="text-sm text-red-700">{firstError(save.error)}</p>}
         <div className="flex flex-wrap justify-end gap-2">
@@ -156,15 +157,15 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
   );
 }
 
-function LeaveDays({ days }: { days: number }) {
+function LeaveDays({ days, day_count }: TimeOffRequest) {
   return (
     <Explain value={days === 1 ? "1 day" : `${days} days`}
-      steps={calendarDaySteps} />
+      steps={dayCountSteps(day_count)} />
   );
 }
 
 function leaveTypeLabel(request: TimeOffRequest) {
-  return request.leave_type ? LEAVE_TYPES[request.leave_type] : "Not specified";
+  return request.leave_type_name || "Not specified";
 }
 
 function LeaveRequestDetails({ request, onClose }: { request: TimeOffRequest; onClose: () => void }) {
@@ -176,7 +177,7 @@ function LeaveRequestDetails({ request, onClose }: { request: TimeOffRequest; on
         <dl className="grid gap-3 sm:grid-cols-2">
           <div><dt className="text-muted">Leave type</dt><dd>{leaveTypeLabel(request)}</dd></div>
           <div><dt className="text-muted">Dates</dt><dd><TimeOffDateRange {...request} /></dd></div>
-          <div><dt className="text-muted">Days</dt><dd><LeaveDays days={request.days} /></dd></div>
+          <div><dt className="text-muted">Days</dt><dd><LeaveDays {...request} /></dd></div>
           {request.reason && (
             <div className="sm:col-span-2">
               <dt className="text-muted">Reason</dt>
@@ -243,7 +244,7 @@ export default function TimeOffPage() {
     { header: "Leave type", cell: leaveTypeLabel },
     { header: "From", cell: (item) => formatDate(item.start_date) },
     { header: "To", cell: (item) => formatDate(item.end_date) },
-    { header: "Days", cell: (item) => <LeaveDays days={item.days} /> },
+    { header: "Days", cell: (item) => <LeaveDays {...item} /> },
     { header: "Status", cell: (item) => <StatusBadge status={item.status} /> },
     { header: "Action", cell: viewButton },
   ];
@@ -305,7 +306,7 @@ export default function TimeOffPage() {
                     </div>
                     <p className="mt-1 text-muted"><TimeOffDateRange {...item} /></p>
                     <div className="mt-1 flex items-start justify-between gap-2">
-                      <LeaveDays days={item.days} />
+                      <LeaveDays {...item} />
                       {viewButton(item)}
                     </div>
                   </li>
