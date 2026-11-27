@@ -101,7 +101,11 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     label: "Time off", href: "/dashboard/hr/time-off", module: "people", icon: Calendar,
-    permissions: ["people.approve_time_off"], section: "HR",
+    permissions: ["people.approve_time_off"], section: "HR", exact: true,
+  },
+  {
+    label: "Leave policies", href: "/dashboard/hr/time-off/policies", module: "people", icon: Settings,
+    permissions: ["people.manage_leave_policy"], section: "HR",
   },
   {
     label: "Users",
