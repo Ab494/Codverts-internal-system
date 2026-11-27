@@ -25,14 +25,14 @@ import { firstError } from "@/lib/errors";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { dayCountSteps, decideTimeOff, fetchTimeOffReviews, type ReviewRequest, type ReviewScope, type ReviewView, type TimeOffDecision } from "@/lib/time-off-api";
 
-export function TimeOffReviewPage({ scope }: { scope: ReviewScope }) {
+export function TimeOffReviewPage({ scope, initialView = "pending" }: { scope: ReviewScope; initialView?: ReviewView }) {
   const account = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [selected, setSelected] = useState<ReviewRequest>();
-  const [view, setView] = useState<ReviewView>("pending");
+  const [view, setView] = useState<ReviewView>(initialView);
   const client = useQueryClient();
   const { confirm, confirmDialog } = useConfirm();
   const [notice, setNotice] = useState("");
