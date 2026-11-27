@@ -26,6 +26,8 @@ urlpatterns = [
     path("api/v1/", include("apps.finance.urls")),
     # Organization
     path("api/v1/", include("apps.organization.urls")),
+    # People
+    path("api/v1/people/", include("apps.hr.urls")),
     # Audit
     path("api/v1/", include("apps.audit.urls")),
     # Meetings
