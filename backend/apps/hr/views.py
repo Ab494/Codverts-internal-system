@@ -1,0 +1,89 @@
+from django.http import Http404
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema
+from rest_framework import filters, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
+
+from apps.accounts.permissions import ModuleRolePermission
+from apps.organization.models import EmployeeProfile
+from apps.organization.serializers import TeamMemberSerializer
+
+from .models import SECRET_FIELDS, SensitiveAccessLog
+from .serializers import (
+    EmploymentHistorySerializer,
+    MaskedPrivateDetailsSerializer,
+    PeopleProfileSerializer,
+    RevealedIdentifierSerializer,
+    RevealIdentifierSerializer,
+)
+
+
+class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = EmployeeProfile.objects.select_related(
+        "user", "department", "supervisor"
+    ).prefetch_related("skills")
+    serializer_class = TeamMemberSerializer
+    permission_classes = [ModuleRolePermission]
+    module = "people"
+    action_codes = {
+        "list": "people.view_records",
+        "retrieve": "people.view_records",
+        "employment_history": "people.view_records",
+        "private_details": "people.view_records",
+        "reveal": "people.view_sensitive_ids",
+    }
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ["department", "employment_type", "employment_status"]
+    search_fields = ["employee_id", "user__first_name", "user__last_name", "user__email", "job_title"]
+    ordering_fields = ["employee_id", "job_title", "date_hired"]
+    ordering = ["employee_id"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action in ("private_details", "reveal"):
+            return queryset.select_related("private")
+        return queryset
+
+    def get_serializer_class(self):
+        return {
+            "retrieve": PeopleProfileSerializer,
+            "employment_history": EmploymentHistorySerializer,
+            "private_details": MaskedPrivateDetailsSerializer,
+            "reveal": RevealIdentifierSerializer,
+        }.get(self.action, super().get_serializer_class())
+
+    @extend_schema(responses=EmploymentHistorySerializer(many=True))
+    @action(detail=True, url_path="employment-history", filter_backends=[])
+    def employment_history(self, request, pk=None):
+        records = self.get_object().employment_records.select_related("department", "position", "supervisor")
+        page = self.paginate_queryset(records)
+        if page is not None:
+            return self.get_paginated_response(self.get_serializer(page, many=True).data)
+        return Response(self.get_serializer(records, many=True).data)
+
+    @action(detail=True, url_path="private-details", filter_backends=[])
+    def private_details(self, request, pk=None):
+        private = getattr(self.get_object(), "private", None)
+        masked = {field: private.masked(field) if private else "" for field in SECRET_FIELDS}
+        return Response(self.get_serializer(masked).data)
+
+    @extend_schema(responses=RevealedIdentifierSerializer)
+    @action(detail=True, methods=["post"], url_path="private-details/reveal", filter_backends=[])
+    def reveal(self, request, pk=None):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        field = serializer.validated_data["field"]
+        profile = self.get_object()
+        private = getattr(profile, "private", None)
+        value = private.get_secret(field) if private else ""
+        if not value:
+            raise Http404("This identifier is not on file.")
+
+        SensitiveAccessLog.objects.create(
+            user=request.user,
+            employee=profile,
+            kind=field,
+            ip_address=request.META.get("REMOTE_ADDR") or None,
+        )
+        return Response({"field": field, "value": value}, headers={"Cache-Control": "no-store"})

@@ -68,8 +68,9 @@ class AssessmentSerializer(serializers.ModelSerializer):
 
 
 class EmployeeProfileSerializer(serializers.ModelSerializer):
-    """HR view of a profile, including confidential fields such as national_id."""
+    """HR view of a profile with a masked national ID."""
 
+    national_id = serializers.SerializerMethodField()
     user_name = serializers.CharField(source="user.full_name", read_only=True)
     user_email = serializers.CharField(source="user.email", read_only=True)
     department_name = serializers.CharField(
@@ -114,12 +115,18 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
 
+    def get_national_id(self, profile) -> str:
+        private = getattr(profile, "private", None)
+        return private.masked("national_id") if private else ""
+
     def validate_user(self, user):
         if self.instance is not None and user != self.instance.user:
             raise serializers.ValidationError("The user cannot be changed.")
         return user
 
     def validate(self, attrs):
+        if "national_id" in self.initial_data:
+            raise serializers.ValidationError({"national_id": "This field is read-only here."})
         user = attrs.get("user", getattr(self.instance, "user", None))
         supervisor = attrs.get("supervisor", getattr(self.instance, "supervisor", None))
         if user and supervisor and user.pk == supervisor.pk:

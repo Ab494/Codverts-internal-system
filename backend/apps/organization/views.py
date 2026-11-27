@@ -62,7 +62,7 @@ class EmployeeProfileViewSet(viewsets.ModelViewSet):
     """HR management of profiles. No DELETE: set the status to terminated."""
 
     queryset = EmployeeProfile.objects.select_related(
-        "user", "department", "supervisor"
+        "user", "department", "supervisor", "private"
     ).prefetch_related("skills")
     serializer_class = EmployeeProfileSerializer
     permission_classes = [ModuleRolePermission]
