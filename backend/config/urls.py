@@ -28,6 +28,7 @@ urlpatterns = [
     path("api/v1/", include("apps.organization.urls")),
     # People
     path("api/v1/people/", include("apps.hr.urls")),
+    path("api/v1/me/", include("apps.hr.self_service_urls")),
     # Audit
     path("api/v1/", include("apps.audit.urls")),
     # Meetings
