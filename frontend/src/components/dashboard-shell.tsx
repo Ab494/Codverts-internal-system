@@ -93,6 +93,10 @@ const NAV_ITEMS: NavItem[] = [
     section: "HR",
   },
   {
+    label: "Time off", href: "/dashboard/hr/time-off", module: "people", icon: Calendar,
+    permissions: ["people.approve_time_off"], section: "HR",
+  },
+  {
     label: "Users",
     href: "/dashboard/admin/users",
     module: "administration",
@@ -130,7 +134,6 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
 };
 
 const UPCOMING_HR_AREAS = [
-  "Time off",
   "Attendance",
   "Contracts and documents",
   "Recruitment",
@@ -271,7 +274,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     queryFn: ({ signal }) => fetchMyContext(signal),
     enabled: !!me,
   });
-  const hrCollapsed = !pathname.startsWith("/dashboard/people");
+  const hrCollapsed = !NAV_ITEMS.some((item) => item.section === "HR" && pathname.startsWith(item.href));
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
