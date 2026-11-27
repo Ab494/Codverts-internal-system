@@ -108,6 +108,10 @@ const NAV_ITEMS: NavItem[] = [
     permissions: ["people.manage_leave_policy"], section: "HR",
   },
   {
+    label: "Attendance", href: "/dashboard/hr/attendance", module: "people", icon: Clock,
+    permissions: ["people.manage_attendance"], section: "HR",
+  },
+  {
     label: "Users",
     href: "/dashboard/admin/users",
     module: "administration",
@@ -146,7 +150,6 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
 };
 
 const UPCOMING_HR_AREAS = [
-  "Attendance",
   "Contracts and documents",
   "Recruitment",
   "Onboarding and offboarding",
