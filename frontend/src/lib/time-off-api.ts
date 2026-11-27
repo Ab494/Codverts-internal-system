@@ -18,6 +18,21 @@ export interface LeaveRule {
   effective_from: string;
   day_count: DayCount;
   employment_types: string[];
+  annual_allowance_days: number | null;
+}
+
+export interface LeaveBalance {
+  code: string;
+  name: string;
+  allowance: number | null;
+  approved: number;
+  pending: number;
+  remaining: number | null;
+}
+
+export interface MyLeaveBalances {
+  year: number;
+  balances: LeaveBalance[];
 }
 
 export interface LeavePolicyType {
@@ -116,6 +131,11 @@ export async function fetchAvailableLeaveTypes(startDate: string, signal: AbortS
 
 export async function fetchLeavePolicies(signal: AbortSignal) {
   const { data } = await apiClient.get<LeavePolicyType[]>("/people/leave-types/", { signal });
+  return data;
+}
+
+export async function fetchMyLeaveBalances(signal: AbortSignal) {
+  const { data } = await apiClient.get<MyLeaveBalances>("/me/time-off/balances/", { signal });
   return data;
 }
 

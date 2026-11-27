@@ -34,6 +34,11 @@ function eligibilityLabel(rule: LeaveRule) {
     : "All employment types";
 }
 
+function allowanceLabel(rule: LeaveRule) {
+  const days = rule.annual_allowance_days;
+  return days == null ? "Not set" : `${days} ${days === 1 ? "day" : "days"}`;
+}
+
 function RuleHistory({ item, current }: { item: LeavePolicyType; current?: LeaveRule }) {
   if (!item.rules.length) return <span>No rules yet</span>;
   return (
@@ -46,6 +51,7 @@ function RuleHistory({ item, current }: { item: LeavePolicyType; current?: Leave
           <div key={rule.effective_from}>
             <dt className="font-medium text-ink">{effectiveDateLabel(rule)}</dt>
             <dd>{DAY_COUNT_LABELS[rule.day_count]} · {eligibilityLabel(rule)}</dd>
+            <dd>Yearly allowance: {allowanceLabel(rule)}</dd>
           </div>
         ))}
       </dl>
@@ -64,15 +70,20 @@ function PolicyEditor({ item, onClose, onSaved }: {
   const [date, setDate] = useState(todayInNairobi);
   const [dayCount, setDayCount] = useState<DayCount>(existingRule?.day_count ?? "calendar");
   const [types, setTypes] = useState(existingRule?.employment_types ?? []);
+  const [allowance, setAllowance] = useState(existingRule?.annual_allowance_days?.toString() ?? "");
   const client = useQueryClient();
   const save = useMutation({
     mutationFn: () => saveLeavePolicy(item?.code, {
       name: name.trim(), is_active: active,
-      rule: { effective_from: date, day_count: dayCount, employment_types: types },
+      rule: {
+        effective_from: date, day_count: dayCount, employment_types: types,
+        annual_allowance_days: allowance === "" ? null : Number(allowance),
+      },
     }),
     meta: { silent: true },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["leave-policies"] });
+      void client.invalidateQueries({ queryKey: ["time-off"] });
       onSaved(name.trim());
     },
   });
@@ -103,6 +114,11 @@ function PolicyEditor({ item, onClose, onSaved }: {
             onChange={(event) => setDayCount(event.target.value as DayCount)}>
             {Object.entries(DAY_COUNT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </Select>
+        </Field>
+        <Field label="Yearly allowance (days)">
+          <Input type="number" aria-label="Yearly allowance (days)" aria-describedby="leave-allowance-hint"
+            min={0} step={1} value={allowance} onChange={(event) => setAllowance(event.target.value)} />
+          <p id="leave-allowance-hint" className="mt-1 text-sm text-muted">Leave blank if this leave type has no set allowance.</p>
         </Field>
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium text-ink">Who can use this leave type?</legend>
@@ -168,6 +184,14 @@ export default function LeavePoliciesPage() {
       cell: (item) => {
         const rule = currentRule(item);
         return rule ? eligibilityLabel(rule) : "Not in effect yet";
+      },
+    },
+    {
+      header: "Yearly allowance",
+      className: "hidden xl:table-cell",
+      cell: (item) => {
+        const rule = currentRule(item);
+        return rule ? allowanceLabel(rule) : "Not in effect yet";
       },
     },
     {

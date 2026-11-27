@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
 import { TimeOffDateRange } from "@/components/time-off/date-range";
+import { LeaveBalances } from "@/components/time-off/leave-balances";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -276,6 +277,7 @@ export default function TimeOffPage() {
           )}
         </div>
       )}
+      {account.data && profile.data && <LeaveBalances accountId={account.data.id} />}
       <section aria-label="Leave history">
         <Card>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
