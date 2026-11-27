@@ -50,7 +50,14 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", module: "", icon: LayoutDashboard, exact: true },
-  { label: "My space", href: "/dashboard/my-space", module: "", icon: UserCog, contextFlag: "has_profile" },
+  {
+    label: "My details", href: "/dashboard/my-space", module: "", icon: UserCog,
+    contextFlag: "has_profile", section: "My space", exact: true,
+  },
+  {
+    label: "Leave", href: "/dashboard/my-space/time-off", module: "", icon: Calendar,
+    contextFlag: "has_profile", section: "My space",
+  },
   { label: "My team", href: "/dashboard/my-team", module: "", icon: Users, contextFlag: "is_manager" },
   { label: "Clients", href: "/dashboard/clients", module: "clients", icon: Building2 },
   { label: "Sales Orders", href: "/dashboard/sales-orders", module: "sales", icon: ShoppingCart },
@@ -127,6 +134,7 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const SECTION_ICONS: Record<string, LucideIcon> = {
+  "My space": UserCog,
   Delivery: Layers,
   Administration: Settings,
   Meetings: CalendarDays,
@@ -159,6 +167,7 @@ function NavLink({
   return (
     <Link
       href={item.href}
+      aria-current={active ? "page" : undefined}
       onClick={onNavigate}
       className={cn(
         "relative flex items-center gap-3 rounded-control transition-colors",
@@ -201,55 +210,57 @@ function SidebarContent({
   onNavigate: () => void;
   empty: boolean;
 }) {
-  const topItems = items.filter((i) => !i.section);
-  const sections = Array.from(new Set(items.filter((i) => i.section).map((i) => i.section!)));
+  const [dashboard, ...topItems] = items.filter((item) => !item.section);
+  const sections = Array.from(new Set(items.flatMap((item) => item.section ? [item.section] : [])));
+
+  function renderSection(section: string) {
+    const isCollapsed = !!collapsed[section];
+    const SectionIcon = SECTION_ICONS[section] ?? Layers;
+    return (
+      <div key={section} className={section === "My space" ? undefined : "pt-4"}>
+        <button
+          type="button"
+          onClick={() => onToggle(section)}
+          aria-expanded={!isCollapsed}
+          className="flex w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-white/80 transition-colors hover:bg-white/10"
+        >
+          <SectionIcon className="h-4 w-4 shrink-0 text-white/55" aria-hidden="true" />
+          <span className="flex-1 text-left">{section}</span>
+          <ChevronDown
+            className={cn("h-3.5 w-3.5 text-white/55 transition-transform", isCollapsed && "-rotate-90")}
+            aria-hidden="true"
+          />
+        </button>
+        {!isCollapsed && (
+          <div className="ml-5 mt-0.5 space-y-0.5 border-l border-white/20 pl-2">
+            {items
+              .filter((i) => i.section === section)
+              .map((item) => (
+                <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} nested />
+              ))}
+            {section === "HR" && (
+              <div className="px-3 pt-2 text-white/65">
+                <p className="text-xs font-medium">Coming soon</p>
+                <ul className="mt-1 space-y-1.5 text-[13px]">
+                  {UPCOMING_HR_AREAS.map((area) => <li key={area}>{area}</li>)}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full flex-col p-4">
-
       <nav className="flex-1 space-y-1">
+        {dashboard && <NavLink item={dashboard} pathname={pathname} onNavigate={onNavigate} />}
+        {sections.includes("My space") && renderSection("My space")}
         {topItems.map((item) => (
           <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
         ))}
-
-        {sections.map((section) => {
-          const isCollapsed = !!collapsed[section];
-          const SectionIcon = SECTION_ICONS[section] ?? Layers;
-          return (
-            <div key={section} className="pt-4">
-              <button
-                type="button"
-                onClick={() => onToggle(section)}
-                aria-expanded={!isCollapsed}
-                className="flex w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-white/80 transition-colors hover:bg-white/10"
-              >
-                <SectionIcon className="h-4 w-4 shrink-0 text-white/55" aria-hidden="true" />
-                <span className="flex-1 text-left">{section}</span>
-                <ChevronDown
-                  className={cn("h-3.5 w-3.5 text-white/55 transition-transform", isCollapsed && "-rotate-90")}
-                  aria-hidden="true"
-                />
-              </button>
-              {!isCollapsed && (
-                <div className="ml-5 mt-0.5 space-y-0.5 border-l border-white/20 pl-2">
-                  {items
-                    .filter((i) => i.section === section)
-                    .map((item) => (
-                      <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} nested />
-                    ))}
-                  {section === "HR" && (
-                    <div className="px-3 pt-2 text-white/65">
-                      <p className="text-xs font-medium">Coming soon</p>
-                      <ul className="mt-1 space-y-1.5 text-[13px]">
-                        {UPCOMING_HR_AREAS.map((area) => <li key={area}>{area}</li>)}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {sections.filter((section) => section !== "My space").map(renderSection)}
 
         {empty && (
           <p className="px-3 py-2 text-xs text-muted">
