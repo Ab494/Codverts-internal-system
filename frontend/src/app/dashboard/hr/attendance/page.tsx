@@ -104,8 +104,8 @@ export default function AttendancePage() {
 
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-8">
-      <PageHeader title="Attendance" description="Record and correct employee hours. Times are shown in Nairobi time."
-        actions={allowed && <Button className="min-h-11" onClick={() => setEditing("new")}>Add attendance</Button>} />
+      <PageHeader title="Attendance" description="Employees clock in and out in Connecteam. Use manual entries for exceptions. Times are shown in Nairobi time."
+        actions={allowed && <Button className="min-h-11" onClick={() => setEditing("new")}>Add manual entry</Button>} />
       {notice && <p role="status" className="mb-3 text-sm text-green-800">{notice}</p>}
       {ready && !allowed ? <EmptyState title="You don’t have access to manage attendance" />
         : entries.isError ? (
@@ -150,7 +150,7 @@ export default function AttendancePage() {
                 ) : deferredSearch.trim() || date ? (
                   <EmptyState title="No entries match your filters"
                     action={<Button variant="secondary" onClick={clearFilters}>Clear filters</Button>} />
-                ) : <EmptyState title="No attendance recorded yet" description="Use Add attendance to record someone’s hours." />}
+                ) : <EmptyState title="No attendance recorded yet" description="Use Add manual entry to record a missed clock-in or clock-out." />}
               {result && (result.next || result.previous) && (
                 <Pagination page={page} count={result.count} noun="entries" onPageChange={setPage}
                   hasNext={!!result.next} hasPrevious={!!result.previous} />

@@ -51,7 +51,7 @@ export function AttendanceEditor({ entry, onClose, onSaved }: {
   }
 
   return (
-    <Modal title={entry ? "Edit attendance" : "Add attendance"} onClose={close}>
+    <Modal title={entry ? "Edit attendance" : "Add manual entry"} onClose={close}>
       <form className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (selected && !save.isPending) save.mutate();
