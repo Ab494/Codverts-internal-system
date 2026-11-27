@@ -97,6 +97,7 @@ function HireForm({ options, canAddPositions, canView }: {
       setHired(name);
       void queryClient.invalidateQueries({ queryKey: ["people", "directory"] });
       void queryClient.invalidateQueries({ queryKey: ["people", "hire-options"] });
+      void queryClient.invalidateQueries({ queryKey: ["self-service"] });
       if (canView) {
         toast(`Employee profile created for ${name}.`);
         router.replace(`/dashboard/people/${person.id}`);
