@@ -39,7 +39,7 @@ interface NavItem {
   label: string;
   href: string;
   module: string;
-  permission?: string;
+  permissions?: string[];
   icon: LucideIcon;
   section?: string;
   exact?: boolean;
@@ -83,7 +83,10 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Reports", href: "/dashboard/meetings/reports", module: "meetings", icon: FileText, section: "Meetings" },
   { label: "Invoices", href: "/dashboard/invoices", module: "finance", icon: Receipt },
   { label: "Team", href: "/dashboard/team", module: "team", icon: Users },
-  { label: "People", href: "/dashboard/people", module: "people", permission: "people.view_records", icon: UserCog },
+  {
+    label: "People", href: "/dashboard/people", module: "people", icon: UserCog,
+    permissions: ["people.view_records", "people.hire"],
+  },
   {
     label: "Users",
     href: "/dashboard/admin/users",
@@ -252,7 +255,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }
 
   function canOpen(item: NavItem) {
-    if (item.permission) return !!me && (me.is_superuser || me.permissions.includes(item.permission));
+    if (item.permissions) return !!me && (me.is_superuser || item.permissions.some((code) => me.permissions.includes(code)));
     return !item.module || !!me?.modules.includes(item.module);
   }
 
