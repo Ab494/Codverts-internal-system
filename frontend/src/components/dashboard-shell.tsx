@@ -34,7 +34,7 @@ import { fetchMe, logout } from "@/lib/auth";
 import { initials } from "@/lib/format";
 import { fetchMyContext } from "@/lib/self-service-api";
 import { cn } from "@/lib/cn";
-import { NotificationBell } from "@/components/meetings/notification-bell";
+import { NotificationBell } from "@/components/notification-bell";
 
 interface NavItem {
   label: string;
@@ -410,7 +410,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             </nav>
 
             <div className="ml-auto flex items-center gap-1">
-              {me?.modules.includes("meetings") && <NotificationBell />}
+              {me && <NotificationBell key={me.id} accountId={me.id} showMeetings={me.modules.includes("meetings")} />}
               <div className="relative" ref={menuRef}>
                 <button
                   type="button"
