@@ -178,6 +178,9 @@ class TimeOffTests(APITestCase):
         self.assertEqual(row["status"], "approved")
         self.assertEqual(row["reviewed_by"], self.hr.email)
         self.assertIsNotNone(row["decided_at"])
+        matching = self.client.get(history_url, {"view": "reviewed", "search": "Amina", "page_size": 1})
+        self.assertEqual([row["id"] for row in matching.data["results"]], [item.pk])
+        self.assertEqual(self.client.get(history_url, {"view": "reviewed", "search": "missing"}).data["count"], 0)
 
         self.client.force_authenticate(self.manager)
         self.assertEqual(self.client.get(history_url, {"view": "reviewed"}).status_code, 403)

@@ -1,7 +1,8 @@
 from datetime import datetime
 
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import F, Q, Value
+from django.db.models.functions import Concat
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -61,7 +62,30 @@ class TimeOffDecisionSerializer(serializers.Serializer):
     ])
 
 
-class MyTimeOffPagination(PageNumberPagination):
+def search_time_off(requests, value, *, employee_names=False):
+    search = value.strip().casefold()
+    if not search:
+        return requests
+    types = [code for code, label in TimeOffRequest.LeaveType.choices if search in label.casefold()]
+    statuses = [code for code, label in TimeOffRequest.Status.choices if search in label.casefold()]
+    date_search = search
+    try:
+        date_search = datetime.strptime(search, "%d %b %Y").date().isoformat()
+    except ValueError:
+        pass
+    matches = (
+        Q(leave_type__in=types) | Q(status__in=statuses)
+        | Q(start_date__icontains=date_search) | Q(end_date__icontains=date_search)
+    )
+    if employee_names:
+        requests = requests.alias(
+            employee_name=Concat("employee__user__first_name", Value(" "), "employee__user__last_name")
+        )
+        matches |= Q(employee_name__icontains=search)
+    return requests.filter(matches)
+
+
+class TimeOffPagination(PageNumberPagination):
     page_size_query_param = "page_size"
     max_page_size = 100
 
@@ -73,26 +97,13 @@ class MyTimeOffPagination(PageNumberPagination):
 class MyTimeOffView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = TimeOffSerializer
-    pagination_class = MyTimeOffPagination
+    pagination_class = TimeOffPagination
 
     def get_queryset(self):
         if not self.request.user.is_authenticated:
             return TimeOffRequest.objects.none()
         requests = TimeOffRequest.objects.filter(employee__user=self.request.user)
-        search = self.request.query_params.get("search", "").strip().casefold()
-        if not search:
-            return requests
-        types = [code for code, label in TimeOffRequest.LeaveType.choices if search in label.casefold()]
-        statuses = [code for code, label in TimeOffRequest.Status.choices if search in label.casefold()]
-        date_search = search
-        try:
-            date_search = datetime.strptime(search, "%d %b %Y").date().isoformat()
-        except ValueError:
-            pass
-        return requests.filter(
-            Q(leave_type__in=types) | Q(status__in=statuses)
-            | Q(start_date__icontains=date_search) | Q(end_date__icontains=date_search)
-        )
+        return search_time_off(requests, self.request.query_params.get("search", ""))
 
     def perform_create(self, serializer):
         with transaction.atomic():
@@ -132,11 +143,15 @@ def review_requests(user, scope):
     raise NotFound()
 
 
-@extend_schema(parameters=[OpenApiParameter("view", str, enum=["reviewed"], description="Show HR decision history.")])
+@extend_schema(parameters=[
+    OpenApiParameter("view", str, enum=["reviewed"], description="Show HR decision history."),
+    OpenApiParameter("search", str, description="Search HR requests by name, leave type, status, or date."),
+])
 @method_decorator(never_cache, name="dispatch")
 class TimeOffReviewView(generics.ListAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = TimeOffReviewSerializer
+    pagination_class = TimeOffPagination
 
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
@@ -146,12 +161,16 @@ class TimeOffReviewView(generics.ListAPIView):
         if self.request.query_params.get("view") == "reviewed":
             if scope != "hr":
                 raise NotFound()
-            return TimeOffRequest.objects.filter(
+            requests = TimeOffRequest.objects.filter(
                 Q(pk__in=requests.values("pk")) | Q(decided_by=self.request.user)
             ).filter(
                 status__in=[TimeOffRequest.Status.APPROVED, TimeOffRequest.Status.REJECTED]
             ).select_related("employee__user", "decided_by").order_by(F("decided_at").desc(nulls_last=True), "-pk")
-        return requests.filter(status=TimeOffRequest.Status.WAITING).select_related("employee__user")
+        else:
+            requests = requests.filter(status=TimeOffRequest.Status.WAITING).select_related("employee__user")
+        if scope == "hr":
+            return search_time_off(requests, self.request.query_params.get("search", ""), employee_names=True)
+        return requests
 
 
 @method_decorator(never_cache, name="dispatch")
