@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -78,7 +79,14 @@ export function DocumentsPage({ scope }: { scope: DocumentScope }) {
   return (
     <div className="mx-auto max-w-7xl p-4 sm:p-8">
       <PageHeader title={isHr ? "Contracts and documents" : "My documents"}
-        actions={isHr && !!editable.length && <Button className="min-h-11" onClick={() => setEditor("new")}>Upload document</Button>} />
+        actions={isHr && (
+          <div className="flex flex-wrap gap-2">
+            {(can("people.view_contracts") || can("people.manage_contracts")) && (
+              <Link href="/dashboard/hr/documents/contracts" className={buttonClass("secondary", "md", "min-h-11")}>Contracts</Link>
+            )}
+            {!!editable.length && <Button className="min-h-11" onClick={() => setEditor("new")}>Upload document</Button>}
+          </div>
+        )} />
       {notice && <p role="status" className="mb-3 text-sm text-green-800">{notice}</p>}
       {download.isError && <p role="alert" className="mb-3 text-sm text-red-700">Couldn’t download the document. Try again.</p>}
       {ready && !allowed ? <EmptyState title="You don’t have access to these documents" />

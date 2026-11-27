@@ -58,7 +58,7 @@ export async function updateEmployeeDocument(id: number, values: {
   await apiClient.patch(`${hrEndpoint}${id}/`, values);
 }
 
-export async function downloadEmployeeDocument(scope: DocumentScope, item: EmployeeDocument) {
+export async function downloadEmployeeDocument(scope: DocumentScope, item: Pick<EmployeeDocument, "id" | "original_name">) {
   const { data } = await apiClient.get<Blob>(`${endpoint(scope)}${item.id}/download/`, { responseType: "blob" });
   const url = URL.createObjectURL(data);
   const anchor = document.createElement("a");
