@@ -4,11 +4,15 @@ import os
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
 
 from apps.organization.models import Department, EmployeeProfile
 from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
+
+from .document_storage import EmployeeDocumentStorage, employee_document_path
 
 
 def _master_secret():
@@ -358,3 +362,34 @@ class AttendanceRecord(models.Model):
                 condition=Q(ended_at__gt=models.F("started_at")), name="hr_attendance_end_after_start",
             ),
         ]
+
+
+class EmployeeDocument(models.Model):
+    class Category(models.TextChoices):
+        CONTRACT = "contract", "Contract"
+        LETTER = "letter", "Letter"
+        CERTIFICATE = "certificate", "Certificate"
+        OTHER = "other", "Other document"
+
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="documents")
+    title = models.CharField(max_length=150)
+    category = models.CharField(max_length=20, choices=Category.choices)
+    file = models.FileField(storage=EmployeeDocumentStorage(), upload_to=employee_document_path)
+    original_name = models.CharField(max_length=255)
+    expires_on = models.DateField(null=True, blank=True)
+    visible_to_employee = models.BooleanField(default=False)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+
+@receiver(post_delete, sender=EmployeeDocument)
+def delete_employee_document_file(sender, instance, using, **kwargs):
+    if instance.file.name:
+        transaction.on_commit(
+            lambda: instance.file.storage.delete(instance.file.name), using=using, robust=True,
+        )
