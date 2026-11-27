@@ -1,11 +1,13 @@
 from django.urls import path
 from rest_framework.routers import SimpleRouter
 
+from .attendance import AttendanceViewSet
 from .leave_policies import LeaveTypeListView, LeaveTypeUpdateView
 from .views import PeopleEmployeeViewSet
 
 router = SimpleRouter()
 router.register("employees", PeopleEmployeeViewSet, basename="people-employee")
+router.register("attendance", AttendanceViewSet, basename="attendance")
 
 urlpatterns = router.urls + [
     path("leave-types/", LeaveTypeListView.as_view(), name="leave-types"),

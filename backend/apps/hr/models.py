@@ -325,3 +325,36 @@ class LeaveNotification(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["recipient", "request", "kind"], name="hr_unique_leave_notification"),
         ]
+
+
+class AttendanceRecord(models.Model):
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Entered manually"
+
+    employee = models.ForeignKey(
+        EmployeeProfile, on_delete=models.CASCADE, related_name="attendance_records",
+    )
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField()
+    source = models.CharField(max_length=20, choices=Source.choices, default=Source.MANUAL)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+",
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def duration_seconds(self):
+        return int((self.ended_at - self.started_at).total_seconds())
+
+    class Meta:
+        ordering = ["-started_at", "-pk"]
+        indexes = [models.Index(fields=["employee", "started_at"])]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(ended_at__gt=models.F("started_at")), name="hr_attendance_end_after_start",
+            ),
+        ]
