@@ -1,4 +1,5 @@
 import { apiClient } from "./api-client";
+import { downloadPrivateFile } from "./private-download";
 import type { PaginatedResponse } from "./types";
 
 export const DOCUMENT_CATEGORIES = {
@@ -59,11 +60,5 @@ export async function updateEmployeeDocument(id: number, values: {
 }
 
 export async function downloadEmployeeDocument(scope: DocumentScope, item: Pick<EmployeeDocument, "id" | "original_name">) {
-  const { data } = await apiClient.get<Blob>(`${endpoint(scope)}${item.id}/download/`, { responseType: "blob" });
-  const url = URL.createObjectURL(data);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = item.original_name;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  await downloadPrivateFile(`${endpoint(scope)}${item.id}/download/`, item.original_name);
 }

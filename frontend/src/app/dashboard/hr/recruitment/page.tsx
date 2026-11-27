@@ -20,10 +20,10 @@ import {
 } from "@/lib/recruitment-api";
 import { useCan } from "@/lib/use-can";
 
-import { ApplicantEditor, VacancyEditor, vacancyOptionsKey } from "./editors";
+import { ApplicantEditor, ApplicationEmailEditor, VacancyEditor, vacancyOptionsKey } from "./editors";
 
 type View = "vacancies" | "applicants";
-type Editing = { view: "vacancies"; item?: Vacancy } | { view: "applicants"; item?: Applicant };
+type Editing = { view: "vacancies"; item?: Vacancy } | { view: "applicants"; item?: Applicant } | { view: "email" };
 
 export default function RecruitmentPage() {
   const { can, ready } = useCan();
@@ -79,6 +79,7 @@ export default function RecruitmentPage() {
       cell: (item) => (
         <>
           <p className="wrap-anywhere font-medium text-ink">{item.title}</p>
+          <p className="text-xs text-muted">VAC-{item.id}</p>
           {item.department_name && <p className="text-xs text-muted lg:hidden">{item.department_name}</p>}
         </>
       ),
@@ -100,18 +101,19 @@ export default function RecruitmentPage() {
       cell: (item) => (
         <>
           <p className="wrap-anywhere font-medium text-ink">{item.name}</p>
-          <p className="wrap-anywhere text-xs text-muted lg:hidden">{item.vacancy_title}</p>
+          <p className="wrap-anywhere text-xs text-muted lg:hidden">{item.vacancy_title || "Unassigned"}</p>
         </>
       ),
     },
-    { header: "Vacancy", className: "hidden lg:table-cell", cell: (item) => item.vacancy_title },
+    { header: "Vacancy", className: "hidden lg:table-cell", cell: (item) => item.vacancy_title || "Unassigned" },
+    { header: "Source", className: "hidden lg:table-cell", cell: (item) => item.source === "email" ? "Email" : "Manual" },
     { header: "Stage", cell: (item) => <StatusBadge status={item.stage} /> },
     {
       header: "Action", cell: (item) => (
         <div className="flex flex-wrap gap-1">
           <Button size="sm" variant="secondary" className="min-h-11" aria-label={`Edit applicant ${item.name}`}
             onClick={() => setEditing({ view: "applicants", item })}>Edit</Button>
-          {item.stage === "hired" && can("people.hire") && (
+          {item.stage === "hired" && item.vacancy && can("people.hire") && (
             <Link href="/dashboard/people/new" className={buttonClass("secondary", "sm", "min-h-11")}>Hire employee</Link>
           )}
         </div>
@@ -128,10 +130,14 @@ export default function RecruitmentPage() {
     <div className="mx-auto max-w-7xl p-4 sm:p-8">
       <PageHeader title="Recruitment" description="Manage vacancies and follow each applicant’s progress."
         actions={allowed && (
-          <Button className="min-h-11" disabled={!showingVacancies && !canAddApplicant}
-            onClick={() => setEditing(showingVacancies ? { view: "vacancies" } : { view: "applicants" })}>
-            {showingVacancies ? "Add vacancy" : "Add applicant"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {!showingVacancies && <Button variant="secondary" className="min-h-11"
+              onClick={() => setEditing({ view: "email" })}>Import email</Button>}
+            <Button className="min-h-11" disabled={!showingVacancies && !canAddApplicant}
+              onClick={() => setEditing(showingVacancies ? { view: "vacancies" } : { view: "applicants" })}>
+              {showingVacancies ? "Add vacancy" : "Add applicant"}
+            </Button>
+          </div>
         )} />
       {notice && <p role="status" className="mb-3 text-sm text-green-800">{notice}</p>}
       {ready && !allowed ? <EmptyState title="You don’t have access to Recruitment" />
@@ -153,6 +159,7 @@ export default function RecruitmentPage() {
                   <Select aria-label="Filter by vacancy" value={vacancy} className="min-h-11 sm:w-52"
                     onChange={(event) => { setVacancy(event.target.value); setPage(1); }}>
                     <option value="">All vacancies</option>
+                    <option value="unassigned">Unassigned</option>
                     {vacancyOptions.data?.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
                   </Select>
                 )}
@@ -196,6 +203,15 @@ export default function RecruitmentPage() {
         )}
       {editing?.view === "vacancies" && <VacancyEditor item={editing.item} onClose={() => setEditing(undefined)} onSaved={saved} />}
       {editing?.view === "applicants" && <ApplicantEditor item={editing.item} onClose={() => setEditing(undefined)} onSaved={saved} />}
+      {editing?.view === "email" && <ApplicationEmailEditor onClose={() => setEditing(undefined)}
+        onImported={(item, alreadyImported) => {
+          clearFilters();
+          setEditing(undefined);
+          setNotice(alreadyImported ? `This email was already imported for ${item.name}.`
+            : item.vacancy ? `Application imported for ${item.name}.`
+              : `Application imported for ${item.name}. Choose a vacancy to assign it.`);
+          void client.invalidateQueries({ queryKey: ["recruitment", "applicants"] });
+        }} />}
     </div>
   );
 }

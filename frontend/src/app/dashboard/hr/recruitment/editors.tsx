@@ -8,8 +8,9 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { firstError } from "@/lib/errors";
 import {
-  APPLICANT_STAGES, fetchRecruitmentDepartments, fetchVacancyOptions, saveApplicant, saveVacancy, VACANCY_STATUSES,
-  type Applicant, type ApplicantStage, type Vacancy, type VacancyStatus,
+  APPLICANT_STAGES, downloadApplicationAttachment, fetchRecruitmentDepartments, fetchVacancyOptions,
+  importApplicationEmail, saveApplicant, saveVacancy, VACANCY_STATUSES,
+  type Applicant, type ApplicantStage, type ApplicationAttachment, type Vacancy, type VacancyStatus,
 } from "@/lib/recruitment-api";
 
 export const vacancyOptionsKey = ["recruitment", "vacancy-options"];
@@ -93,9 +94,14 @@ export function ApplicantEditor({ item, onClose, onSaved }: {
 }) {
   const [name, setName] = useState(item?.name ?? "");
   const [email, setEmail] = useState(item?.email ?? "");
-  const [vacancy, setVacancy] = useState(item ? String(item.vacancy) : "");
+  const [vacancy, setVacancy] = useState(item?.vacancy ? String(item.vacancy) : "");
   const [stage, setStage] = useState<ApplicantStage>(item?.stage ?? "applied");
   const [notes, setNotes] = useState(item?.notes ?? "");
+  const download = useMutation({
+    mutationFn: ({ applicant, attachment }: { applicant: number; attachment: ApplicationAttachment }) =>
+      downloadApplicationAttachment(applicant, attachment),
+    meta: { silent: true },
+  });
   const choices = useQuery({
     queryKey: vacancyOptionsKey,
     queryFn: ({ signal }) => fetchVacancyOptions(signal),
@@ -133,6 +139,52 @@ export function ApplicantEditor({ item, onClose, onSaved }: {
       <Field label="Recruitment notes (optional)">
         <Textarea aria-label="Recruitment notes" rows={4} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} />
       </Field>
+      {item?.source === "email" && (
+        <section aria-label="Application email" className="space-y-2 border-t border-line pt-3 text-sm">
+          <h3 className="font-semibold text-ink">Application email</h3>
+          {item.email_subject && <p className="wrap-anywhere font-medium">{item.email_subject}</p>}
+          {item.email_message && <p className="whitespace-pre-wrap wrap-anywhere text-muted">{item.email_message}</p>}
+          {item.attachments.length > 0 && (
+            <ul className="space-y-1">
+              {item.attachments.map((attachment) => (
+                <li key={attachment.id}>
+                  <Button variant="secondary" size="sm" className="max-w-full whitespace-normal wrap-anywhere"
+                    disabled={download.isPending}
+                    onClick={() => download.mutate({ applicant: item.id, attachment })}>
+                    Download {attachment.original_name}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {download.isError && <p role="alert" className="text-red-700">Couldn’t download the attachment. Try again.</p>}
+        </section>
+      )}
+    </EditorModal>
+  );
+}
+
+export function ApplicationEmailEditor({ onClose, onImported }: {
+  onClose: () => void;
+  onImported: (item: Applicant, alreadyImported: boolean) => void;
+}) {
+  const [file, setFile] = useState<File>();
+  const upload = useMutation({
+    mutationFn: importApplicationEmail,
+    meta: { silent: true },
+    onSuccess: ({ applicant, alreadyImported }) => onImported(applicant, alreadyImported),
+  });
+
+  return (
+    <EditorModal title="Import application email" label="Import email" pending={upload.isPending}
+      error={upload.error} onClose={onClose} onSubmit={() => { if (file) upload.mutate(file); }}>
+      <Field label="Email file">
+        <Input aria-label="Email file" aria-describedby="application-email-help" type="file"
+          accept=".eml,message/rfc822" required onChange={(event) => setFile(event.target.files?.[0])} />
+      </Field>
+      <p id="application-email-help" className="text-sm text-muted">
+        Choose an exported .eml file. Include the vacancy reference in the email subject to match it automatically.
+      </p>
     </EditorModal>
   );
 }
