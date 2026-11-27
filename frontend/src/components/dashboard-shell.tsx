@@ -39,6 +39,7 @@ interface NavItem {
   label: string;
   href: string;
   module: string;
+  permission?: string;
   icon: LucideIcon;
   section?: string;
   exact?: boolean;
@@ -82,6 +83,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Reports", href: "/dashboard/meetings/reports", module: "meetings", icon: FileText, section: "Meetings" },
   { label: "Invoices", href: "/dashboard/invoices", module: "finance", icon: Receipt },
   { label: "Team", href: "/dashboard/team", module: "team", icon: Users },
+  { label: "People", href: "/dashboard/people", module: "people", permission: "people.view_records", icon: UserCog },
   {
     label: "Users",
     href: "/dashboard/admin/users",
@@ -249,11 +251,16 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     setCollapsed((prev) => ({ ...prev, [section]: !prev[section] }));
   }
 
-  const visibleItems = NAV_ITEMS.filter((item) => !item.module || me?.modules.includes(item.module));
+  function canOpen(item: NavItem) {
+    if (item.permission) return !!me && (me.is_superuser || me.permissions.includes(item.permission));
+    return !item.module || !!me?.modules.includes(item.module);
+  }
+
+  const visibleItems = NAV_ITEMS.filter(canOpen);
   const currentItem =
     NAV_ITEMS.find((item) => (item.exact ? pathname === item.href : pathname.startsWith(item.href))) ??
     NAV_ITEMS.find((item) => !!item.prefix && pathname.startsWith(item.prefix));
-  const denied = !!me && !!currentItem && !!currentItem.module && !me.modules.includes(currentItem.module);
+  const denied = !!me && !!currentItem && !canOpen(currentItem);
 
   const crumbs: string[] = [];
   if (currentItem) {
