@@ -18,6 +18,7 @@ from apps.accounts.permissions import has_code
 from apps.organization.models import EmployeeProfile
 
 from .models import LeavePolicy, LeaveType, TimeOffRequest
+from .leave_notifications import notify_leave_decision, notify_leave_reviewer
 from .self_service import direct_reports
 
 
@@ -127,10 +128,11 @@ class MyTimeOffView(generics.ListCreateAPIView):
                 raise ValidationError({
                     "non_field_errors": "These dates overlap another time off request. Choose different dates.",
                 })
-            serializer.save(
+            item = serializer.save(
                 employee=profile, leave_type_name=policy.leave_type.name,
                 day_count=policy.day_count, charged_days=days,
             )
+            notify_leave_reviewer(item, profile)
 
 
 def review_requests(user, scope):
@@ -204,4 +206,5 @@ class TimeOffDecisionView(generics.GenericAPIView):
             item.decided_by = request.user
             item.decided_at = timezone.now()
             item.save(update_fields=["status", "decided_by", "decided_at"])
+            notify_leave_decision(item)
         return Response(TimeOffReviewSerializer(item).data)

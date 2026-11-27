@@ -302,3 +302,26 @@ class TimeOffRequest(models.Model):
                 condition=Q(end_date__gte=models.F("start_date")), name="hr_time_off_dates_in_order"
             ),
         ]
+
+
+class LeaveNotification(models.Model):
+    class Kind(models.TextChoices):
+        REVIEW_TEAM = "review_team", "Team leave to review"
+        REVIEW_HR = "review_hr", "Leave for HR to review"
+        APPROVED = "approved", "Leave approved"
+        DECLINED = "declined", "Leave declined"
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="leave_notifications",
+    )
+    request = models.ForeignKey(TimeOffRequest, on_delete=models.CASCADE, related_name="notifications")
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["recipient", "read_at"])]
+        constraints = [
+            models.UniqueConstraint(fields=["recipient", "request", "kind"], name="hr_unique_leave_notification"),
+        ]
