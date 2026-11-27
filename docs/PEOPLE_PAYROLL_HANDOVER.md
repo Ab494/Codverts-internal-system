@@ -8,7 +8,8 @@ Written 2026-11-27 at the end of a chat-based session. Read CLAUDE.md, docs/WORK
 - On the branch only (pushed): `1001d9c` organization.0003_people_fields (Department.parent; EmployeeProfile date_of_birth, probation_ends_on, emergency contact name and phone, with db_default on the two text fields).
 - Step 1.4b-1 is committed as `5db16e6`. All 20 HR tests for this step passed on in-memory SQLite.
 - Step 1.4b-2 is committed as `0bb27cb`. All 28 HR tests passed on in-memory SQLite. The shared database rollout on this machine is complete.
-- Step 1.5 is implemented in the working tree. `hr.0004_sensitive_access_log` is pending on the shared database.
+- Step 1.5 is committed as `802ba3a` and `117fee0`. `hr.0004_sensitive_access_log` is pending on the shared database.
+- Step 1.6 adds the People API under `/api/v1/people/employees/`. Applying `hr.0004` is required before the reveal endpoint is used on the shared database.
 - Environment: `backend/venv` (Python 3.13) and `frontend/node_modules` exist in the worktree. Baseline when last measured: 325 backend tests OK on main.
 - Database on this machine: `codverts_ops`, in container `codverts_ops_db` on port 5435. Applied `organization.0003` and `hr.0001` through `hr.0003` after validating the backup at `/tmp/codverts-pre-hr-bZDEmsDO.dump`. The final migration plan was empty. Verified three employee profiles, one employment record per profile, and one encrypted national ID against the legacy value. The other machine's database still requires its own backup, migration plan, migration, and verification.
 
@@ -37,7 +38,7 @@ Written 2026-11-27 at the end of a chat-based session. Read CLAUDE.md, docs/WORK
    - A management command `apply_employment_changes` for a daily run.
    - Tests cover the services, daily command and backfill. The rollout on this machine is complete. Resolve duplicate legacy national IDs before retrying on another database if the backfill stops on a duplicate.
 2. Step 1.5: the audit signal masks sensitive profile and HR fields and tracks `RolePermission` changes. Commit `audit/signals.py` on its own. `SensitiveAccessLog` records who viewed which employee's protected data and when. Add masks for salary fields when the payroll models are introduced, before enabling audit tracking for those models.
-3. Step 1.6: APIs and tests: people directory, profile, employment history, private details with masked values and an audited reveal gated by `people.view_sensitive_ids`. The existing `EmployeeProfileSerializer` still returns plaintext `national_id`: switch it to the encrypted record and add a test that nothing leaks.
+3. Step 1.6: the read-only People directory and profile, employment history, and masked private details use `people.view_records`. The POST to `private-details/reveal/` uses `people.view_sensitive_ids` and logs each successful reveal. The legacy employee profile API exposes only the masked national ID from `EmployeePrivate`, and accepts no national ID writes.
 4. Step 1.7: frontend: a Wizard component (progress bar) and an Explain component ("how this was worked out"); plain labels in StatusBadge (tiny commit); role-simplified navigation via a small `me/context` endpoint and a tiny `dashboard-shell.tsx` edit ("My space", "My team", "People", "Payroll"); People directory and profile; the 4-step hire wizard (Person, Job, Bank and IDs, Check and create; it can pick an existing account that has no profile, such as `Evans Vanso`); the "My space" home. Ask the user to try it before calling Phase 1 done.
 5. Then Phases 2 to 7 as in docs/PEOPLE_PAYROLL.md section 14.
 
