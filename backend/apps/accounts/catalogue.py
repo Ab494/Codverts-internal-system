@@ -73,6 +73,7 @@ CATALOGUE = [
         ("access", "Open People"), ("view_records", "View Staff Records"),
         ("edit_records", "Edit Staff Records"), ("hire", "Hire and Add Staff"),
         ("manage_positions", "Manage Job Positions"), ("manage_leave_policy", "Manage Time Off Rules"),
+        ("approve_time_off", "Review Time Off Without a Manager"),
         ("manage_attendance", "Manage Attendance"), ("import_attendance", "Import Attendance"),
         ("view_contracts", "View Contracts"), ("manage_contracts", "Manage Contracts"),
         ("view_documents", "View Staff Documents"), ("manage_documents", "Manage Staff Documents"),
@@ -112,14 +113,14 @@ MODULE_ACTIONS = {
 }
 LEGACY_CODES = [f"{m}.{a}" for m, acts in MODULE_ACTIONS.items() for a in acts]
 
-# Salary and sensitive personal data. A full-access role does NOT imply these codes: they only
-# apply when a role is given them on purpose (People and Payroll plan, decision D1).
+# Protected personnel information and delegated approvals require an explicit grant.
+# Full-access roles do not inherit these codes.
 SENSITIVE_CODES = frozenset(
     [f"payroll.{a}" for m, _, acts in CATALOGUE if m == "payroll" for a, _ in acts]
     + ["payroll.view", "payroll.edit"]
     + [f"people.{a}" for a in (
         "view_sensitive_ids", "view_contracts", "manage_contracts", "view_documents",
-        "manage_documents", "view_discipline", "manage_discipline",
+        "manage_documents", "view_discipline", "manage_discipline", "approve_time_off",
     )]
 )
 
