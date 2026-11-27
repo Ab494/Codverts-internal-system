@@ -1,24 +1,33 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useDeferredValue, useRef, useState, type KeyboardEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 
 import { TimeOffDateRange } from "@/components/time-off/date-range";
 import { Button, buttonClass } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { DataTable, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Explain } from "@/components/ui/explain";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
-import { Pagination } from "@/components/ui/pagination";
+import { NumberedPagination } from "@/components/ui/numbered-pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { PageSizeSelect } from "@/components/ui/table-tools";
 import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
+import { formatDate } from "@/lib/format";
 import { fetchMyProfile } from "@/lib/self-service-api";
-import { fetchTimeOff, LEAVE_TYPES, requestTimeOff, type LeaveType } from "@/lib/time-off-api";
+import { fetchTimeOff, LEAVE_TYPES, requestTimeOff, type LeaveType, type TimeOffRequest } from "@/lib/time-off-api";
+
+const calendarDaySteps = [
+  "Count from the start date through the end date, including both dates.",
+  "Weekends are included.",
+];
 
 function RequestModal({ accountId, onClose, onSubmitted }: {
   accountId: number;
@@ -128,7 +137,7 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
           <p className="text-sm font-medium text-ink">Days</p>
           {days > 0 ? (
             <Explain value={days === 1 ? "1 calendar day" : `${days} calendar days`}
-              steps={["Count from the start date through the end date, including both dates.", "Weekends are included."]} />
+              steps={calendarDaySteps} />
           ) : <p className="mt-1 text-sm text-muted">Choose your dates to see the total.</p>}
         </div>
         {reviewing && <p className="text-sm text-muted">Your manager will review this request. If you don’t have one, HR will review it.</p>}
@@ -147,9 +156,47 @@ function RequestModal({ accountId, onClose, onSubmitted }: {
   );
 }
 
+function LeaveDays({ days }: { days: number }) {
+  return (
+    <Explain value={days === 1 ? "1 day" : `${days} days`}
+      steps={calendarDaySteps} />
+  );
+}
+
+function leaveTypeLabel(request: TimeOffRequest) {
+  return request.leave_type ? LEAVE_TYPES[request.leave_type] : "Not specified";
+}
+
+function LeaveRequestDetails({ request, onClose }: { request: TimeOffRequest; onClose: () => void }) {
+  return (
+    <Modal title="Leave request details" onClose={onClose}
+      footer={<Button variant="secondary" autoFocus onClick={onClose}>Close</Button>}>
+      <div className="space-y-3 text-sm">
+        <StatusBadge status={request.status} />
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div><dt className="text-muted">Leave type</dt><dd>{leaveTypeLabel(request)}</dd></div>
+          <div><dt className="text-muted">Dates</dt><dd><TimeOffDateRange {...request} /></dd></div>
+          <div><dt className="text-muted">Days</dt><dd><LeaveDays days={request.days} /></dd></div>
+          {request.reason && (
+            <div className="sm:col-span-2">
+              <dt className="text-muted">Reason</dt>
+              <dd className="whitespace-pre-wrap wrap-anywhere">{request.reason}</dd>
+            </div>
+          )}
+        </dl>
+      </div>
+    </Modal>
+  );
+}
+
 export default function TimeOffPage() {
   const account = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
+  const [selected, setSelected] = useState<TimeOffRequest>();
+  const detailsTrigger = useRef<HTMLButtonElement | null>(null);
   const [showRequest, setShowRequest] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const requestButton = useRef<HTMLButtonElement>(null);
@@ -165,27 +212,55 @@ export default function TimeOffPage() {
     retry: (failures, error) => !(isAxiosError(error) && error.response?.status === 404) && failures < 2,
   });
   const requests = useQuery({
-    queryKey: ["time-off", account.data?.id, "mine", page],
-    queryFn: ({ signal }) => fetchTimeOff(page, signal),
+    queryKey: ["time-off", account.data?.id, "mine", page, pageSize, deferredSearch],
+    queryFn: ({ signal }) => fetchTimeOff(page, pageSize, deferredSearch, signal),
     enabled: !!account.data,
   });
   const result = requests.data;
   const error = account.error ?? requests.error;
   const hasCurrentProfile = profile.data && profile.data.employment_status !== "terminated";
 
+  function changeSearch(value: string) {
+    setSearch(value);
+    setPage(1);
+  }
+
+  function viewButton(request: TimeOffRequest) {
+    return (
+      <Button size="sm" variant="secondary" className="min-h-11"
+        aria-label={`View leave request from ${formatDate(request.start_date)}`}
+        onClick={(event) => {
+          detailsTrigger.current = event.currentTarget;
+          setSelected(request);
+        }}>
+        View
+      </Button>
+    );
+  }
+
+  const columns: Column<TimeOffRequest>[] = [
+    { header: "Name", cell: () => profile.data?.full_name || account.data?.full_name || account.data?.email },
+    { header: "Leave type", cell: leaveTypeLabel },
+    { header: "From", cell: (item) => formatDate(item.start_date) },
+    { header: "To", cell: (item) => formatDate(item.end_date) },
+    { header: "Days", cell: (item) => <LeaveDays days={item.days} /> },
+    { header: "Status", cell: (item) => <StatusBadge status={item.status} /> },
+    { header: "Action", cell: viewButton },
+  ];
+
   return (
-    <div className="max-w-3xl p-4 sm:p-8">
+    <div className="mx-auto max-w-7xl p-4 sm:p-8">
       <Link href="/dashboard/my-space" className={buttonClass("ghost", "sm", "-ml-3 mb-3")}>Back to My details</Link>
-      <PageHeader title="Leave" actions={hasCurrentProfile && (
+      <PageHeader title="Leave applications" actions={hasCurrentProfile && (
         <button type="button" ref={requestButton} className={buttonClass("primary", "md", "min-h-11")} onClick={() => {
           setSubmitted(false);
           setShowRequest(true);
-        }}>Request leave</button>
+        }}>Apply for leave</button>
       )} />
       {submitted && <p role="status" className="mb-4 text-sm text-green-800">Your leave request was sent for approval.</p>}
       {account.data && hasCurrentProfile && showRequest && (
         <RequestModal accountId={account.data.id} onClose={closeRequest} onSubmitted={() => {
-          setPage(1);
+          changeSearch("");
           setSubmitted(true);
           closeRequest();
         }} />
@@ -200,34 +275,60 @@ export default function TimeOffPage() {
           )}
         </div>
       )}
-      <section aria-labelledby="time-off-requests">
-        <h2 id="time-off-requests" className="mb-3 text-base font-semibold text-ink">Your requests</h2>
-        {error ? (
-          <EmptyState title="Couldn’t load your requests" description={firstError(error)}
-            action={<Button variant="secondary" onClick={() => void (account.isError ? account.refetch() : requests.refetch())}>Try again</Button>} />
-        ) : requests.isPending ? (
-          <Skeleton className="h-28 w-full" />
-        ) : result?.results.length ? (
-          <ul className="divide-y divide-line rounded-card border border-line bg-surface">
-            {result.results.map((request) => (
-              <li key={request.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
-                <div>
-                  <p><TimeOffDateRange {...request} /></p>
-                  <p className="text-muted">
-                    {request.leave_type ? `${LEAVE_TYPES[request.leave_type]} · ` : ""}
-                    {request.days} {request.days === 1 ? "day" : "days"}
-                  </p>
-                </div>
-                <StatusBadge status={request.status} />
-              </li>
-            ))}
-          </ul>
-        ) : <EmptyState title="You haven’t requested leave yet" />}
-        {result && (result.previous || result.next) && (
-          <Pagination page={page} count={result.count} noun="requests" hasPrevious={!!result.previous}
-            hasNext={!!result.next} onPageChange={setPage} />
-        )}
+      <section aria-label="Leave history">
+        <Card>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <PageSizeSelect value={pageSize} onChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }} />
+            <Input type="search" aria-label="Search leave requests" value={search}
+              onChange={(event) => changeSearch(event.target.value)}
+              placeholder="Search leave type, status or date" className="min-h-11 sm:w-72" />
+          </div>
+          {error ? (
+            <EmptyState title="Couldn’t load your requests" description={firstError(error)}
+              action={<Button variant="secondary" onClick={() => void (account.isError ? account.refetch() : requests.refetch())}>Try again</Button>} />
+          ) : requests.isPending ? (
+            <Skeleton className="h-28 w-full" />
+          ) : result?.results.length ? (
+            <>
+              <div className="hidden lg:block">
+                <DataTable columns={columns} rows={result.results} rowKey={(item) => item.id} />
+              </div>
+              <ul className="divide-y divide-line rounded-card border border-line lg:hidden">
+                {result.results.map((item) => (
+                  <li key={item.id} className="p-3 text-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <p className="font-medium text-ink">{leaveTypeLabel(item)}</p>
+                      <StatusBadge status={item.status} />
+                    </div>
+                    <p className="mt-1 text-muted"><TimeOffDateRange {...item} /></p>
+                    <div className="mt-1 flex items-start justify-between gap-2">
+                      <LeaveDays days={item.days} />
+                      {viewButton(item)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : deferredSearch.trim() ? (
+            <EmptyState title="No leave requests match your search"
+              action={<Button variant="secondary" onClick={() => changeSearch("")}>Clear search</Button>} />
+          ) : (
+            <EmptyState title="You haven’t requested leave yet"
+              description="Your requests and their status will appear here." />
+          )}
+          {result && result.count > 0 && (
+            <NumberedPagination page={page} pageSize={pageSize} count={result.count}
+              noun={result.count === 1 ? "request" : "requests"} onPageChange={setPage} />
+          )}
+        </Card>
       </section>
+      {selected && <LeaveRequestDetails request={selected} onClose={() => {
+        setSelected(undefined);
+        detailsTrigger.current?.focus();
+      }} />}
     </div>
   );
 }

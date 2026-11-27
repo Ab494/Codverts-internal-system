@@ -37,9 +37,9 @@ interface ReviewRequest extends TimeOffRequest {
 export type ReviewScope = "team" | "hr";
 export type TimeOffDecision = "approved" | "rejected";
 
-export async function fetchTimeOff(page: number, signal: AbortSignal) {
+export async function fetchTimeOff(page: number, pageSize: number, search: string, signal: AbortSignal) {
   const { data } = await apiClient.get<PaginatedResponse<TimeOffRequest>>("/me/time-off/", {
-    params: { page }, signal,
+    params: { page, page_size: pageSize, search: search.trim() || undefined }, signal,
   });
   return data;
 }

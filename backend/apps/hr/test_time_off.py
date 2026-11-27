@@ -68,6 +68,28 @@ class TimeOffTests(APITestCase):
         self.assertEqual(self.post_dates(self.end, self.end + timedelta(days=1)).status_code, 400)
         self.assertEqual(TimeOffRequest.objects.count(), 1)
 
+    def test_history_search_and_pagination_remain_scoped_to_employee(self):
+        first = self.request(self.worker_profile)
+        first.leave_type = "annual"
+        first.status = TimeOffRequest.Status.APPROVED
+        first.save(update_fields=["leave_type", "status"])
+        second = self.request(self.worker_profile)
+        second.leave_type = "sick"
+        second.save(update_fields=["leave_type"])
+        TimeOffRequest.objects.create(
+            employee=self.hr_profile, start_date=self.start, end_date=self.end, leave_type="annual",
+        )
+        self.client.force_authenticate(self.worker)
+        for search in ("ANNUAL", "approved"):
+            data = self.client.get(self.mine, {"search": search}).data
+            self.assertEqual([row["id"] for row in data["results"]], [first.pk])
+        data = self.client.get(self.mine, {"search": self.start.isoformat(), "page_size": 1}).data
+        self.assertEqual(data["count"], 2)
+        self.assertEqual([row["id"] for row in data["results"]], [second.pk])
+        self.assertTrue(data["next"])
+        data = self.client.get(self.mine, {"search": self.start.strftime("%d %b %Y")}).data
+        self.assertEqual(data["count"], 2)
+
     def test_leave_type_is_required_and_reason_is_optional(self):
         self.client.force_authenticate(self.worker)
         dates = {"start_date": self.start, "end_date": self.start}

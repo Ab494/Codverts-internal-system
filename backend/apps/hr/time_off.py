@@ -1,12 +1,15 @@
+from datetime import datetime
+
 from django.db import transaction
 from django.db.models import F, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, serializers
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -52,15 +55,38 @@ class TimeOffDecisionSerializer(serializers.Serializer):
     ])
 
 
+class MyTimeOffPagination(PageNumberPagination):
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
+@extend_schema(methods=["GET"], parameters=[
+    OpenApiParameter("search", str, description="Search by leave type, status, or date."),
+])
 @method_decorator(never_cache, name="dispatch")
 class MyTimeOffView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
     serializer_class = TimeOffSerializer
+    pagination_class = MyTimeOffPagination
 
     def get_queryset(self):
         if not self.request.user.is_authenticated:
             return TimeOffRequest.objects.none()
-        return TimeOffRequest.objects.filter(employee__user=self.request.user)
+        requests = TimeOffRequest.objects.filter(employee__user=self.request.user)
+        search = self.request.query_params.get("search", "").strip().casefold()
+        if not search:
+            return requests
+        types = [code for code, label in TimeOffRequest.LeaveType.choices if search in label.casefold()]
+        statuses = [code for code, label in TimeOffRequest.Status.choices if search in label.casefold()]
+        date_search = search
+        try:
+            date_search = datetime.strptime(search, "%d %b %Y").date().isoformat()
+        except ValueError:
+            pass
+        return requests.filter(
+            Q(leave_type__in=types) | Q(status__in=statuses)
+            | Q(start_date__icontains=date_search) | Q(end_date__icontains=date_search)
+        )
 
     def perform_create(self, serializer):
         with transaction.atomic():
