@@ -22,6 +22,8 @@ export type ExitCase = {
   tasks: Task[];
 };
 export type CaseDetail = ExitCase & {
+  created_at: string;
+  supervisor_name: string;
   events: { id: number; actor_name: string; action: string; task_title: string; note: string; created_at: string }[];
   documents: { id: number; original_name: string; created_at: string }[];
 };

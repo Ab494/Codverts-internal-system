@@ -147,11 +147,12 @@ class ExitDocumentSerializer(serializers.ModelSerializer):
 
 
 class ExitCaseDetailSerializer(ExitCaseSerializer):
+    supervisor_name = serializers.CharField(source="employee.supervisor.full_name", default="", read_only=True)
     events = EventSerializer(many=True, read_only=True)
     documents = ExitDocumentSerializer(many=True, read_only=True)
 
     class Meta(ExitCaseSerializer.Meta):
-        fields = [*ExitCaseSerializer.Meta.fields, "events", "documents"]
+        fields = [*ExitCaseSerializer.Meta.fields, "events", "documents", "supervisor_name"]
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -159,6 +160,12 @@ class OffboardingViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.
     permission_classes = [CanManageOffboarding]
     serializer_class = ExitCaseSerializer
     queryset = ExitCase.objects.select_related("employee__user", "employee__department", "checklist__template").prefetch_related("checklist__tasks__owner__user")
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action == "retrieve":
+            return queryset.select_related("employee__supervisor").prefetch_related("events", "documents")
+        return queryset
 
     def get_serializer_class(self):
         if self.action == "retrieve":
