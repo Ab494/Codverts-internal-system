@@ -535,6 +535,7 @@ class OnboardingTask(models.Model):
 class OffboardingTemplate(models.Model):
     name = models.CharField(max_length=150, unique=True)
     is_active = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(null=True, auto_now=True)
 
     class Meta:
         ordering = ["name"]

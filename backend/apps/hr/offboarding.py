@@ -47,29 +47,62 @@ class OffboardingTemplateSerializer(serializers.ModelSerializer):
     tasks = serializers.ListField(child=serializers.CharField(max_length=150), min_length=1, max_length=50, write_only=True, required=False)
     items = TemplateItemSerializer(source="tasks", many=True, min_length=1, max_length=50, required=False)
     assigned = serializers.IntegerField(read_only=True)
+    task_count = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = OffboardingTemplate
-        fields = ["id", "name", "tasks", "items", "assigned"]
+        fields = ["id", "name", "tasks", "items", "assigned", "task_count", "is_active", "updated_at"]
+        read_only_fields = ["is_active", "updated_at"]
 
     def validate(self, attrs):
         if "tasks" in self.initial_data and "items" in self.initial_data:
             raise serializers.ValidationError("Provide one task list.")
         if "tasks" in self.initial_data:
             attrs["tasks"] = [{"title": title} for title in attrs["tasks"]]
-        if "tasks" not in attrs:
+        if self.instance is None and "tasks" not in attrs:
             raise serializers.ValidationError({"items": "Add at least one task."})
+        if any("title" not in task for task in attrs.get("tasks", [])):
+            raise serializers.ValidationError({"items": "Each task needs a title."})
         return attrs
 
     @transaction.atomic
     def create(self, validated_data):
         tasks = validated_data.pop("tasks")
         template = super().create(validated_data)
+        self.replace_tasks(template, tasks)
+        return template
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        tasks = validated_data.pop("tasks", None)
+        template = OffboardingTemplate.objects.select_for_update().get(pk=instance.pk)
+        if not template.is_active:
+            raise serializers.ValidationError("Archived templates are read-only.")
+        template = super().update(template, validated_data)
+        if tasks is not None:
+            template.tasks.all().delete()
+            self.replace_tasks(template, tasks)
+        return template
+
+    def replace_tasks(self, template, tasks):
         OffboardingTemplateTask.objects.bulk_create(
             OffboardingTemplateTask(template=template, position=position, **item)
             for position, item in enumerate(tasks, start=1)
         )
-        return template
+
+
+class TemplateRegisterSerializer(OffboardingTemplateSerializer):
+    class Meta(OffboardingTemplateSerializer.Meta):
+        fields = ["id", "name", "assigned", "task_count", "is_active", "updated_at"]
+
+
+class TemplateFilters(serializers.Serializer):
+    search = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    status = serializers.ChoiceField(choices=["active", "archived"], required=False)
+
+
+class TemplateNameSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150)
 
 
 class OffboardingTaskSerializer(serializers.ModelSerializer):
@@ -96,7 +129,10 @@ class ExitCaseSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
-        template = validated_data.pop("template")
+        selected = validated_data.pop("template")
+        template = OffboardingTemplate.objects.select_for_update().get(pk=selected.pk)
+        if not template.is_active:
+            raise serializers.ValidationError({"template": "Choose an active template."})
         tasks = list(template.tasks.values("title", "position", "required", "group"))
         if not tasks:
             raise serializers.ValidationError({"template": "Choose a template with at least one task."})
@@ -310,6 +346,57 @@ class OffboardingViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    def template_records(self):
+        return OffboardingTemplate.objects.annotate(
+            assigned=Count("checklists", distinct=True), task_count=Count("tasks", distinct=True),
+        ).order_by("name", "pk")
+
+    @action(detail=False, url_path="template-register", serializer_class=TemplateRegisterSerializer)
+    def template_register(self, request):
+        filters = TemplateFilters(data=request.query_params)
+        filters.is_valid(raise_exception=True)
+        queryset = self.template_records()
+        if filters.validated_data.get("search"):
+            queryset = queryset.filter(name__icontains=filters.validated_data["search"])
+        if "status" in filters.validated_data:
+            queryset = queryset.filter(is_active=filters.validated_data["status"] == "active")
+        page = self.paginate_queryset(queryset)
+        return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    @action(detail=False, methods=["get", "patch"], url_path=r"templates/(?P<template_id>[0-9]+)",
+            serializer_class=OffboardingTemplateSerializer)
+    def template_detail(self, request, template_id=None):
+        template = get_object_or_404(self.template_records().prefetch_related("tasks"), pk=template_id)
+        if request.method == "PATCH":
+            serializer = self.get_serializer(template, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+            template = self.template_records().prefetch_related("tasks").get(pk=template_id)
+        return Response(self.get_serializer(template).data)
+
+    @action(detail=False, methods=["post"], url_path=r"templates/(?P<template_id>[0-9]+)/duplicate",
+            serializer_class=TemplateNameSerializer)
+    @transaction.atomic
+    def template_duplicate(self, request, template_id=None):
+        source = get_object_or_404(OffboardingTemplate.objects.select_for_update(), pk=template_id)
+        name = self.get_serializer(data=request.data)
+        name.is_valid(raise_exception=True)
+        serializer = OffboardingTemplateSerializer(data={
+            "name": name.validated_data["name"], "items": list(source.tasks.values("title", "group", "required")),
+        })
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["post"], url_path=r"templates/(?P<template_id>[0-9]+)/archive")
+    @transaction.atomic
+    def template_archive(self, request, template_id=None):
+        template = get_object_or_404(OffboardingTemplate.objects.select_for_update(), pk=template_id)
+        if template.is_active:
+            template.is_active = False
+            template.save(update_fields=["is_active", "updated_at"])
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, serializer_class=EmployeeOptionSerializer)
     def employees(self, request):

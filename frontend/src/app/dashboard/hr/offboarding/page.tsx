@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useDeferredValue, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +20,7 @@ import type { PaginatedResponse } from "@/lib/types";
 import { useCan } from "@/lib/use-can";
 
 import { endpoint, groups, type Employee, type ExitCase, type Template } from "./types";
+import { OffboardingTemplates } from "./templates-table";
 
 const tabs = ["Exit Cases", "Templates", "Reports"] as const;
 type Tab = typeof tabs[number];
@@ -34,11 +36,19 @@ const metrics = [
 const defaultFilters = { search: "", department: "", status: "", period: "", date_from: "", date_to: "" };
 
 export default function OffboardingPage() {
+  return <Suspense fallback={<p role="status">Loading offboarding…</p>}><OffboardingRegister /></Suspense>;
+}
+
+function OffboardingRegister() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedTemplate = Number(searchParams.get("assign")) || undefined;
   const { can, ready } = useCan();
   const allowed = can("people.manage_offboarding");
   const client = useQueryClient();
-  const [panel, setPanel] = useState<"template" | "exit">();
-  const [tab, setTab] = useState<Tab>("Exit Cases");
+  const [panel, setPanel] = useState<"template" | "exit" | undefined>(requestedTemplate ? "exit" : undefined);
+  const [assignTemplate, setAssignTemplate] = useState<number | undefined>(requestedTemplate);
+  const [tab, setTab] = useState<Tab>(searchParams.get("tab") === "templates" ? "Templates" : "Exit Cases");
   const [page, setPage] = useState(1);
   const [notice, setNotice] = useState("");
   const [filters, setFilters] = useState(defaultFilters);
@@ -76,7 +86,7 @@ export default function OffboardingPage() {
   const templates = useQuery({
     queryKey: ["offboarding", "templates"],
     queryFn: async ({ signal }) => (await apiClient.get<Template[]>(endpoint + "templates/", { signal })).data,
-    enabled: allowed && (panel === "exit" || tab === "Templates"),
+    enabled: allowed && panel === "exit",
   });
   const employees = useQuery({
     queryKey: ["offboarding", "employees"],
@@ -105,13 +115,19 @@ export default function OffboardingPage() {
       return "Exit case opened.";
     },
     onSuccess: async (message) => {
-      setPanel(undefined);
+      closePanel();
       setPage(1);
       setNotice(message);
       await client.invalidateQueries({ queryKey: ["offboarding"] });
     },
   });
-  function openPanel(value: "template" | "exit") {
+  function closePanel() {
+    setPanel(undefined);
+    if (requestedTemplate) router.replace("/dashboard/hr/offboarding?tab=templates", { scroll: false });
+  }
+
+  function openPanel(value: "template" | "exit", templateId?: number) {
+    setAssignTemplate(templateId);
     save.reset();
     setNotice("");
     setPanel(value);
@@ -138,7 +154,7 @@ export default function OffboardingPage() {
     <div className="min-w-0 space-y-5">
       <PageHeader title="Offboarding" description="Track exit cases, last working days, and handover tasks."
         actions={<div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => openPanel("template")}>New template</Button>
+          {tab !== "Templates" && <Button variant="secondary" onClick={() => openPanel("template")}>New template</Button>}
           <Button onClick={() => openPanel("exit")}>Open exit case</Button>
         </div>} />
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
@@ -153,20 +169,7 @@ export default function OffboardingPage() {
         {tabs.map((item) => <Button key={item} variant={tab === item ? "primary" : "secondary"}
           aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>{item}</Button>)}
       </nav>
-      {tab === "Templates" && <Card className="space-y-3">
-        <h2 className="font-semibold">Offboarding templates</h2>
-        {templates.isPending && <p role="status">Loading templates…</p>}
-        {templates.isError && <p role="alert">Couldn’t load templates. <Button onClick={() => void templates.refetch()}>Retry</Button></p>}
-        {templates.data?.length === 0 && <p className="text-sm text-muted">Create a reusable checklist for employee departures.</p>}
-        <div className="divide-y divide-line">
-          {templates.data?.map((template) => <details key={template.id} className="py-3">
-            <summary className="cursor-pointer text-sm font-semibold">{template.name} <span className="ml-2 font-normal text-muted">{template.items.length} tasks · {template.assigned} assigned</span></summary>
-            <ul className="ml-5 mt-2 list-disc text-sm">{template.items.map((item, index) =>
-              <li key={index}>{groups[item.group]} · {item.title}</li>,
-            )}</ul>
-          </details>)}
-        </div>
-      </Card>}
+      {tab === "Templates" && <OffboardingTemplates onCreate={() => openPanel("template")} onAssign={(id) => openPanel("exit", id)} />}
       {tab === "Reports" && <>
         {report.isPending && <p role="status">Loading report…</p>}
         {report.isError && <p role="alert">Couldn’t load the report. <Button onClick={() => void report.refetch()}>Retry</Button></p>}
@@ -268,7 +271,7 @@ export default function OffboardingPage() {
       </Card>}
       {panel && (
         <Modal title={panel === "template" ? "New offboarding template" : "Open exit case"}
-          onClose={() => { if (!pending) setPanel(undefined); }}>
+          onClose={() => { if (!pending) closePanel(); }}>
             <form className="space-y-4" onSubmit={submit}>
               {panel === "template" ? (
                 <>
@@ -288,7 +291,8 @@ export default function OffboardingPage() {
                     <option value="" disabled>Choose an employee</option>
                     {employees.data?.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.employee_id})</option>)}
                   </Select></div>
-                  <div><label className="block text-sm" htmlFor="exit-template">Checklist template</label><Select id="exit-template" name="template" required defaultValue="">
+                  <div><label className="block text-sm" htmlFor="exit-template">Checklist template</label><Select id="exit-template" name="template" required
+                      key={templates.isSuccess ? "loaded" : "loading"} defaultValue={assignTemplate ?? ""}>
                     <option value="" disabled>Choose a template</option>
                     {templates.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </Select></div>

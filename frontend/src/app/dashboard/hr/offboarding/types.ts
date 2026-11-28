@@ -3,7 +3,8 @@ export const groups = {
 };
 export type Group = keyof typeof groups;
 export type TemplateItem = { title: string; group: Group; required: boolean };
-export type Template = { id: number; name: string; items: TemplateItem[]; assigned: number };
+export type TemplateRow = { id: number; name: string; assigned: number; task_count: number; is_active: boolean; updated_at: string | null };
+export type Template = TemplateRow & { items: TemplateItem[] };
 export type Employee = { id: number; employee_id: string; name: string };
 export type Task = TemplateItem & {
   id: number; owner: number | null; owner_name: string; due_date: string | null;

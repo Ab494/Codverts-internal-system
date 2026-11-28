@@ -160,3 +160,56 @@ class OffboardingTests(APITestCase):
         self.assertEqual(len(second_page.data["results"]), 1)
         self.assertEqual(self.client.get(url, {"date_from": today.isoformat(), "date_to": yesterday.isoformat()}).status_code, 400)
         self.assertEqual(self.client.get(reverse("offboarding-departments")).data, [{"id": finance.pk, "name": "Finance"}])
+
+    def test_template_register_edit_duplicate_and_archive_preserve_assignments(self):
+        self.client.force_authenticate(self.coordinator)
+        options = reverse("offboarding-templates")
+        template = self.client.post(options, {
+            "name": "Standard exit", "items": [{"title": "Return laptop", "group": "it", "required": True}],
+        }, format="json")
+        self.assertEqual(template.status_code, 201, template.data)
+        template_id = template.data["id"]
+        case_data = {"employee": self.profile.pk, "template": template_id, "last_working_day": "2026-12-20"}
+        case = self.client.post(reverse("offboarding-list"), case_data, format="json")
+        self.assertEqual(case.status_code, 201, case.data)
+
+        register = reverse("offboarding-template-register")
+        listing = self.client.get(register, {"search": "standard", "status": "active"})
+        self.assertEqual(listing.status_code, 200, listing.data)
+        row = listing.data["results"][0]
+        self.assertEqual((row["assigned"], row["task_count"]), (1, 1))
+        self.assertTrue(row["updated_at"])
+
+        detail = reverse("offboarding-template-detail", args=[template_id])
+        updated = self.client.patch(detail, {
+            "name": "Updated exit", "items": [{"title": "Close payroll", "group": "finance", "required": False}],
+        }, format="json")
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(updated.data["items"][0]["title"], "Close payroll")
+        case_url = reverse("offboarding-detail", args=[case.data["id"]])
+        assignment = self.client.get(case_url)
+        self.assertEqual(assignment.data["tasks"][0]["title"], "Return laptop")
+        self.assertEqual(assignment.data["tasks"][0]["group"], "it")
+
+        copy = self.client.post(reverse("offboarding-template-duplicate", args=[template_id]), {
+            "name": "Exit copy",
+        }, format="json")
+        self.assertEqual(copy.status_code, 201, copy.data)
+        copy_details = self.client.get(reverse("offboarding-template-detail", args=[copy.data["id"]]))
+        self.assertEqual(copy_details.data["items"], updated.data["items"])
+        self.assertEqual(copy_details.data["assigned"], 0)
+
+        archive = reverse("offboarding-template-archive", args=[template_id])
+        self.assertEqual(self.client.post(archive).status_code, 204)
+        self.assertEqual(self.client.post(archive).status_code, 204)
+        self.assertEqual(self.client.patch(detail, {"name": "Archived edit"}, format="json").status_code, 400)
+        self.assertEqual([row["id"] for row in self.client.get(options).data], [copy.data["id"]])
+        archived = self.client.get(register, {"status": "archived"}).data["results"]
+        self.assertEqual([(row["id"], row["assigned"], row["is_active"]) for row in archived], [(template_id, 1, False)])
+        self.assertEqual(self.client.post(reverse("offboarding-list"), case_data, format="json").status_code, 400)
+        self.assertEqual(self.client.get(case_url).data["tasks"][0]["title"], "Return laptop")
+
+        self.client.force_authenticate(self.employee)
+        self.assertEqual(self.client.get(register).status_code, 403)
+        self.assertEqual(self.client.get(detail).status_code, 403)
+        self.assertEqual(self.client.post(archive).status_code, 403)
