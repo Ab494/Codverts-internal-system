@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useDeferredValue, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
 
-import { Button, buttonClass } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -24,6 +25,7 @@ export function OffboardingTemplates({ onAssign, onCreate }: {
   onCreate: () => void;
 }) {
   const cache = useQueryClient();
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
@@ -112,8 +114,10 @@ export function OffboardingTemplates({ onAssign, onCreate }: {
                       }}><MoreHorizontal size={16} /></Button>
                     <div id={menu} popover="auto" aria-label={`Actions for ${row.name}`}
                       className="fixed inset-auto m-0 w-40 rounded-control border border-line bg-surface p-1 shadow-lg open:grid">
-                      <Link href={href} className={buttonClass("ghost", "sm", "justify-start")}>View</Link>
-                      {row.is_active && <Link href={href + "?edit=1"} className={buttonClass("ghost", "sm", "justify-start")}>Edit</Link>}
+                      <Button variant="ghost" size="sm" className="justify-start" popoverTarget={menu} popoverTargetAction="hide"
+                        onClick={() => router.push(href)}>View</Button>
+                      {row.is_active && <Button variant="ghost" size="sm" className="justify-start" popoverTarget={menu} popoverTargetAction="hide"
+                        onClick={() => router.push(href + "?edit=1")}>Edit</Button>}
                       <Button variant="ghost" size="sm" className="justify-start" onClick={() => confirm(row, "duplicate")} popoverTarget={menu} popoverTargetAction="hide">Duplicate</Button>
                       {row.is_active && <>
                         <Button variant="ghost" size="sm" className="justify-start" onClick={() => onAssign(row.id)} popoverTarget={menu} popoverTargetAction="hide">Assign</Button>

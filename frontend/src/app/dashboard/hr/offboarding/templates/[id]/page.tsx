@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
@@ -26,9 +26,11 @@ export default function OffboardingTemplatePage() {
 function TemplatePage() {
   const { id } = useParams<{ id: string }>();
   const params = useSearchParams();
+  const router = useRouter();
+  const viewPath = `/dashboard/hr/offboarding/templates/${id}`;
   const { ready, can } = useCan();
   const allowed = can("people.manage_offboarding");
-  const [editing, setEditing] = useState(params.get("edit") === "1");
+  const editing = params.get("edit") === "1";
   const [notice, setNotice] = useState("");
   const client = useQueryClient();
   const key = ["offboarding", "template", id];
@@ -42,7 +44,7 @@ function TemplatePage() {
       (await apiClient.patch<Template>(`${endpoint}templates/${id}/`, values)).data,
     onSuccess: async (data) => {
       client.setQueryData(key, data);
-      setEditing(false);
+      router.replace(viewPath);
       setNotice("Template saved.");
       await client.invalidateQueries({ queryKey: ["offboarding"] });
     },
@@ -60,7 +62,7 @@ function TemplatePage() {
           actions={<div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={data.is_active ? "active" : "archived"} className={data.is_active ? "rounded-full bg-green-800 text-white" : "rounded-full"} />
             {data.is_active && !showEditor && <>
-              <Button variant="secondary" onClick={() => { save.reset(); setNotice(""); setEditing(true); }}>Edit</Button>
+              <Button variant="secondary" onClick={() => { save.reset(); setNotice(""); router.push(viewPath + "?edit=1"); }}>Edit</Button>
               <Link className={buttonClass()} href={`${registerPath}&assign=${data.id}`}>Assign template</Link>
             </>}
           </div>} />
@@ -68,7 +70,7 @@ function TemplatePage() {
         {showEditor ? (
           <Card>
             <TemplateEditor template={data} pending={save.isPending} error={save.isError ? firstError(save.error) : undefined}
-              onCancel={() => { save.reset(); setEditing(false); }} onSave={(values) => save.mutate(values)} />
+              onCancel={() => { save.reset(); router.replace(viewPath); }} onSave={(values) => save.mutate(values)} />
           </Card>
         ) : (
           <Card className="space-y-3">
