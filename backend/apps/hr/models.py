@@ -483,3 +483,42 @@ def delete_private_document_file(sender, instance, using, **kwargs):
         transaction.on_commit(
             lambda: instance.file.storage.delete(instance.file.name), using=using, robust=True,
         )
+
+
+class OnboardingTemplate(models.Model):
+    name = models.CharField(max_length=150, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+
+class OnboardingTemplateTask(models.Model):
+    template = models.ForeignKey(OnboardingTemplate, on_delete=models.CASCADE, related_name="tasks")
+    title = models.CharField(max_length=150)
+    position = models.PositiveIntegerField()
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["template", "position"], name="hr_onboarding_template_position"),
+        ]
+
+
+class OnboardingChecklist(models.Model):
+    employee = models.OneToOneField(EmployeeProfile, on_delete=models.CASCADE, related_name="onboarding_checklist")
+    template = models.ForeignKey(OnboardingTemplate, on_delete=models.PROTECT, related_name="checklists")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class OnboardingTask(models.Model):
+    checklist = models.ForeignKey(OnboardingChecklist, on_delete=models.CASCADE, related_name="tasks")
+    title = models.CharField(max_length=150)
+    position = models.PositiveIntegerField()
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["checklist", "position"], name="hr_onboarding_checklist_position"),
+        ]
