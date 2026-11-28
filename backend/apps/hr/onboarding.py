@@ -1,5 +1,7 @@
+from datetime import date
+
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -160,6 +162,59 @@ class OnboardingViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewsets
             "templates": OnboardingTemplate.objects.filter(is_active=True).count(),
             "total": assignments.count(),
             "today": timezone.localdate(),
+        })
+
+    @action(detail=False)
+    def report(self, request):
+        period = request.query_params.get("months", "3")
+        if period not in ("3", "6", "12"):
+            raise serializers.ValidationError({"months": "Choose 3, 6, or 12 months."})
+        today = timezone.localdate()
+        month_index = today.year * 12 + today.month - 1
+        months = [date(index // 12, index % 12 + 1, 1) for index in range(month_index + 1 - int(period), month_index + 1)]
+        trend = {month.isoformat(): {"month": month.isoformat(), "started": 0, "completed": 0} for month in months}
+        assignments = self.get_queryset().prefetch_related(None).filter(
+            created_at__date__range=(months[0], today),
+        ).annotate(
+            task_count=Count("tasks"),
+            outstanding=Count("tasks", filter=Q(tasks__required=True, tasks__completed_at__isnull=True)),
+            last_required=Max("tasks__completed_at", filter=Q(tasks__required=True)),
+        )
+        department = request.query_params.get("department")
+        if department is not None:
+            if not department.isascii() or not department.isdecimal() or len(department) > 18:
+                raise serializers.ValidationError({"department": "Choose a valid department."})
+            assignments = assignments.filter(employee__department_id=int(department))
+        performance = {}
+        activity = []
+        completed_count = 0
+        for row in assignments.iterator(chunk_size=250):
+            started_on = timezone.localdate(row.created_at)
+            complete = bool(row.task_count and not row.outstanding)
+            status_code = "completed" if complete else "overdue" if row.due_date and row.due_date < today else "in_progress"
+            trend[started_on.replace(day=1).isoformat()]["started"] += 1
+            group = performance.setdefault(row.template_id, {
+                "id": row.template_id, "name": row.template.name, "assigned": 0, "completed": 0,
+            })
+            group["assigned"] += 1
+            if complete:
+                completed_count += 1
+                group["completed"] += 1
+                finished = timezone.localdate(row.last_required) if row.last_required else started_on
+                month = trend.get(finished.replace(day=1).isoformat())
+                if month:
+                    month["completed"] += 1
+            if len(activity) < 10:
+                activity.append({
+                    "id": row.pk, "employee": row.employee.user.full_name, "template": row.template.name,
+                    "started_on": started_on, "status": status_code,
+                })
+        return Response({
+            "assigned": sum(group["assigned"] for group in performance.values()),
+            "completed": completed_count,
+            "trend": list(trend.values()),
+            "performance": sorted(performance.values(), key=lambda group: group["name"].casefold()),
+            "activity": activity,
         })
 
     @action(detail=False, methods=["get", "post"], serializer_class=TemplateSerializer)

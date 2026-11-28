@@ -19,6 +19,7 @@ import { useCan } from "@/lib/use-can";
 
 import { TemplateDetail, type Template } from "./template-detail";
 import { TemplatesTable } from "./templates-table";
+import { OnboardingReports } from "./reports";
 type Employee = { id: number; employee_id: string; name: string; department: number | null };
 type Task = { id: number; title: string; required: boolean; completed_at: string | null };
 type Checklist = {
@@ -195,13 +196,7 @@ export default function OnboardingPage() {
               onAssignments={(id) => { changeTab("Onboardings"); setFilterTemplate(id); }}
             />
           )}
-          {tab === "Reports" && (
-            <Card>
-              <h2 className="font-semibold">Onboarding completion</h2>
-              {stats && <p className="mt-2 text-sm">{stats.completed} of {stats.total} assignments complete ({stats.total ? Math.round(100 * stats.completed / stats.total) : 0}%). {stats.overdue} overdue.</p>}
-              {summary.isPending && <p role="status">Loading report…</p>}
-            </Card>
-          )}
+          {tab === "Reports" && <OnboardingReports templates={templates.data ?? []} />}
           {tab === "Onboardings" && (
             <Card className="min-h-[24rem] min-w-0 p-4">
               {filterTemplate && <Button size="sm" variant="secondary" onClick={() => { setFilterTemplate(undefined); setPage(1); }}>Show all templates</Button>}
