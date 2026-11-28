@@ -44,9 +44,12 @@ interface NavItem {
   contextFlag?: "has_profile" | "is_manager";
   icon: LucideIcon;
   section?: string;
+  group?: string;
   exact?: boolean;
   prefix?: string;
 }
+
+const EMPLOYEE_LIFECYCLE_GROUP = "Onboarding and Offboarding";
 
 const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", module: "", icon: LayoutDashboard, exact: true },
@@ -126,7 +129,11 @@ const NAV_ITEMS: NavItem[] = [
   },
   {
     label: "Onboarding", href: "/dashboard/hr/onboarding", module: "people", icon: ListChecks,
-    permissions: ["people.manage_onboarding"], section: "HR",
+    permissions: ["people.manage_onboarding"], section: "HR", group: EMPLOYEE_LIFECYCLE_GROUP,
+  },
+  {
+    label: "Offboarding", href: "/dashboard/hr/offboarding", module: "people", icon: LogOut,
+    permissions: ["people.manage_offboarding"], section: "HR", group: EMPLOYEE_LIFECYCLE_GROUP,
   },
   {
     label: "Users",
@@ -167,7 +174,6 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
 };
 
 const UPCOMING_HR_AREAS = [
-  "Offboarding",
   "Performance reviews",
   "Disciplinary cases",
   "Employee requests",
@@ -238,6 +244,8 @@ function SidebarContent({
   function renderSection(section: string) {
     const isCollapsed = !!collapsed[section];
     const SectionIcon = SECTION_ICONS[section] ?? Layers;
+    const sectionItems = items.filter((item) => item.section === section);
+    const groups = Array.from(new Set(sectionItems.flatMap((item) => item.group ? [item.group] : [])));
     return (
       <div key={section} className={section === "My space" ? undefined : "pt-4"}>
         <button
@@ -255,11 +263,30 @@ function SidebarContent({
         </button>
         {!isCollapsed && (
           <div className="ml-5 mt-0.5 space-y-0.5 border-l border-white/20 pl-2">
-            {items
-              .filter((i) => i.section === section)
+            {sectionItems
+              .filter((item) => !item.group)
               .map((item) => (
                 <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} nested />
               ))}
+            {groups.map((group) => {
+              const links = sectionItems.filter((item) => item.group === group);
+              const isOpen = !collapsed[group];
+              return (
+                <div key={group}>
+                  <button type="button" aria-expanded={isOpen} onClick={() => onToggle(group)}
+                    className="flex w-full items-center gap-2 rounded-control px-3 py-1.5 text-left text-[13px] text-white/75 hover:bg-white/10">
+                    <ListChecks className="h-3.5 w-3.5 shrink-0 text-white/55" aria-hidden="true" />
+                    <span className="flex-1">{group}</span>
+                    <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", !isOpen && "-rotate-90")} aria-hidden="true" />
+                  </button>
+                  {isOpen && (
+                    <div className="ml-4 space-y-0.5 border-l border-white/20 pl-2">
+                      {links.map((item) => <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} nested />)}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {section === "HR" && (
               <div className="px-3 pt-2 text-white/65">
                 <p className="text-xs font-medium">Coming soon</p>
@@ -309,6 +336,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   });
   const hrCollapsed = !NAV_ITEMS.some((item) => item.section === "HR" && pathname.startsWith(item.href));
 
+  const lifecycleCollapsed = !NAV_ITEMS.some((item) =>
+    item.group === EMPLOYEE_LIFECYCLE_GROUP && pathname.startsWith(item.href),
+  );
+  const sectionDefaults: Record<string, boolean> = { HR: hrCollapsed, [EMPLOYEE_LIFECYCLE_GROUP]: lifecycleCollapsed };
+
   useEffect(() => {
     function onClick(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
@@ -320,7 +352,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   function toggleSection(section: string) {
     setCollapsed((prev) => ({
       ...prev,
-      [section]: !(prev[section] ?? (section === "HR" && hrCollapsed)),
+      [section]: !(prev[section] ?? sectionDefaults[section] ?? false),
     }));
   }
 
@@ -347,7 +379,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <SidebarContent
       items={visibleItems}
       pathname={pathname}
-      collapsed={{ HR: hrCollapsed, ...collapsed }}
+      collapsed={{ ...sectionDefaults, ...collapsed }}
       onToggle={toggleSection}
       onNavigate={() => setDrawerOpen(false)}
       empty={!isLoading && !!me && visibleItems.length === 0}
