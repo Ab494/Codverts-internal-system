@@ -32,11 +32,13 @@ class TemplateSerializer(serializers.ModelSerializer):
     )
     items = TemplateTaskSerializer(source="tasks", many=True, min_length=1, max_length=50, required=False)
     department_name = serializers.CharField(source="department.name", read_only=True, default="")
+    assigned = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = OnboardingTemplate
         fields = ["id", "name", "description", "category", "department", "department_name",
-                  "created_at", "updated_at", "tasks", "items"]
+                  "created_at", "updated_at", "is_active", "assigned", "tasks", "items"]
+        read_only_fields = ["is_active"]
 
     def validate(self, attrs):
         if "items" in self.initial_data and "tasks" in self.initial_data:
@@ -163,7 +165,12 @@ class OnboardingViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewsets
     @action(detail=False, methods=["get", "post"], serializer_class=TemplateSerializer)
     def templates(self, request):
         if request.method == "GET":
-            templates = OnboardingTemplate.objects.filter(is_active=True).select_related("department").prefetch_related("tasks")
+            templates = (
+                OnboardingTemplate.objects.filter(is_active=True)
+                .select_related("department")
+                .prefetch_related("tasks")
+                .annotate(assigned=Count("checklists"))
+            )
             return Response(self.get_serializer(templates, many=True).data)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)

@@ -18,6 +18,7 @@ import type { PaginatedResponse } from "@/lib/types";
 import { useCan } from "@/lib/use-can";
 
 import { TemplateDetail, type Template } from "./template-detail";
+import { TemplatesTable } from "./templates-table";
 type Employee = { id: number; employee_id: string; name: string; department: number | null };
 type Task = { id: number; title: string; required: boolean; completed_at: string | null };
 type Checklist = {
@@ -48,6 +49,7 @@ export default function OnboardingPage() {
   const client = useQueryClient();
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<number>();
+  const [templateEditor, setTemplateEditor] = useState<"edit" | "duplicate">();
   const [tab, setTab] = useState<Tab>("Onboardings");
   const [filterTemplate, setFilterTemplate] = useState<number>();
   const [activeChecklist, setActiveChecklist] = useState<number>();
@@ -92,6 +94,7 @@ export default function OnboardingPage() {
     },
     onSuccess: async ({ message, templateId }) => {
       if (templateId) {
+        setTemplateEditor(undefined);
         setSelected(templateId);
         setTab("Templates");
       }
@@ -145,13 +148,14 @@ export default function OnboardingPage() {
         <TemplateDetail
           key={selected}
           id={selected}
+          initialEditor={templateEditor}
           onBack={() => setSelected(undefined)}
           onAssign={(id) => openEditor("checklist", id)}
           onAssignments={() => {
             changeTab("Onboardings");
             setFilterTemplate(selected);
           }}
-          onDuplicate={setSelected}
+          onDuplicate={(id) => { setTemplateEditor(undefined); setSelected(id); }}
         />
       ) : (
         <>
@@ -181,19 +185,15 @@ export default function OnboardingPage() {
             ))}
           </nav>
           {tab === "Templates" && (
-            <Card>
-              {templates.isPending && <p role="status">Loading templates…</p>}
-              {templates.isError && <p role="alert">Couldn’t load templates. <Button onClick={() => void templates.refetch()}>Retry</Button></p>}
-              {templates.data?.length === 0 && <p>Create a template to start onboarding new hires.</p>}
-              <ul className="divide-y divide-line">
-                {templates.data?.map((template) => (
-                  <li key={template.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div><p className="font-semibold">{template.name}</p><p className="text-sm text-muted">{template.items.length} tasks · {template.category}</p></div>
-                    <Button variant="secondary" onClick={() => setSelected(template.id)}>View template</Button>
-                  </li>
-                ))}
-              </ul>
-            </Card>
+            <TemplatesTable
+              templates={templates.data ?? []}
+              loading={templates.isPending}
+              failed={templates.isError}
+              onRetry={() => void templates.refetch()}
+              onView={(id, mode) => { setTemplateEditor(mode); setSelected(id); }}
+              onAssign={(id) => openEditor("checklist", id)}
+              onAssignments={(id) => { changeTab("Onboardings"); setFilterTemplate(id); }}
+            />
           )}
           {tab === "Reports" && (
             <Card>

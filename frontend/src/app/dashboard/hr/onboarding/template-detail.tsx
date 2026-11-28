@@ -11,6 +11,7 @@ import { Modal } from "@/components/ui/modal";
 import { apiClient } from "@/lib/api-client";
 import { firstError } from "@/lib/errors";
 import { formatDate, initials } from "@/lib/format";
+import { TemplateCategory } from "./template-category";
 
 type Item = { title: string; required: boolean };
 export type Template = {
@@ -23,24 +24,26 @@ export type Template = {
   created_at: string | null;
   updated_at: string | null;
   items: Item[];
+  is_active: boolean;
+  assigned: number;
 };
 type Detail = Template & {
-  assigned: number;
   completed: number;
   recent_assignments: { id: number; name: string; tasks: number; done: number; complete: boolean }[];
 };
 type Editor = "edit" | "duplicate" | "task";
 const path = "/people/onboarding/";
 
-export function TemplateDetail({ id, onBack, onAssign, onAssignments, onDuplicate }: {
+export function TemplateDetail({ id, initialEditor, onBack, onAssign, onAssignments, onDuplicate }: {
   id: number;
+  initialEditor?: "edit" | "duplicate";
   onBack: () => void;
   onAssign: (id: number) => void;
   onAssignments: () => void;
   onDuplicate: (id: number) => void;
 }) {
   const client = useQueryClient();
-  const [editor, setEditor] = useState<Editor>();
+  const [editor, setEditor] = useState<Editor | undefined>(initialEditor);
   const [editingTask, setEditingTask] = useState<number>();
   const detail = useQuery({
     queryKey: ["onboarding", "template", id],
@@ -192,7 +195,7 @@ export function TemplateDetail({ id, onBack, onAssign, onAssignments, onDuplicat
             <h2 className="mb-3 flex items-center gap-2 font-semibold"><Info size={17} /> Template details</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 text-sm">
               <dt className="text-muted">Name</dt><dd>{template.name}</dd>
-              <dt className="text-muted">Category</dt><dd><span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-900">{template.category}</span></dd>
+              <dt className="text-muted">Category</dt><dd><TemplateCategory category={template.category} /></dd>
               <dt className="text-muted">Applies to</dt><dd>{appliesTo}</dd>
               <dt className="text-muted">Description</dt><dd>{template.description || "—"}</dd>
             </dl>
