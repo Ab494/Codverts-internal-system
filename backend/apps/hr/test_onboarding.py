@@ -1,0 +1,57 @@
+from django.urls import reverse
+from rest_framework.test import APITestCase
+
+from apps.accounts.models import Role, RolePermission, User
+from apps.organization.models import EmployeeProfile
+
+from .models import OnboardingTemplateTask
+
+
+class OnboardingTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.manager = User.objects.create(email="onboarding@example.test")
+        role = Role.objects.create(name="Onboarding coordinator")
+        RolePermission.objects.create(role=role, code="people.manage_onboarding")
+        cls.manager.roles.add(role)
+        cls.employee = User.objects.create(email="newhire@example.test")
+        cls.profile = EmployeeProfile.objects.create(user=cls.employee, employee_id="E-1")
+        other = User.objects.create(email="secondhire@example.test")
+        cls.other_profile = EmployeeProfile.objects.create(user=other, employee_id="E-2")
+
+    def test_employee_cannot_access_onboarding(self):
+        self.client.force_authenticate(self.employee)
+        for action in ("list", "templates", "employees"):
+            self.assertEqual(self.client.get(reverse(f"onboarding-{action}")).status_code, 403)
+
+    def test_assignment_copies_tasks_and_completion_is_scoped_to_checklist(self):
+        self.client.force_authenticate(self.manager)
+        templates = reverse("onboarding-templates")
+        self.assertEqual(self.client.post(templates, {"name": "Empty", "tasks": []}, format="json").status_code, 400)
+        response = self.client.post(templates, {"name": "New hire", "tasks": ["Set up email", "Meet the team"]}, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        template_id = response.data["id"]
+        url = reverse("onboarding-list")
+        data = {"employee": self.profile.pk, "template": template_id}
+        assignment = self.client.post(url, data, format="json")
+        self.assertEqual(assignment.status_code, 201, assignment.data)
+        self.assertEqual([task["title"] for task in assignment.data["tasks"]], ["Set up email", "Meet the team"])
+        self.assertEqual(self.client.post(url, data, format="json").status_code, 400)
+
+        OnboardingTemplateTask.objects.filter(template_id=template_id, position=1).update(title="Set up laptop")
+        other_assignment = self.client.post(url, {**data, "employee": self.other_profile.pk}, format="json")
+        self.assertEqual(other_assignment.status_code, 201, other_assignment.data)
+        self.assertEqual(other_assignment.data["tasks"][0]["title"], "Set up laptop")
+        task_id = assignment.data["tasks"][0]["id"]
+        wrong_url = reverse("onboarding-task", args=[other_assignment.data["id"], task_id])
+        self.assertEqual(self.client.patch(wrong_url, {"completed": True}, format="json").status_code, 404)
+
+        task_url = reverse("onboarding-task", args=[assignment.data["id"], task_id])
+        completed = self.client.patch(task_url, {"completed": True}, format="json")
+        self.assertEqual(completed.status_code, 200)
+        self.assertEqual(completed.data["title"], "Set up email")
+        self.assertIsNotNone(completed.data["completed_at"])
+        reopened = self.client.patch(task_url, {"completed": False}, format="json")
+        self.assertIsNone(reopened.data["completed_at"])
+        self.assertEqual(self.client.get(url).data["count"], 2)
+        self.assertEqual(self.client.get(reverse("onboarding-employees")).data, [])
