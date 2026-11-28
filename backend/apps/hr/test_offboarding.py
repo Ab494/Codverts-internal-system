@@ -1,3 +1,7 @@
+from tempfile import TemporaryDirectory
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
@@ -46,3 +50,65 @@ class OffboardingTests(APITestCase):
         self.assertEqual(result.data["status"], "completed")
         self.assertEqual(self.client.patch(task_url, {"completed": False}, format="json").status_code, 400)
         self.assertEqual(self.client.post(case_url, data, format="json").status_code, 201)
+
+
+    def test_case_details_documents_clearance_and_reopening_keep_history(self):
+        self.client.force_authenticate(self.coordinator)
+        template = self.client.post(reverse("offboarding-templates"), {
+            "name": "IT exit", "items": [
+                {"title": "Return laptop", "group": "it", "required": True},
+                {"title": "Exit meeting", "group": "hr", "required": False},
+            ],
+        }, format="json")
+        self.assertEqual(template.status_code, 201, template.data)
+        case = self.client.post(reverse("offboarding-list"), {
+            "employee": self.profile.pk, "template": template.data["id"],
+            "last_working_day": "2026-12-20", "reason": "Resigned",
+        }, format="json")
+        self.assertEqual(case.status_code, 201, case.data)
+        case_id = case.data["id"]
+        detail = reverse("offboarding-detail", args=[case_id])
+        task = reverse("offboarding-task", args=[case_id, case.data["tasks"][0]["id"]])
+        transition = reverse("offboarding-transition", args=[case_id])
+        documents = reverse("offboarding-documents", args=[case_id])
+
+        change = self.client.patch(task, {
+            "owner": self.profile.pk, "due_date": "2026-12-18", "notes": "Include charger.", "completed": True,
+        }, format="json")
+        self.assertEqual(change.status_code, 200, change.data)
+        self.assertEqual(change.data["group"], "it")
+        self.assertEqual(change.data["owner"], self.profile.pk)
+        self.assertEqual(change.data["due_date"], "2026-12-18")
+
+        with TemporaryDirectory() as private_root, override_settings(HR_DOCUMENT_ROOT=private_root):
+            uploaded = self.client.post(documents, {"file": SimpleUploadedFile("exit.txt", b"exit record")}, format="multipart")
+            self.assertEqual(uploaded.status_code, 201, uploaded.data)
+            document_url = reverse("offboarding-download", args=[case_id, uploaded.data["id"]])
+            response = self.client.get(document_url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(b"".join(response.streaming_content), b"exit record")
+            clearance = self.client.patch(transition, {"status": "completed", "note": "All required items returned."}, format="json")
+            self.assertEqual(clearance.status_code, 200, clearance.data)
+            self.assertEqual(self.client.patch(task, {"notes": "Locked"}, format="json").status_code, 400)
+            self.assertEqual(self.client.post(documents, {"file": SimpleUploadedFile("locked.txt", b"locked")}, format="multipart").status_code, 400)
+            self.assertEqual(self.client.patch(transition, {"status": "open"}, format="json").status_code, 400)
+
+            self.client.force_authenticate(self.employee)
+            self.assertEqual(self.client.get(detail).status_code, 403)
+            self.assertEqual(self.client.get(document_url).status_code, 403)
+            self.assertEqual(self.client.patch(transition, {"status": "open", "note": "Correction"}, format="json").status_code, 403)
+
+            self.client.force_authenticate(self.coordinator)
+            reopened = self.client.patch(transition, {"status": "open", "note": "Follow-up requested."}, format="json")
+            self.assertEqual(reopened.status_code, 200, reopened.data)
+            self.assertEqual(self.client.patch(task, {"completed": False}, format="json").status_code, 200)
+            history = self.client.get(detail)
+            self.assertEqual(history.status_code, 200, history.data)
+            self.assertEqual(history.data["employee_id"], self.profile.employee_id)
+            self.assertEqual(history.data["documents"][0]["original_name"], "exit.txt")
+            self.assertEqual(
+                [event["action"] for event in history.data["events"]],
+                ["task_reopened", "reopened", "hr_cleared", "document_added", "task_completed", "task_updated", "opened"],
+            )
+            self.assertEqual(self.client.get(reverse("offboarding-report")).data["open"], 1)
+            self.assertTrue(EmployeeProfile.objects.filter(pk=self.profile.pk).exists())

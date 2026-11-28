@@ -40,3 +40,7 @@ def applicant_attachment_path(instance, filename):
 def safe_download_name(name, fallback="document"):
     basename = name.replace("\\", "/").rsplit("/", 1)[-1]
     return re.sub(r"[\x00-\x1f\x7f]", "", basename).strip()[:255] or fallback
+
+
+def exit_document_path(instance, filename):
+    return f"exit-documents/{uuid4().hex}"

@@ -13,7 +13,7 @@ from django.utils import timezone
 from apps.organization.models import Department, EmployeeProfile
 from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
 
-from .document_storage import EmployeeDocumentStorage, applicant_attachment_path, employee_document_path
+from .document_storage import EmployeeDocumentStorage, applicant_attachment_path, employee_document_path, exit_document_path
 
 
 def _master_secret():
@@ -540,11 +540,20 @@ class OffboardingTemplate(models.Model):
         ordering = ["name"]
 
 
+class OffboardingGroup(models.TextChoices):
+    HR = "hr", "HR"
+    HANDOVER = "handover", "Handover"
+    ADMINISTRATION = "administration", "Administration"
+    IT = "it", "IT"
+    FINANCE = "finance", "Finance"
+
+
 class OffboardingTemplateTask(models.Model):
     template = models.ForeignKey(OffboardingTemplate, on_delete=models.CASCADE, related_name="tasks")
     title = models.CharField(max_length=150)
     position = models.PositiveIntegerField()
     required = models.BooleanField(default=True)
+    group = models.CharField(max_length=14, choices=OffboardingGroup.choices, default=OffboardingGroup.HR, db_default="hr")
 
     class Meta:
         ordering = ["position", "pk"]
@@ -585,6 +594,10 @@ class OffboardingTask(models.Model):
     title = models.CharField(max_length=150)
     position = models.PositiveIntegerField()
     required = models.BooleanField(default=True)
+    group = models.CharField(max_length=14, choices=OffboardingGroup.choices, default=OffboardingGroup.HR, db_default="hr")
+    owner = models.ForeignKey(EmployeeProfile, on_delete=models.SET_NULL, null=True, blank=True, related_name="offboarding_tasks")
+    due_date = models.DateField(null=True, blank=True)
+    notes = models.TextField(max_length=2000, blank=True, db_default="")
     completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -592,3 +605,23 @@ class OffboardingTask(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["checklist", "position"], name="hr_offboarding_checklist_position"),
         ]
+
+
+class ExitCaseEvent(models.Model):
+    exit_case = models.ForeignKey(ExitCase, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    actor_name = models.CharField(max_length=255)
+    action = models.CharField(max_length=24)
+    task_title = models.CharField(max_length=150, blank=True)
+    note = models.TextField(max_length=1000, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+
+class ExitDocument(models.Model):
+    exit_case = models.ForeignKey(ExitCase, on_delete=models.PROTECT, related_name="documents")
+    original_name = models.CharField(max_length=255)
+    file = models.FileField(storage=EmployeeDocumentStorage(), upload_to=exit_document_path)
+    created_at = models.DateTimeField(auto_now_add=True)
