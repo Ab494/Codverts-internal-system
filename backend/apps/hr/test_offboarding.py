@@ -1,12 +1,16 @@
+from datetime import timedelta
 from tempfile import TemporaryDirectory
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import Role, RolePermission, User
-from apps.organization.models import EmployeeProfile
+from apps.organization.models import Department, EmployeeProfile
+
+from .models import ExitCase
 
 
 class OffboardingTests(APITestCase):
@@ -112,3 +116,47 @@ class OffboardingTests(APITestCase):
             )
             self.assertEqual(self.client.get(reverse("offboarding-report")).data["open"], 1)
             self.assertTrue(EmployeeProfile.objects.filter(pk=self.profile.pk).exists())
+
+    def test_register_filters_and_summary_use_all_exit_cases(self):
+        self.client.force_authenticate(self.coordinator)
+        finance = Department.objects.create(name="Finance")
+        self.profile.department = finance
+        self.profile.save(update_fields=["department"])
+        self.employee.first_name = "Ada"
+        self.employee.last_name = "Example"
+        self.employee.save(update_fields=["first_name", "last_name"])
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
+        template = self.client.post(reverse("offboarding-templates"), {
+            "name": "Register test", "tasks": ["Return equipment"],
+        }, format="json")
+        url = reverse("offboarding-list")
+        current = self.client.post(url, {
+            "employee": self.profile.pk, "template": template.data["id"], "last_working_day": yesterday.isoformat(),
+        }, format="json")
+        self.assertEqual(current.status_code, 201, current.data)
+        self.client.patch(
+            reverse("offboarding-task", args=[current.data["id"], current.data["tasks"][0]["id"]]),
+            {"completed": True}, format="json",
+        )
+        ExitCase.objects.bulk_create(
+            ExitCase(employee=self.profile, last_working_day=today, status=ExitCase.Status.COMPLETED)
+            for _ in range(26)
+        )
+        summary = self.client.get(reverse("offboarding-summary"))
+        self.assertEqual(summary.status_code, 200, summary.data)
+        self.assertEqual({key: summary.data[key] for key in ("active", "awaiting_clearance", "completed", "overdue")},
+                         {"active": 1, "awaiting_clearance": 1, "completed": 26, "overdue": 1})
+
+        filters = {"search": "Ada Example", "department": finance.pk, "date_from": yesterday.isoformat(),
+                   "date_to": yesterday.isoformat(), "status": "awaiting_clearance"}
+        result = self.client.get(url, filters)
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual([row["id"] for row in result.data["results"]], [current.data["id"]])
+        self.assertEqual(self.client.get(url, {"status": "overdue", "period": "last_3_months"}).data["count"], 1)
+        self.assertEqual(self.client.get(url, {"status": "overdue", "period": "next_30_days"}).data["count"], 0)
+        second_page = self.client.get(url, {"status": "completed", "page": 2})
+        self.assertEqual(second_page.data["count"], 26)
+        self.assertEqual(len(second_page.data["results"]), 1)
+        self.assertEqual(self.client.get(url, {"date_from": today.isoformat(), "date_to": yesterday.isoformat()}).status_code, 400)
+        self.assertEqual(self.client.get(reverse("offboarding-departments")).data, [{"id": finance.pk, "name": "Finance"}])

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useDeferredValue, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select, Textarea } from "@/components/ui/field";
@@ -23,6 +24,15 @@ const tabs = ["Exit Cases", "Templates", "Reports"] as const;
 type Tab = typeof tabs[number];
 type Report = { open: number; completed: number; cancelled: number; groups: { group: keyof typeof groups; tasks: number; completed: number }[] };
 
+type Summary = { active: number; awaiting_clearance: number; completed: number; overdue: number; today: string };
+const metrics = [
+  { key: "active", label: "Active exit cases", tone: "text-blue-800" },
+  { key: "awaiting_clearance", label: "Awaiting clearance", tone: "text-amber-800" },
+  { key: "completed", label: "Completed", tone: "text-green-800" },
+  { key: "overdue", label: "Overdue", tone: "text-red-800" },
+] as const;
+const defaultFilters = { search: "", department: "", status: "", period: "", date_from: "", date_to: "" };
+
 export default function OffboardingPage() {
   const { can, ready } = useCan();
   const allowed = can("people.manage_offboarding");
@@ -31,10 +41,36 @@ export default function OffboardingPage() {
   const [tab, setTab] = useState<Tab>("Exit Cases");
   const [page, setPage] = useState(1);
   const [notice, setNotice] = useState("");
+  const [filters, setFilters] = useState(defaultFilters);
+  const search = useDeferredValue(filters.search.trim());
+  const customDates = filters.period === "custom";
+  const invalidDates = customDates && filters.date_from && filters.date_to && filters.date_from > filters.date_to;
+  const params = {
+    page, search: search || undefined, department: filters.department || undefined,
+    status: filters.status || undefined, period: customDates ? undefined : filters.period || undefined,
+    date_from: customDates ? filters.date_from || undefined : undefined,
+    date_to: customDates ? filters.date_to || undefined : undefined,
+  };
+  const filtered = Boolean(params.search || params.department || params.status || params.period || params.date_from || params.date_to);
+
+  function setFilter(key: keyof typeof filters, value: string) {
+    setFilters((previous) => ({ ...previous, [key]: value }));
+    setPage(1);
+  }
 
   const exits = useQuery({
-    queryKey: ["offboarding", "exits", page],
-    queryFn: async ({ signal }) => (await apiClient.get<PaginatedResponse<ExitCase>>(endpoint, { signal, params: { page } })).data,
+    queryKey: ["offboarding", "exits", params],
+    queryFn: async ({ signal }) => (await apiClient.get<PaginatedResponse<ExitCase>>(endpoint, { signal, params })).data,
+    enabled: allowed && tab === "Exit Cases" && !invalidDates,
+  });
+  const summary = useQuery({
+    queryKey: ["offboarding", "summary"],
+    queryFn: async ({ signal }) => (await apiClient.get<Summary>(endpoint + "summary/", { signal })).data,
+    enabled: allowed,
+  });
+  const departments = useQuery({
+    queryKey: ["offboarding", "departments"],
+    queryFn: async ({ signal }) => (await apiClient.get<{ id: number; name: string }[]>(endpoint + "departments/", { signal })).data,
     enabled: allowed && tab === "Exit Cases",
   });
   const templates = useQuery({
@@ -88,7 +124,11 @@ export default function OffboardingPage() {
 
   if (!ready) return <p role="status">Loading offboarding…</p>;
   if (!allowed) return <p>You don’t have access to offboarding.</p>;
-  const data = exits.data;
+  const data = invalidDates ? undefined : exits.data;
+  const firstRow = data?.results.length
+    ? (data.next ? (page - 1) * data.results.length : data.count - data.results.length) + 1
+    : 0;
+  const lastRow = firstRow && data ? firstRow + data.results.length - 1 : 0;
   const pending = save.isPending;
   const optionsFailed = templates.isError || employees.isError;
   const optionsLoading = templates.isPending || employees.isPending;
@@ -102,6 +142,13 @@ export default function OffboardingPage() {
           <Button onClick={() => openPanel("exit")}>Open exit case</Button>
         </div>} />
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {metrics.map(({ key, label, tone }) => <Card key={key} className="min-w-0 p-4">
+          <p className="text-sm font-medium">{label}</p>
+          <p className={`mt-1 text-xl font-bold ${tone}`}>{summary.data?.[key] ?? "–"}</p>
+        </Card>)}
+      </div>
+      {summary.isError && <p role="alert" className="text-sm">Couldn’t load exit case totals. <Button size="sm" onClick={() => void summary.refetch()}>Retry</Button></p>}
       <nav aria-label="Offboarding views" className="flex flex-wrap gap-1 border-b border-line pb-2">
         {tabs.map((item) => <Button key={item} variant={tab === item ? "primary" : "secondary"}
           aria-current={tab === item ? "page" : undefined} onClick={() => setTab(item)}>{item}</Button>)}
@@ -135,33 +182,89 @@ export default function OffboardingPage() {
           </Card>
         </>}
       </>}
-      {tab === "Exit Cases" && <Card className="min-w-0">
-
-        {exits.isPending && <p role="status">Loading exit cases…</p>}
-        {exits.isError && <p role="alert">Couldn’t load exit cases. <Button onClick={() => void exits.refetch()}>Retry</Button></p>}
+      {tab === "Exit Cases" && <Card className="min-w-0 space-y-4 p-4">
+        <div aria-label="Filter exit cases" role="group" className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1.25fr_1fr_1fr_1fr]">
+          <div className="space-y-1">
+            <label htmlFor="exit-search" className="block text-xs font-semibold">Employee</label>
+            <Input id="exit-search" type="search" maxLength={150} placeholder="Search employee…" value={filters.search}
+              onChange={(event) => setFilter("search", event.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="exit-department-filter" className="block text-xs font-semibold">Department</label>
+            <Select id="exit-department-filter" value={filters.department} onChange={(event) => setFilter("department", event.target.value)}>
+              <option value="">All departments</option>
+              {departments.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="exit-status-filter" className="block text-xs font-semibold">Status</label>
+            <Select id="exit-status-filter" value={filters.status} onChange={(event) => setFilter("status", event.target.value)}>
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="awaiting_clearance">Awaiting clearance</option>
+              <option value="completed">Completed</option>
+              <option value="overdue">Overdue</option>
+              <option value="cancelled">Cancelled</option>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="exit-period-filter" className="block text-xs font-semibold">Last working day</label>
+            <Select id="exit-period-filter" value={filters.period} onChange={(event) => setFilter("period", event.target.value)}>
+              <option value="">Any date</option>
+              <option value="last_3_months">Last 3 months</option>
+              <option value="next_30_days">Next 30 days</option>
+              <option value="custom">Custom date range</option>
+            </Select>
+          </div>
+        </div>
+        {customDates && <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-semibold">From<Input type="date" value={filters.date_from} onChange={(event) => setFilter("date_from", event.target.value)} /></label>
+          <label className="block text-xs font-semibold">To<Input type="date" value={filters.date_to} onChange={(event) => setFilter("date_to", event.target.value)} /></label>
+        </div>}
+        {invalidDates && <p role="alert" className="text-sm text-red-700">The start date must be on or before the end date.</p>}
+        {departments.isError && <p role="alert" className="text-sm">Couldn’t load departments. <Button size="sm" onClick={() => void departments.refetch()}>Retry</Button></p>}
+        {exits.isPending && !invalidDates && <p role="status">Loading exit cases…</p>}
+        {exits.isError && !invalidDates && <p role="alert">Couldn’t load exit cases. <Button onClick={() => void exits.refetch()}>Retry</Button></p>}
         {data && (
           <div className="relative overflow-x-auto rounded-card border border-line" role="region" aria-label="Exit cases" tabIndex={0}>
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead className="bg-gray-100 text-xs">
-                <tr>{["Employee", "Last working day", "Checklist", "Progress", "Status", "Action"].map((heading) => <th key={heading} scope="col" className="p-3">{heading}</th>)}</tr>
+                <tr>{["Employee", "Department", "Exit reason", "Last working day", "Progress", "Status", "Action"].map((heading) => <th key={heading} scope="col" className="px-3 py-2.5">{heading}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {!data.results.length && <tr><td colSpan={6} className="p-5 text-center text-muted">No exit cases yet. Create a template, then open an exit case.</td></tr>}
-                {data.results.map((item) => (
-                  <tr key={item.id}>
-                    <td className="p-3 font-semibold">{item.employee_name}</td>
-                    <td className="p-3">{formatDate(item.last_working_day)}</td>
-                    <td className="p-3">{item.template_name || "–"}</td>
-                    <td className="p-3">{item.tasks.filter((task) => task.completed_at).length} of {item.tasks.length} complete</td>
-                    <td className="p-3"><StatusBadge status={item.status === "open" ? "in_progress" : item.status} /></td>
-                    <td className="p-3"><Link className={buttonClass("secondary", "sm")} href={`/dashboard/hr/offboarding/${item.id}`}>View case</Link></td>
-                  </tr>
-                ))}
+                {!data.results.length && <tr><td colSpan={7} className="p-5 text-center text-muted">{filtered ? "No exit cases match these filters." : "No exit cases yet. Create a template, then open an exit case."}</td></tr>}
+                {data.results.map((item) => {
+                  const total = item.tasks.length;
+                  const done = item.tasks.filter((task) => task.completed_at).length;
+                  const percent = total ? Math.round(100 * done / total) : 0;
+                  const awaiting = item.status === "open" && total > 0 && item.tasks.every((task) => !task.required || task.completed_at);
+                  const overdue = item.status === "open" && !!summary.data && item.last_working_day < summary.data.today;
+                  return (
+                    <tr key={item.id}>
+                      <td className="px-3 py-2.5 font-semibold">{item.employee_name}</td>
+                      <td className="px-3 py-2.5">{item.department || "Unassigned"}</td>
+                      <td className="max-w-48 px-3 py-2.5"><p className="truncate" title={item.reason || undefined}>{item.reason || "Not recorded"}</p></td>
+                      <td className="whitespace-nowrap px-3 py-2.5">{formatDate(item.last_working_day)}</td>
+                      <td className="px-3 py-2.5"><div className="flex min-w-24 items-center gap-2">
+                        <progress aria-label={`Checklist progress for ${item.employee_name}`} value={done} max={total || 1} className="h-2 w-full max-w-32 overflow-hidden rounded-full accent-emerald-600" />
+                        <span className="text-xs font-medium">{percent}%</span>
+                      </div></td>
+                      <td className="px-3 py-2.5"><div className="flex flex-wrap gap-1">
+                        {awaiting && <Badge tone="warning" className="whitespace-nowrap">Awaiting clearance</Badge>}
+                        {overdue && <StatusBadge status="overdue" />}
+                        {!awaiting && !overdue && <StatusBadge status={item.status === "open" ? "in_progress" : item.status} className="whitespace-nowrap" />}
+                      </div></td>
+                      <td className="whitespace-nowrap px-3 py-2.5"><Link className={buttonClass("secondary", "sm")} href={`/dashboard/hr/offboarding/${item.id}`}>View case</Link></td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
-        {data && (data.next || data.previous) && <Pagination page={page} count={data.count} hasNext={!!data.next} hasPrevious={!!data.previous} noun="exit cases" onPageChange={setPage} />}
+        {data && <Pagination page={page} count={data.count} hasNext={!!data.next} hasPrevious={!!data.previous} noun="exit cases"
+          summary={<span>Showing {firstRow ? `${firstRow} to ${lastRow}` : "0"} of {data.count} {data.count === 1 ? "result" : "results"}</span>}
+          onPageChange={setPage} />}
       </Card>}
       {panel && (
         <Modal title={panel === "template" ? "New offboarding template" : "Open exit case"}

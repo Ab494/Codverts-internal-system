@@ -1,5 +1,8 @@
+from calendar import monthrange
+from datetime import timedelta
+
 from django.db import IntegrityError, transaction
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef, Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -12,7 +15,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from apps.accounts.permissions import has_code
-from apps.organization.models import EmployeeProfile
+from apps.organization.models import Department, EmployeeProfile
 
 from .document_storage import safe_download_name
 from .models import (
@@ -146,6 +149,41 @@ class ExitDocumentSerializer(serializers.ModelSerializer):
         return file
 
 
+class ExitCaseFilters(serializers.Serializer):
+    search = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    department = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False)
+    status = serializers.ChoiceField(
+        choices=["active", "awaiting_clearance", "overdue", "completed", "cancelled"], required=False,
+    )
+    period = serializers.ChoiceField(choices=["last_3_months", "next_30_days"], required=False)
+    date_from = serializers.DateField(required=False)
+    date_to = serializers.DateField(required=False)
+
+    def validate(self, attrs):
+        if attrs.get("date_from") and attrs.get("date_to") and attrs["date_from"] > attrs["date_to"]:
+            raise serializers.ValidationError("The start date must be on or before the end date.")
+        return attrs
+
+
+def case_statuses(today):
+    active = Q(status=ExitCase.Status.OPEN)
+    return {
+        "active": active,
+        "awaiting_clearance": active & Q(has_tasks=True, has_outstanding_required=False),
+        "overdue": active & Q(last_working_day__lt=today),
+        "completed": Q(status=ExitCase.Status.COMPLETED),
+        "cancelled": Q(status=ExitCase.Status.CANCELLED),
+    }
+
+
+def with_clearance_status(queryset):
+    tasks = OffboardingTask.objects.filter(checklist__exit_case_id=OuterRef("pk"))
+    return queryset.annotate(
+        has_tasks=Exists(tasks),
+        has_outstanding_required=Exists(tasks.filter(required=True, completed_at__isnull=True)),
+    )
+
+
 class ExitCaseDetailSerializer(ExitCaseSerializer):
     supervisor_name = serializers.CharField(source="employee.supervisor.full_name", default="", read_only=True)
     events = EventSerializer(many=True, read_only=True)
@@ -165,7 +203,49 @@ class OffboardingViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.
         queryset = super().get_queryset()
         if self.action == "retrieve":
             return queryset.select_related("employee__supervisor").prefetch_related("events", "documents")
+        if self.action != "list":
+            return queryset
+
+        filters = ExitCaseFilters(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        values = filters.validated_data
+        today = timezone.localdate()
+        for term in values.get("search", "").split():
+            queryset = queryset.filter(
+                Q(employee__user__first_name__icontains=term) |
+                Q(employee__user__last_name__icontains=term) |
+                Q(employee__employee_id__icontains=term)
+            )
+        if "department" in values:
+            queryset = queryset.filter(employee__department_id=values["department"])
+        if "status" in values:
+            queryset = with_clearance_status(queryset).filter(case_statuses(today)[values["status"]])
+        if values.get("period") == "last_3_months":
+            year, month = divmod(today.year * 12 + today.month - 4, 12)
+            month += 1
+            start = today.replace(year=year, month=month, day=min(today.day, monthrange(year, month)[1]))
+            queryset = queryset.filter(last_working_day__range=(start, today))
+        if values.get("period") == "next_30_days":
+            queryset = queryset.filter(last_working_day__range=(today, today + timedelta(days=30)))
+        if "date_from" in values:
+            queryset = queryset.filter(last_working_day__gte=values["date_from"])
+        if "date_to" in values:
+            queryset = queryset.filter(last_working_day__lte=values["date_to"])
         return queryset
+
+    @action(detail=False)
+    def summary(self, request):
+        today = timezone.localdate()
+        statuses = case_statuses(today)
+        counts = with_clearance_status(ExitCase.objects.all()).aggregate(**{
+            key: Count("pk", filter=statuses[key])
+            for key in ("active", "awaiting_clearance", "completed", "overdue")
+        })
+        return Response({**counts, "today": today})
+
+    @action(detail=False)
+    def departments(self, request):
+        return Response(list(Department.objects.order_by("name", "pk").values("id", "name")))
 
     def get_serializer_class(self):
         if self.action == "retrieve":
