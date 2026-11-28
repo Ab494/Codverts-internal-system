@@ -530,3 +530,65 @@ class OnboardingTask(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["checklist", "position"], name="hr_onboarding_checklist_position"),
         ]
+
+
+class OffboardingTemplate(models.Model):
+    name = models.CharField(max_length=150, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+
+class OffboardingTemplateTask(models.Model):
+    template = models.ForeignKey(OffboardingTemplate, on_delete=models.CASCADE, related_name="tasks")
+    title = models.CharField(max_length=150)
+    position = models.PositiveIntegerField()
+    required = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["template", "position"], name="hr_offboarding_template_position"),
+        ]
+
+
+class ExitCase(models.Model):
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.PROTECT, related_name="exit_cases")
+    last_working_day = models.DateField()
+    reason = models.TextField(max_length=1000, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.OPEN)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["employee"], condition=Q(status="open"), name="hr_one_open_exit_case_per_employee",
+            ),
+        ]
+
+
+class OffboardingChecklist(models.Model):
+    exit_case = models.OneToOneField(ExitCase, on_delete=models.CASCADE, related_name="checklist")
+    template = models.ForeignKey(OffboardingTemplate, on_delete=models.PROTECT, related_name="checklists")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class OffboardingTask(models.Model):
+    checklist = models.ForeignKey(OffboardingChecklist, on_delete=models.CASCADE, related_name="tasks")
+    title = models.CharField(max_length=150)
+    position = models.PositiveIntegerField()
+    required = models.BooleanField(default=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["position", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["checklist", "position"], name="hr_offboarding_checklist_position"),
+        ]
