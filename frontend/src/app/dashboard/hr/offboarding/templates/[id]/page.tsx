@@ -2,20 +2,21 @@
 
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { apiClient } from "@/lib/api-client";
 import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 import { useCan } from "@/lib/use-can";
-import { endpoint, groups, type Group, type Template, type TemplateItem } from "../../types";
+import { endpoint, groups, type Template, type TemplateItem } from "../../types";
+
+import { TemplateEditor } from "./template-editor";
 
 const registerPath = "/dashboard/hr/offboarding?tab=templates";
 
@@ -96,52 +97,5 @@ function TemplatePage() {
         )}
       </>}
     </div>
-  );
-}
-
-function TemplateEditor({ template, pending, error, onSave, onCancel }: {
-  template: Template;
-  pending: boolean;
-  error?: string;
-  onSave: (values: { name: string; items: TemplateItem[] }) => void;
-  onCancel: () => void;
-}) {
-  const [name, setName] = useState(template.name);
-  const [items, setItems] = useState(() => template.items.map((item, index) => ({ ...item, key: index })));
-  const [nextKey, setNextKey] = useState(template.items.length);
-  function update(key: number, values: Partial<TemplateItem>) {
-    setItems((current) => current.map((item) => item.key === key ? { ...item, ...values } : item));
-  }
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    onSave({ name: name.trim(), items: items.map(({ title, group, required }) => ({ title: title.trim(), group, required })) });
-  }
-  return (
-    <form className="space-y-4" onSubmit={submit}>
-      <label className="block text-sm font-medium">Template name<Input required maxLength={150} value={name} onChange={(event) => setName(event.target.value)} /></label>
-      <p className="text-sm text-muted">Changes apply to new assignments. Existing exit checklists keep their tasks.</p>
-      <ol className="divide-y divide-line">
-        {items.map((item, index) => <li key={item.key} className="grid items-end gap-2 py-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto_auto]">
-          <label className="block min-w-0 text-xs font-medium">Task {index + 1}<Input required maxLength={150} value={item.title} onChange={(event) => update(item.key, { title: event.target.value })} /></label>
-          <div>
-            <label htmlFor={`offboarding-group-${item.key}`} className="block text-xs font-medium">Department</label>
-            <Select id={`offboarding-group-${item.key}`} value={item.group} onChange={(event) => update(item.key, { group: event.target.value as Group })}>
-              {Object.entries(groups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </Select>
-          </div>
-          <label className="flex items-center gap-1 py-2 text-xs"><input type="checkbox" checked={item.required} onChange={(event) => update(item.key, { required: event.target.checked })} /> Required</label>
-          <Button variant="ghost" size="sm" disabled={pending || items.length === 1} aria-label={`Remove task ${index + 1}`} onClick={() => setItems(items.filter((task) => task.key !== item.key))}>Remove</Button>
-        </li>)}
-      </ol>
-      <Button variant="secondary" size="sm" disabled={pending || items.length >= 50} onClick={() => {
-        setItems([...items, { key: nextKey, title: "", group: "hr", required: true }]);
-        setNextKey(nextKey + 1);
-      }}>Add task</Button>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={pending || !name.trim() || !items.length || items.some((item) => !item.title.trim())}>{pending ? "Saving…" : "Save template"}</Button>
-        <Button variant="secondary" disabled={pending} onClick={onCancel}>Cancel</Button>
-      </div>
-    </form>
   );
 }
