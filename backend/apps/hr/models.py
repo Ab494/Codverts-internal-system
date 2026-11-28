@@ -487,6 +487,11 @@ def delete_private_document_file(sender, instance, using, **kwargs):
 
 class OnboardingTemplate(models.Model):
     name = models.CharField(max_length=150, unique=True)
+    description = models.TextField(max_length=1000, blank=True, db_default="")
+    category = models.CharField(max_length=80, default="General", db_default="General")
+    department = models.ForeignKey(Department, on_delete=models.SET_NULL, null=True, blank=True)
+    created_at = models.DateTimeField(null=True, auto_now_add=True)
+    updated_at = models.DateTimeField(null=True, auto_now=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -497,6 +502,7 @@ class OnboardingTemplateTask(models.Model):
     template = models.ForeignKey(OnboardingTemplate, on_delete=models.CASCADE, related_name="tasks")
     title = models.CharField(max_length=150)
     position = models.PositiveIntegerField()
+    required = models.BooleanField(default=True, db_default=True)
 
     class Meta:
         ordering = ["position", "pk"]
@@ -515,6 +521,7 @@ class OnboardingTask(models.Model):
     checklist = models.ForeignKey(OnboardingChecklist, on_delete=models.CASCADE, related_name="tasks")
     title = models.CharField(max_length=150)
     position = models.PositiveIntegerField()
+    required = models.BooleanField(default=True, db_default=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

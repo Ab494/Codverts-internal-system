@@ -55,3 +55,29 @@ class OnboardingTests(APITestCase):
         self.assertIsNone(reopened.data["completed_at"])
         self.assertEqual(self.client.get(url).data["count"], 2)
         self.assertEqual(self.client.get(reverse("onboarding-employees")).data, [])
+
+    def test_template_details_report_required_completion_and_preserve_assigned_tasks(self):
+        self.client.force_authenticate(self.manager)
+        template = self.client.post(reverse("onboarding-templates"), {
+            "name": "First week", "category": "General", "description": "First-week checklist",
+            "items": [{"title": "Set up email", "required": True}, {"title": "Team lunch", "required": False}],
+        }, format="json")
+        self.assertEqual(template.status_code, 201, template.data)
+        template_id = template.data["id"]
+        detail_url = reverse("onboarding-template-detail", args=[template_id])
+        assignment = self.client.post(reverse("onboarding-list"), {
+            "employee": self.profile.pk, "template": template_id,
+        }, format="json")
+        self.assertEqual(assignment.status_code, 201, assignment.data)
+        self.assertFalse(assignment.data["tasks"][1]["required"])
+        task_url = reverse("onboarding-task", args=[assignment.data["id"], assignment.data["tasks"][0]["id"]])
+        self.assertEqual(self.client.patch(task_url, {"completed": True}, format="json").status_code, 200)
+
+        updated = self.client.patch(detail_url, {"items": [{"title": "Collect equipment"}]}, format="json")
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(updated.data["items"], [{"title": "Collect equipment", "required": True}])
+        self.assertEqual(updated.data["assigned"], 1)
+        self.assertEqual(updated.data["completed"], 1)
+        self.assertEqual(updated.data["recent_assignments"][0]["done"], 1)
+        self.assertEqual(updated.data["recent_assignments"][0]["tasks"], 2)
+        self.assertEqual(self.client.patch(detail_url, {"items": [{"required": False}]}, format="json").status_code, 400)

@@ -14,8 +14,8 @@ import { firstError } from "@/lib/errors";
 import type { PaginatedResponse } from "@/lib/types";
 import { useCan } from "@/lib/use-can";
 
-type Template = { id: number; name: string };
-type Employee = { id: number; employee_id: string; name: string };
+import { TemplateDetail, type Template } from "./template-detail";
+type Employee = { id: number; employee_id: string; name: string; department: number | null };
 type Task = { id: number; title: string; completed_at: string | null };
 type Checklist = { id: number; employee_name: string; template_name: string; tasks: Task[] };
 
@@ -26,21 +26,24 @@ export default function OnboardingPage() {
   const allowed = can("people.manage_onboarding");
   const client = useQueryClient();
   const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<number | null>();
+  const [assignments, setAssignments] = useState(false);
+  const [assignTemplate, setAssignTemplate] = useState<number>();
   const [editor, setEditor] = useState<"template" | "checklist">();
   const [notice, setNotice] = useState("");
 
   const checklists = useQuery({
-    queryKey: ["onboarding", "checklists", page],
+    queryKey: ["onboarding", "checklists", page, selected],
     queryFn: async ({ signal }) => (await apiClient.get<PaginatedResponse<Checklist>>(endpoint, {
       signal,
-      params: { page },
+      params: { page, template: selected ?? undefined },
     })).data,
-    enabled: allowed,
+    enabled: allowed && assignments,
   });
   const templates = useQuery({
     queryKey: ["onboarding", "templates"],
     queryFn: async ({ signal }) => (await apiClient.get<Template[]>(endpoint + "templates/", { signal })).data,
-    enabled: allowed && editor === "checklist",
+    enabled: allowed,
   });
   const employees = useQuery({
     queryKey: ["onboarding", "employees"],
@@ -50,16 +53,20 @@ export default function OnboardingPage() {
   const save = useMutation({
     mutationFn: async (form: FormData) => {
       if (editor === "template") {
-        await apiClient.post(endpoint + "templates/", {
+        const { data } = await apiClient.post<Template>(endpoint + "templates/", {
           name: String(form.get("name")).trim(),
           tasks: String(form.get("tasks")).split("\n").map((line) => line.trim()).filter(Boolean),
         });
-        return "Template saved.";
+        return { message: "Template saved.", templateId: data.id };
       }
       await apiClient.post(endpoint, { employee: Number(form.get("employee")), template: Number(form.get("template")) });
-      return "Checklist assigned.";
+      return { message: "Checklist assigned." };
     },
-    onSuccess: async (message) => {
+    onSuccess: async ({ message, templateId }) => {
+      if (templateId) {
+        setSelected(templateId);
+        setAssignments(false);
+      }
       setEditor(undefined);
       setPage(1);
       setNotice(message);
@@ -70,10 +77,11 @@ export default function OnboardingPage() {
     mutationFn: async ({ checklist, task, completed }: { checklist: number; task: number; completed: boolean }) => {
       await apiClient.patch(`${endpoint}${checklist}/tasks/${task}/`, { completed });
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: ["onboarding", "checklists"] }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["onboarding"] }),
   });
 
-  function openEditor(value: "template" | "checklist") {
+  function openEditor(value: "template" | "checklist", templateId?: number) {
+    setAssignTemplate(templateId);
     save.reset();
     setNotice("");
     setEditor(value);
@@ -88,26 +96,58 @@ export default function OnboardingPage() {
   if (!allowed) return <p>You don’t have access to onboarding.</p>;
 
   const data = checklists.data;
+  const templateId = selected === undefined ? templates.data?.[0]?.id : selected;
+  const department = templates.data?.find((template) => template.id === assignTemplate)?.department;
+  const eligibleEmployees = employees.data?.filter((employee) => !department || department === employee.department);
   const optionsLoading = templates.isPending || employees.isPending;
   const optionsError = templates.isError || employees.isError;
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Onboarding"
-        description="Assign checklists and see what each new hire still needs."
-        actions={
-          <>
-            <Button variant="secondary" onClick={() => openEditor("template")}>New template</Button>
-            <Button onClick={() => openEditor("checklist")}>Assign checklist</Button>
-          </>
-        }
-      />
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
+      {!assignments && templateId ? (
+        <TemplateDetail
+          key={templateId}
+          id={templateId}
+          onBack={() => setSelected(null)}
+          onAssign={(id) => openEditor("checklist", id)}
+          onAssignments={() => { setSelected(templateId); setPage(1); setAssignments(true); }}
+          onDuplicate={setSelected}
+        />
+      ) : (
+        <PageHeader
+          title={assignments ? "Onboarding assignments" : "Onboarding templates"}
+          actions={assignments ? (
+            <Button variant="secondary" onClick={() => setAssignments(false)}>Back to templates</Button>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => { setPage(1); setAssignments(true); }}>View assignments</Button>
+              <Button onClick={() => openEditor("template")}>New template</Button>
+            </>
+          )}
+        />
+      )}
+      {!assignments && !templateId && (
+        <Card>
+          {templates.isPending && <p role="status">Loading templates…</p>}
+          {templates.isError && <p role="alert">Couldn’t load templates. <Button onClick={() => void templates.refetch()}>Retry</Button></p>}
+          {templates.data?.length === 0 && <p>Create a template to start onboarding new hires.</p>}
+          <ul className="divide-y divide-line">
+            {templates.data?.map((template) => (
+              <li key={template.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div><p className="font-semibold">{template.name}</p><p className="text-sm text-muted">{template.items.length} tasks · {template.category}</p></div>
+                <Button variant="secondary" onClick={() => setSelected(template.id)}>View template</Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {assignments && (
+        <>
       {update.isError && <p role="alert" className="text-sm text-red-700">{firstError(update.error)}</p>}
       {checklists.isPending && <p role="status">Loading checklists…</p>}
       {checklists.isError && <p role="alert">Couldn’t load checklists. <Button onClick={() => void checklists.refetch()}>Retry</Button></p>}
-      {data?.results.length === 0 && <Card className="p-5">Create a template, then assign the first checklist.</Card>}
+      {data?.results.length === 0 && <Card className="p-5">There are no onboarding assignments to show.</Card>}
       {data?.results.map((checklist) => {
         const completed = checklist.tasks.filter((task) => task.completed_at).length;
         return (
@@ -138,6 +178,8 @@ export default function OnboardingPage() {
         <Pagination page={page} count={data.count} hasNext={Boolean(data.next)}
           hasPrevious={Boolean(data.previous)} noun="checklists" onPageChange={setPage} />
       )}
+        </>
+      )}
       {editor && (
         <Modal title={editor === "template" ? "New onboarding template" : "Assign checklist"}
           onClose={() => { if (!save.isPending) setEditor(undefined); }}>
@@ -158,25 +200,25 @@ export default function OnboardingPage() {
                 {optionsError && <p role="alert">Couldn’t load employees or templates. Close this form and try again.</p>}
                 {!optionsError && optionsLoading && <p role="status">Loading employees and templates…</p>}
                 {templates.data?.length === 0 && <p className="text-sm">Create a template before assigning a checklist.</p>}
-                {employees.data?.length === 0 && <p className="text-sm">Every employee already has a checklist, or no employees are available.</p>}
+                {eligibleEmployees?.length === 0 && <p className="text-sm">No employees are available for this template.</p>}
                 <div className="space-y-1 text-sm">
                   <label htmlFor="onboarding-employee" className="block">Employee</label>
                   <Select id="onboarding-employee" name="employee" defaultValue="" required>
                     <option value="" disabled>Choose an employee</option>
-                    {employees.data?.map((employee) => <option key={employee.id} value={employee.id}>{employee.name} ({employee.employee_id})</option>)}
+                    {eligibleEmployees?.map((employee) => <option key={employee.id} value={employee.id}>{employee.name} ({employee.employee_id})</option>)}
                   </Select>
                 </div>
                 <div className="space-y-1 text-sm">
                   <label htmlFor="onboarding-template" className="block">Template</label>
-                  <Select id="onboarding-template" name="template" defaultValue="" required>
+                  <Select id="onboarding-template" name="template" defaultValue={assignTemplate ?? ""} required>
                     <option value="" disabled>Choose a template</option>
-                    {templates.data?.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+                    {templates.data?.filter((template) => !assignTemplate || template.id === assignTemplate).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
                   </Select>
                 </div>
               </>
             )}
             {save.isError && <p role="alert" className="text-sm text-red-700">{firstError(save.error)}</p>}
-            <Button type="submit" disabled={save.isPending || (editor === "checklist" && (!templates.data?.length || !employees.data?.length))}>
+            <Button type="submit" disabled={save.isPending || (editor === "checklist" && (!templates.data?.length || !eligibleEmployees?.length))}>
               {save.isPending ? "Saving…" : editor === "template" ? "Save template" : "Assign checklist"}
             </Button>
           </form>

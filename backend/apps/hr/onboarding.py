@@ -1,4 +1,5 @@
 from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -9,7 +10,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 
 from apps.accounts.permissions import has_code
-from apps.organization.models import EmployeeProfile
+from apps.organization.models import Department, EmployeeProfile
 
 from .models import OnboardingChecklist, OnboardingTask, OnboardingTemplate, OnboardingTemplateTask
 
@@ -19,30 +20,63 @@ class CanManageOnboarding(BasePermission):
         return has_code(request.user, "people.manage_onboarding")
 
 
+class TemplateTaskSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OnboardingTemplateTask
+        fields = ["title", "required"]
+
+
 class TemplateSerializer(serializers.ModelSerializer):
     tasks = serializers.ListField(
-        child=serializers.CharField(max_length=150), min_length=1, max_length=50, write_only=True,
+        child=serializers.CharField(max_length=150), min_length=1, max_length=50, write_only=True, required=False,
     )
+    items = TemplateTaskSerializer(source="tasks", many=True, min_length=1, max_length=50, required=False)
+    department_name = serializers.CharField(source="department.name", read_only=True, default="")
 
     class Meta:
         model = OnboardingTemplate
-        fields = ["id", "name", "tasks"]
+        fields = ["id", "name", "description", "category", "department", "department_name",
+                  "created_at", "updated_at", "tasks", "items"]
+
+    def validate(self, attrs):
+        if "items" in self.initial_data and "tasks" in self.initial_data:
+            raise serializers.ValidationError("Provide one task list.")
+        if "tasks" in self.initial_data:
+            attrs["tasks"] = [{"title": title, "required": True} for title in attrs["tasks"]]
+        if self.instance is None and "tasks" not in attrs:
+            raise serializers.ValidationError({"items": "Add at least one task."})
+        if any("title" not in item for item in attrs.get("tasks", [])):
+            raise serializers.ValidationError({"items": "Each task needs a title."})
+        return attrs
 
     @transaction.atomic
     def create(self, validated_data):
-        titles = validated_data.pop("tasks")
-        template = OnboardingTemplate.objects.create(**validated_data)
-        OnboardingTemplateTask.objects.bulk_create(
-            OnboardingTemplateTask(template=template, title=title, position=position)
-            for position, title in enumerate(titles, start=1)
-        )
+        tasks = validated_data.pop("tasks")
+        template = super().create(validated_data)
+        self.replace_tasks(template, tasks)
         return template
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        tasks = validated_data.pop("tasks", None)
+        template = OnboardingTemplate.objects.select_for_update().get(pk=instance.pk)
+        template = super().update(template, validated_data)
+        if tasks is not None:
+            template.tasks.all().delete()
+            self.replace_tasks(template, tasks)
+        return template
+
+    def replace_tasks(self, template, tasks):
+        OnboardingTemplateTask.objects.bulk_create(
+            OnboardingTemplateTask(template=template, position=position, **data)
+            for position, data in enumerate(tasks, start=1)
+        )
 
 
 class TaskSerializer(serializers.ModelSerializer):
     class Meta:
         model = OnboardingTask
-        fields = ["id", "title", "completed_at"]
+        fields = ["id", "title", "required", "completed_at"]
 
 
 class ChecklistSerializer(serializers.ModelSerializer):
@@ -59,17 +93,21 @@ class ChecklistSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         template = validated_data["template"]
-        titles = list(template.tasks.values_list("title", flat=True))
-        if not titles:
+        template = OnboardingTemplate.objects.select_for_update().get(pk=template.pk)
+        employee = validated_data["employee"]
+        if template.department_id is not None and employee.department_id != template.department_id:
+            raise serializers.ValidationError({"employee": "Choose an employee from this template’s department."})
+        tasks = list(template.tasks.values("title", "required"))
+        if not tasks:
             raise serializers.ValidationError({"template": "Choose a template with at least one task."})
         checklist, created = OnboardingChecklist.objects.get_or_create(
-            employee=validated_data["employee"], defaults={"template": template},
+            employee=employee, defaults={"template": template},
         )
         if not created:
             raise serializers.ValidationError({"employee": "This employee already has an onboarding checklist."})
         OnboardingTask.objects.bulk_create(
-            OnboardingTask(checklist=checklist, title=title, position=position)
-            for position, title in enumerate(titles, start=1)
+            OnboardingTask(checklist=checklist, position=position, **data)
+            for position, data in enumerate(tasks, start=1)
         )
         return checklist
 
@@ -79,7 +117,7 @@ class EmployeeOptionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = EmployeeProfile
-        fields = ["id", "employee_id", "name"]
+        fields = ["id", "employee_id", "name", "department"]
 
 
 class TaskCompletionSerializer(serializers.Serializer):
@@ -92,15 +130,53 @@ class OnboardingViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewsets
     serializer_class = ChecklistSerializer
     queryset = OnboardingChecklist.objects.select_related("employee__user", "template").prefetch_related("tasks").order_by("-pk")
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        template_id = self.request.query_params.get("template")
+        if template_id is not None:
+            if not template_id.isascii() or not template_id.isdecimal() or len(template_id) > 18:
+                raise serializers.ValidationError({"template": "Choose a valid template."})
+            queryset = queryset.filter(template_id=int(template_id))
+        return queryset
+
     @action(detail=False, methods=["get", "post"], serializer_class=TemplateSerializer)
     def templates(self, request):
         if request.method == "GET":
-            templates = OnboardingTemplate.objects.filter(is_active=True)
+            templates = OnboardingTemplate.objects.filter(is_active=True).select_related("department").prefetch_related("tasks")
             return Response(self.get_serializer(templates, many=True).data)
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["get", "patch"], url_path=r"templates/(?P<template_id>[0-9]+)",
+            serializer_class=TemplateSerializer)
+    def template_detail(self, request, template_id=None):
+        template = get_object_or_404(OnboardingTemplate.objects.select_related("department"), pk=template_id, is_active=True)
+        if request.method == "PATCH":
+            serializer = self.get_serializer(template, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            template = serializer.save()
+        assignments = template.checklists.select_related("employee__user").annotate(
+            task_count=Count("tasks"),
+            completed_count=Count("tasks", filter=Q(tasks__completed_at__isnull=False)),
+            outstanding_required=Count("tasks", filter=Q(tasks__required=True, tasks__completed_at__isnull=True)),
+        )
+        completed = assignments.filter(task_count__gt=0, outstanding_required=0).count()
+        return Response({
+            **self.get_serializer(template).data,
+            "assigned": assignments.count(),
+            "completed": completed,
+            "recent_assignments": [
+                {"id": item.pk, "name": item.employee.user.full_name, "tasks": item.task_count,
+                 "done": item.completed_count, "complete": bool(item.task_count and not item.outstanding_required)}
+                for item in assignments.order_by("-pk")[:3]
+            ],
+        })
+
+    @action(detail=False)
+    def departments(self, request):
+        return Response(list(Department.objects.order_by("name").values("id", "name")))
 
     @action(detail=False, serializer_class=EmployeeOptionSerializer)
     def employees(self, request):
