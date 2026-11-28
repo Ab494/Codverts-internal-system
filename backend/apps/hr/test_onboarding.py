@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import Role, RolePermission, User
@@ -81,3 +84,28 @@ class OnboardingTests(APITestCase):
         self.assertEqual(updated.data["recent_assignments"][0]["done"], 1)
         self.assertEqual(updated.data["recent_assignments"][0]["tasks"], 2)
         self.assertEqual(self.client.patch(detail_url, {"items": [{"required": False}]}, format="json").status_code, 400)
+
+    def test_summary_counts_overdue_and_completed_assignments(self):
+        self.client.force_authenticate(self.manager)
+        template = self.client.post(
+            reverse("onboarding-templates"), {"name": "First day", "tasks": ["Set up email"]}, format="json",
+        )
+        yesterday = (timezone.localdate() - timedelta(days=1)).isoformat()
+        assignments = []
+        for profile in (self.profile, self.other_profile):
+            result = self.client.post(reverse("onboarding-list"), {
+                "employee": profile.pk, "template": template.data["id"], "due_date": yesterday,
+            }, format="json")
+            self.assertEqual(result.status_code, 201, result.data)
+            self.assertEqual(result.data["due_date"], yesterday)
+            assignments.append(result.data)
+
+        finished = assignments[0]
+        self.client.patch(
+            reverse("onboarding-task", args=[finished["id"], finished["tasks"][0]["id"]]),
+            {"completed": True}, format="json",
+        )
+        summary = self.client.get(reverse("onboarding-summary"))
+        self.assertEqual(summary.status_code, 200)
+        self.assertEqual({key: summary.data[key] for key in ("active", "completed", "overdue", "templates", "total")},
+                         {"active": 1, "completed": 1, "overdue": 1, "templates": 1, "total": 2})

@@ -514,6 +514,7 @@ class OnboardingTemplateTask(models.Model):
 class OnboardingChecklist(models.Model):
     employee = models.OneToOneField(EmployeeProfile, on_delete=models.CASCADE, related_name="onboarding_checklist")
     template = models.ForeignKey(OnboardingTemplate, on_delete=models.PROTECT, related_name="checklists")
+    due_date = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 

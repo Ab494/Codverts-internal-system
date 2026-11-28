@@ -81,13 +81,16 @@ class TaskSerializer(serializers.ModelSerializer):
 
 class ChecklistSerializer(serializers.ModelSerializer):
     employee_name = serializers.CharField(source="employee.user.full_name", read_only=True)
+    job_title = serializers.CharField(source="employee.job_title", read_only=True)
+    department_name = serializers.CharField(source="employee.department.name", default="", read_only=True)
     template_name = serializers.CharField(source="template.name", read_only=True)
     template = serializers.PrimaryKeyRelatedField(queryset=OnboardingTemplate.objects.filter(is_active=True))
     tasks = TaskSerializer(many=True, read_only=True)
 
     class Meta:
         model = OnboardingChecklist
-        fields = ["id", "employee", "employee_name", "template", "template_name", "tasks"]
+        fields = ["id", "employee", "employee_name", "job_title", "department_name",
+                  "template", "template_name", "created_at", "due_date", "tasks"]
         extra_kwargs = {"employee": {"validators": []}}
 
     @transaction.atomic
@@ -101,7 +104,7 @@ class ChecklistSerializer(serializers.ModelSerializer):
         if not tasks:
             raise serializers.ValidationError({"template": "Choose a template with at least one task."})
         checklist, created = OnboardingChecklist.objects.get_or_create(
-            employee=employee, defaults={"template": template},
+            employee=employee, defaults={"template": template, "due_date": validated_data.get("due_date")},
         )
         if not created:
             raise serializers.ValidationError({"employee": "This employee already has an onboarding checklist."})
@@ -128,7 +131,7 @@ class TaskCompletionSerializer(serializers.Serializer):
 class OnboardingViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
     permission_classes = [CanManageOnboarding]
     serializer_class = ChecklistSerializer
-    queryset = OnboardingChecklist.objects.select_related("employee__user", "template").prefetch_related("tasks").order_by("-pk")
+    queryset = OnboardingChecklist.objects.select_related("employee__user", "employee__department", "template").prefetch_related("tasks").order_by("-pk")
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -138,6 +141,24 @@ class OnboardingViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, viewsets
                 raise serializers.ValidationError({"template": "Choose a valid template."})
             queryset = queryset.filter(template_id=int(template_id))
         return queryset
+
+    @action(detail=False)
+    def summary(self, request):
+        assignments = OnboardingChecklist.objects.annotate(
+            task_count=Count("tasks"),
+            outstanding_required=Count("tasks", filter=Q(tasks__required=True, tasks__completed_at__isnull=True)),
+        )
+        completed = assignments.filter(task_count__gt=0, outstanding_required=0)
+        unfinished = assignments.exclude(task_count__gt=0, outstanding_required=0)
+        overdue = unfinished.filter(due_date__lt=timezone.localdate())
+        return Response({
+            "active": unfinished.count(),
+            "completed": completed.count(),
+            "overdue": overdue.count(),
+            "templates": OnboardingTemplate.objects.filter(is_active=True).count(),
+            "total": assignments.count(),
+            "today": timezone.localdate(),
+        })
 
     @action(detail=False, methods=["get", "post"], serializer_class=TemplateSerializer)
     def templates(self, request):
