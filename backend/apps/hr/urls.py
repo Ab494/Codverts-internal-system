@@ -5,6 +5,7 @@ from .attendance import AttendanceViewSet
 from .contracts import EmploymentContractViewSet
 from .documents import EmployeeDocumentViewSet
 from .leave_policies import LeaveTypeListView, LeaveTypeUpdateView
+from .offboarding import OffboardingViewSet
 from .onboarding import OnboardingViewSet
 from .recruitment import ApplicantViewSet, VacancyViewSet
 from .views import PeopleEmployeeViewSet
@@ -18,6 +19,7 @@ router.register("vacancies", VacancyViewSet, basename="vacancies")
 router.register("applicants", ApplicantViewSet, basename="applicants")
 
 router.register("onboarding", OnboardingViewSet, basename="onboarding")
+router.register("offboarding", OffboardingViewSet, basename="offboarding")
 
 urlpatterns = router.urls + [
     path("leave-types/", LeaveTypeListView.as_view(), name="leave-types"),
