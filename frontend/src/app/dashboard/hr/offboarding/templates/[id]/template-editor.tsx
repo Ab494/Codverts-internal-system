@@ -1,13 +1,13 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { groups, type Group, type Template, type TemplateItem } from "../../types";
+import { TaskSection } from "./task-section";
 
 type Draft = TemplateItem & { key: number };
 type TaskEditor = { key?: number; item: TemplateItem };
@@ -91,13 +91,8 @@ export function TemplateEditor({ template, pending, error, onSave, onCancel }: {
           const tasks = items.filter((item) => item.group === group);
           const department = groups[group];
           return (
-            <details key={group} open={group === firstDepartment} className="group rounded-control border border-line">
-              <summary className="flex cursor-pointer list-none items-center gap-2 rounded-control bg-gray-100/70 px-3 py-2 text-sm font-semibold">
-                <span>{department}</span>
-                <Badge tone="neutral">{tasks.length} {tasks.length === 1 ? "task" : "tasks"}</Badge>
-                <ChevronDown size={16} className="ml-auto text-muted transition-transform group-open:rotate-180" aria-hidden="true" />
-              </summary>
-              {tasks.length === 0 ? <p className="px-3 py-2 text-sm text-muted">No tasks in this department.</p> : (
+            <TaskSection key={group} department={department} count={tasks.length} open={group === firstDepartment}>
+              {tasks.length > 0 && (
                 <div role="region" aria-label={`${department} tasks`} tabIndex={0} className="overflow-x-auto">
                   <table className="w-full min-w-[480px] text-left text-sm">
                     <thead className="border-b border-line text-xs text-muted"><tr>
@@ -137,7 +132,7 @@ export function TemplateEditor({ template, pending, error, onSave, onCancel }: {
                 <Button size="sm" variant="ghost" disabled={pending || items.length >= maxTasks} aria-label={`Add task to ${department}`}
                   onClick={() => setEditor({ item: { title: "", group, required: true } })}><Plus size={15} /> Add task</Button>
               </div>
-            </details>
+            </TaskSection>
           );
         })}
       </form>

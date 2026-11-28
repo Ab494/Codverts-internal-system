@@ -16,6 +16,7 @@ import { formatDateTime } from "@/lib/format";
 import { useCan } from "@/lib/use-can";
 import { endpoint, groups, type Template, type TemplateItem } from "../../types";
 
+import { TaskSection } from "./task-section";
 import { TemplateEditor } from "./template-editor";
 
 const registerPath = "/dashboard/hr/offboarding?tab=templates";
@@ -79,19 +80,28 @@ function TemplatePage() {
               <h2 className="font-semibold">Checklist tasks</h2>
               {data.updated_at && <p className="text-sm text-muted">Last updated {formatDateTime(data.updated_at)}</p>}
             </div>
-            {Object.entries(groups).map(([key, label]) => {
-              const items = data.items.filter((item) => item.group === key);
-              return <section key={key} className="rounded-control border border-line">
-                <h3 className="flex justify-between gap-2 bg-gray-100/70 px-3 py-2 text-sm font-semibold"><span>{label}</span><span>{items.length}</span></h3>
-                {items.length === 0 ? <p className="px-3 py-2 text-sm text-muted">No tasks</p> : (
-                  <ul className="divide-y divide-line">
-                    {items.map((item, index) => <li key={index} className="flex justify-between gap-3 px-3 py-2 text-sm">
-                      <span className="min-w-0 break-words">{item.title}</span>
-                      <span className="shrink-0 text-xs text-muted">{item.required ? "Required" : "Optional"}</span>
-                    </li>)}
-                  </ul>
-                )}
-              </section>;
+            {Object.entries(groups).map(([group, department]) => {
+              const items = data.items.filter((item) => item.group === group);
+              return (
+                <TaskSection key={group} department={department} count={items.length} open={group === data.items[0]?.group}>
+                  {items.length > 0 && <div className="overflow-x-auto" role="region" aria-label={`${department} tasks`} tabIndex={0}>
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-line text-xs text-muted"><tr>
+                        <th scope="col" className="w-10 px-3 py-2">#</th>
+                        <th scope="col" className="px-3 py-2">Task</th>
+                        <th scope="col" className="w-24 px-3 py-2">Required</th>
+                      </tr></thead>
+                      <tbody className="divide-y divide-line">
+                        {items.map((item, index) => <tr key={index}>
+                          <td className="px-3 py-1.5 text-muted">{index + 1}</td>
+                          <td className="break-words px-3 py-1.5">{item.title}</td>
+                          <td className="px-3 py-1.5 text-xs text-muted">{item.required ? "Required" : "Optional"}</td>
+                        </tr>)}
+                      </tbody>
+                    </table>
+                  </div>}
+                </TaskSection>
+              );
             })}
           </Card>
         )}
