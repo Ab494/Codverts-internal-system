@@ -159,20 +159,20 @@ export default function OnboardingPage() {
                 {!optionsError && optionsLoading && <p role="status">Loading employees and templates…</p>}
                 {templates.data?.length === 0 && <p className="text-sm">Create a template before assigning a checklist.</p>}
                 {employees.data?.length === 0 && <p className="text-sm">Every employee already has a checklist, or no employees are available.</p>}
-                <label className="block space-y-1 text-sm">
-                  <span>Employee</span>
-                  <Select name="employee" defaultValue="" required>
+                <div className="space-y-1 text-sm">
+                  <label htmlFor="onboarding-employee" className="block">Employee</label>
+                  <Select id="onboarding-employee" name="employee" defaultValue="" required>
                     <option value="" disabled>Choose an employee</option>
                     {employees.data?.map((employee) => <option key={employee.id} value={employee.id}>{employee.name} ({employee.employee_id})</option>)}
                   </Select>
-                </label>
-                <label className="block space-y-1 text-sm">
-                  <span>Template</span>
-                  <Select name="template" defaultValue="" required>
+                </div>
+                <div className="space-y-1 text-sm">
+                  <label htmlFor="onboarding-template" className="block">Template</label>
+                  <Select id="onboarding-template" name="template" defaultValue="" required>
                     <option value="" disabled>Choose a template</option>
                     {templates.data?.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
                   </Select>
-                </label>
+                </div>
               </>
             )}
             {save.isError && <p role="alert" className="text-sm text-red-700">{firstError(save.error)}</p>}
