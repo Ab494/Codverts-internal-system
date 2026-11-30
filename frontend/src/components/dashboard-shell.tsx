@@ -30,6 +30,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { fetchOperatorAccess, operatorAccessKey } from "@/lib/account-management-api";
 import { fetchMe, logout } from "@/lib/auth";
 import { initials } from "@/lib/format";
 import { fetchMyContext } from "@/lib/self-service-api";
@@ -45,6 +46,7 @@ interface NavItem {
   icon: LucideIcon;
   section?: string;
   group?: string;
+  requiresAccountManagement?: boolean;
   exact?: boolean;
   prefix?: string;
 }
@@ -81,6 +83,10 @@ const NAV_ITEMS: NavItem[] = [
     module: "tasks",
     icon: ListChecks,
     section: "Delivery",
+  },
+  {
+    label: "Account Management", href: "/dashboard/account-management", module: "",
+    icon: ShieldCheck, section: "Delivery", requiresAccountManagement: true,
   },
   {
     label: "All Meetings",
@@ -334,6 +340,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     queryFn: ({ signal }) => fetchMyContext(signal),
     enabled: !!me,
   });
+  const { data: operatorAccess, isPending: operatorAccessPending, isError: operatorAccessError } = useQuery({
+    queryKey: operatorAccessKey(me?.id),
+    queryFn: ({ signal }) => fetchOperatorAccess(signal),
+    enabled: !!me,
+  });
   const hrCollapsed = !NAV_ITEMS.some((item) => item.section === "HR" && pathname.startsWith(item.href));
 
   const lifecycleCollapsed = !NAV_ITEMS.some((item) =>
@@ -357,6 +368,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }
 
   function canOpen(item: NavItem) {
+    if (item.requiresAccountManagement) return !!operatorAccess?.has_access;
     if (item.permissions) return !!me && (me.is_superuser || item.permissions.some((code) => me.permissions.includes(code)));
     return !item.module || !!me?.modules.includes(item.module);
   }
@@ -365,7 +377,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const currentItem =
     NAV_ITEMS.find((item) => (item.exact ? pathname === item.href : pathname.startsWith(item.href))) ??
     NAV_ITEMS.find((item) => !!item.prefix && pathname.startsWith(item.prefix));
-  const denied = !!me && !!currentItem && !canOpen(currentItem);
+  const denied = !!me && !!currentItem && !canOpen(currentItem) &&
+    (!currentItem.requiresAccountManagement || (!operatorAccessPending && !operatorAccessError));
 
   const crumbs: string[] = [];
   if (currentItem) {
