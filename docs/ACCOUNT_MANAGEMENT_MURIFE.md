@@ -59,7 +59,7 @@ The Delivery menu shows Account Management to operators with an explicit deploym
 
 ## Staging dispatch and reconciliation
 
-Apply `systems.0007_admin_reset_dispatch` in Codverts Ops and connector migration `0002_adminresetoperation` on the isolated POS. Configure one staging installation with `CODVERTS_RESET_STAGING_INSTALLATION` and provide its separate operation key through `CODVERTS_RESET_STAGING_SECRET`. Run:
+Codverts Ops migration `systems.0007_admin_reset_dispatch` was applied locally after verifying `/tmp/codverts-pre-systems0007-dn7yFftC.dump`. No migrations remained pending. The API preserved deployment 2 and its existing request grant. Receipt serialization and system history passed with rolled-back fixtures, and Chrome confirmed both using a synthetic response. Apply connector migration `0002_adminresetoperation` on the isolated POS before staging dispatch. Configure one staging installation with `CODVERTS_RESET_STAGING_INSTALLATION` and provide its separate operation key through `CODVERTS_RESET_STAGING_SECRET`. Run:
 
 ```bash
 ./venv/bin/python manage.py dispatch_admin_reset OPERATION_UUID --origin STAGING_HTTPS_ORIGIN --key-id WRITE_KEY_ID
