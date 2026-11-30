@@ -22,6 +22,12 @@ def signature(secret, *, installation, key_id, method, target, timestamp, nonce)
     return hmac.digest(secret, message.encode("utf-8"), "sha256").hex()
 
 
+def nonce_timestamp(epoch):
+    value = datetime.fromtimestamp(epoch, tz=timezone.utc)
+    # Store UTC even when the target application uses naive datetimes.
+    return value if settings.USE_TZ else value.replace(tzinfo=None)
+
+
 def authenticate(request, configuration):
     installation = configuration.get("installation_id", "")
     key_id = request.headers.get("X-Codverts-Key", "")
@@ -47,12 +53,10 @@ def authenticate(request, configuration):
     if not hmac.compare_digest(presented, expected):
         return False
     fingerprint = hashlib.sha256(f"{installation}\n{key_id}\n{nonce}".encode()).hexdigest()
+    expires_at = nonce_timestamp(issued + WINDOW + 1)
     try:
         with transaction.atomic():
-            RequestNonce.objects.create(
-                fingerprint=fingerprint,
-                expires_at=datetime.fromtimestamp(issued + WINDOW + 1, tz=timezone.utc),
-            )
+            RequestNonce.objects.create(fingerprint=fingerprint, expires_at=expires_at)
     except IntegrityError:
         return False
     return True

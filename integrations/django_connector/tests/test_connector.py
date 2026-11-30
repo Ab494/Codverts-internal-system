@@ -3,9 +3,10 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 
-from codverts_connector.authentication import signature
+from codverts_connector.authentication import nonce_timestamp, signature
 from codverts_connector.models import RequestNonce
 
 
@@ -87,3 +88,15 @@ class ConnectorTests(TestCase):
         invalid = "/v1/accounts?" + urlencode({"search": "outside", "cursor": cursor})
         self.assertEqual(self.signed_get(invalid).status_code, 400)
         self.assertEqual(self.signed_get("/v1/accounts?limit=101").status_code, 400)
+
+
+    @override_settings(USE_TZ=False)
+    def test_nonce_expiry_supports_naive_database_timestamps(self):
+        target = "/v1/health"
+        header = self.headers(target)
+        self.assertEqual(self.client.get(target, headers=header, secure=True).status_code, 200)
+        self.assertIsNone(RequestNonce.objects.get().expires_at.tzinfo)
+        RequestNonce.objects.create(fingerprint="0" * 64, expires_at=nonce_timestamp(time.time() - 1))
+        call_command("prune_connector_nonces")
+        self.assertEqual(RequestNonce.objects.count(), 1)
+        self.assertEqual(self.client.get(target, headers=header, secure=True).status_code, 401)
