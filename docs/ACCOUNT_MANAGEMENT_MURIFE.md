@@ -1,13 +1,19 @@
 # Murife Account Management pilot
 
-Murife is the first Django POS target. The local source checkout is the separate `murife` repository. Its authentication stack uses `accounts.CustomUser` with unique email addresses and `accounts.backends.EmailBackend`. POS authorization includes custom role flags and company membership in addition to Django flags. Review these rules in the POS before classifying accounts. The source has SMTP configuration and no password-reset route was found. The requirements pin Django 4.1.5. Verify the deployed version and use a supported Django release for a production rollout.
+Murife is the first Django POS target. The local source checkout is the separate `murife` repository. Its authentication stack uses `accounts.CustomUser` and `accounts.backends.EmailBackend`, which accepts email addresses or phone numbers. The connector exposes only the email address as the login identifier. POS authorization includes custom role flags and company membership in addition to Django flags. Review these rules in the POS before classifying accounts. The source has SMTP configuration and no password-reset route was found. The requirements and local virtual environment both use Django 4.1.5. The deployed runtime version has not been verified. The reusable connector requires Django 5.2 or later.
 
 ## Staging setup
 
-- Register or identify the client and system or project that owns the staging deployment in the existing Systems Registry. The local Registry has no Murife match by name or deployment URL.
+- The local Systems Registry now contains Murife POS and staging deployment 2, linked to the Murife client.
 - Confirm that the approved host serves isolated test accounts and can route reset messages to a controlled mailbox. Record the deployment ID, remote installation ID, company scope, and an explicit list of protected remote accounts.
 - Prepare and test the connector in the Murife repository. Deploy it through the POS release process. Provision a narrowly scoped integration credential through the deployment secret configuration.
 - Configure the deployment-specific integration in Codverts Ops. Keep discovery and reset disabled until connection identity, scope and capabilities have been verified.
+
+## Murife adapter
+
+After verifying the staging runtime meets the connector's Django requirement, install the connector and place `integrations/murife/connector_adapter.py` in the Murife `accounts` package. Configure `CODVERTS_CONNECTOR["adapter"]` as `accounts.connector_adapter.MurifeAccountAdapter`. Set `CODVERTS_MURIFE_ACCOUNTS` with the approved staging `company_id` and a nonempty `protected_user_ids` list. Use actual remote primary keys from the staging configuration. The adapter fails closed when either setting is missing. Superusers are always protected.
+
+Discovery scopes to the configured company and emits the connector's minimal account fields. Review the conservative privilege flags with the POS owner before using them in a write-capable integration. The adapter and connector tests can run together from `integrations/django_connector` using `PYTHONPATH=src:../murife python -m django test tests test_connector_adapter --settings=tests.settings`.
 
 ## Pilot API contract
 

@@ -1,0 +1,48 @@
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from django.core.exceptions import ImproperlyConfigured
+from django.test import SimpleTestCase, override_settings
+
+from connector_adapter import MurifeAccountAdapter, PRIVILEGED_FLAGS
+
+
+@override_settings(CODVERTS_MURIFE_ACCOUNTS={"company_id": 42, "protected_user_ids": [7]})
+class MurifeAdapterTests(SimpleTestCase):
+    def user(self, **changes):
+        values = dict.fromkeys(PRIVILEGED_FLAGS, False)
+        values.update({
+            "pk": 8, "email": "test@example.test", "is_active": True, "get_full_name": lambda: "",
+            "groups": Mock(exists=Mock(return_value=False)), "user_permissions": Mock(exists=Mock(return_value=False)),
+        })
+        values.update(changes)
+        return SimpleNamespace(**values)
+
+    def test_company_scope_and_search(self):
+        adapter = MurifeAccountAdapter()
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.accounts()
+            model.return_value.objects.filter.assert_called_once_with(company_id=42)
+            model.return_value.objects.filter.return_value.prefetch_related.assert_called_once_with("groups", "user_permissions")
+        queryset = Mock()
+        queryset.filter.return_value = queryset
+        self.assertIs(adapter.search(queryset, "Ada Example"), queryset)
+        self.assertEqual(queryset.filter.call_count, 2)
+
+    def test_policy_and_minimal_identity(self):
+        adapter = MurifeAccountAdapter()
+        ordinary = self.user()
+        self.assertFalse(adapter.is_privileged(ordinary))
+        self.assertFalse(adapter.is_protected(ordinary))
+        self.assertTrue(adapter.is_privileged(self.user(manage_admins=True)))
+        self.assertTrue(adapter.is_protected(self.user(pk=7)))
+        self.assertTrue(adapter.is_protected(self.user(is_superuser=True)))
+        self.assertEqual(adapter.display_name(ordinary), adapter.login(ordinary))
+        self.assertEqual(adapter.status(self.user(is_active=False)), "suspended")
+
+    def test_missing_or_invalid_policy_fails_closed(self):
+        for config in ({}, {"company_id": 42, "protected_user_ids": []},
+                       {"company_id": True, "protected_user_ids": [7]}):
+            with self.subTest(config=config), override_settings(CODVERTS_MURIFE_ACCOUNTS=config):
+                with self.assertRaises(ImproperlyConfigured):
+                    MurifeAccountAdapter()
