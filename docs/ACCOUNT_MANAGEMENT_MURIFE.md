@@ -34,7 +34,7 @@ The POS reset service has no network endpoint for issuing links. The Codverts Op
 
 The `admin-reset-requests` API records local requests and independent decisions. Explicit grants are per operator and deployment, with separate request and approve flags. Requesters can read their own requests, and approvers can read requests for deployments they may approve. Each decision records the actor and timestamp. The initiating operator and approver confirm their current Codverts Ops password for the specific action, with a database-backed attempt limit.
 
-The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected or stale targets cannot be requested or approved. Approval records a decision only. Connector discovery ingestion, remote issuance, and reconciliation still need to be wired up. The migration `systems.0005_admin_reset_approvals` is pending locally.
+The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected or stale targets cannot be requested or approved. Approval records a decision only. Connector discovery ingestion, remote issuance, and reconciliation still need to be wired up. Migration `systems.0005_admin_reset_approvals` was applied locally after verifying the backup at `/tmp/codverts-pre-systems0005-yRuVcXHn.dump`. Django checks passed, no migrations remained pending, and Murife deployment 2 was preserved. The API required authentication and returned no requests to an operator without a deployment grant. Account snapshots and operator grants are still empty.
 
 ## Pilot API contract
 
