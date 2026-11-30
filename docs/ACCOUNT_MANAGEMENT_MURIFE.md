@@ -1,6 +1,6 @@
 # Murife Account Management pilot
 
-Murife is the first Django POS target. The local source checkout is the separate `murife` repository. Its authentication stack uses `accounts.CustomUser` and `accounts.backends.EmailBackend`, which accepts email addresses or phone numbers. The connector exposes only the email address as the login identifier. POS authorization includes custom role flags and company membership in addition to Django flags. Review these rules in the POS before classifying accounts. The source has SMTP configuration and no password-reset route was found. The requirements and local virtual environment both use Django 4.1.5. The deployed runtime version has not been verified. The reusable connector requires Django 5.2 or later.
+Murife is the first Django POS target. The local source checkout is the separate `murife` repository. Its authentication stack uses `accounts.CustomUser` and `accounts.backends.EmailBackend`, which accepts email addresses or phone numbers. The connector exposes only the email address as the login identifier. POS authorization includes custom role flags and company membership in addition to Django flags. Review these rules in the POS before classifying accounts. The source has SMTP configuration and no password-reset route was found. The requirements and local virtual environment both use Django 4.1.5. The deployed virtual environment at `~/public_html` was also confirmed to use Django 4.1.5. The reusable connector requires Django 5.2 or later.
 
 ## Staging setup
 
@@ -14,6 +14,15 @@ Murife is the first Django POS target. The local source checkout is the separate
 After verifying the staging runtime meets the connector's Django requirement, install the connector and place `integrations/murife/connector_adapter.py` in the Murife `accounts` package. Configure `CODVERTS_CONNECTOR["adapter"]` as `accounts.connector_adapter.MurifeAccountAdapter`. Set `CODVERTS_MURIFE_ACCOUNTS` with the approved staging `company_id` and a nonempty `protected_user_ids` list. Use actual remote primary keys from the staging configuration. The adapter fails closed when either setting is missing. Superusers are always protected.
 
 Discovery scopes to the configured company and emits the connector's minimal account fields. Review the conservative privilege flags with the POS owner before using them in a write-capable integration. The adapter and connector tests can run together from `integrations/django_connector` using `PYTHONPATH=src:../murife python -m django test tests test_connector_adapter --settings=tests.settings`.
+
+## Local staging results
+
+A tracked snapshot of Murife `f8c98f5` ran on Python 3.10 with Django 5.2.19 and a disposable MariaDB 10.11 database. The checks used synthetic accounts and in-memory email.
+
+- The staging dependency list used Django 5.2 and compatible asgiref and sqlparse versions. It added `dropbox==12.1.0`, `numpy==2.2.6`, and `pandas==2.3.3` from the local POS environment. The current requirements omit the Dropbox and pandas imports. The staging copy used `mysqlclient==2.3.2` in place of the PyMySQL compatibility shim.
+- All migrations applied. Django reported `auth.W004` for the non-unique username field. Email and phone authentication, bad-password rejection, and the POS login route passed.
+- Connector installation identity, company isolation, protected-account classification, and replay rejection passed. MariaDB exposed a nonce expiry issue with Murife's `USE_TZ=False`. The connector now stores expiry consistently in UTC.
+- Sales, stock, reporting, mail delivery, and reset operations remain to be exercised before relying on an upgraded hosted copy.
 
 ## Pilot API contract
 
