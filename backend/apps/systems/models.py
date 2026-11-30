@@ -95,3 +95,7 @@ class Deployment(models.Model):
     def __str__(self):
         owner = self.project or self.system
         return f"{owner.name if owner else 'No system'} @ {self.client.name}"
+
+
+# Register account management records with Django while keeping deployment models focused.
+from . import account_management_models  # noqa: E402, F401

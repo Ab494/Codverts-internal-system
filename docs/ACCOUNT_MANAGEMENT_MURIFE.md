@@ -30,6 +30,12 @@ Murife's Admins register uses its `is_staff` flag. The pilot targets active `is_
 
 The POS reset service has no network endpoint for issuing links. The Codverts Ops service must enforce deployment scope, fresh step-up authentication and independent approval before invoking a future reset operation. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
 
+## Codverts Ops approval workflow
+
+The `admin-reset-requests` API records local requests and independent decisions. Explicit grants are per operator and deployment, with separate request and approve flags. Requesters can read their own requests, and approvers can read requests for deployments they may approve. Each decision records the actor and timestamp. The initiating operator and approver confirm their current Codverts Ops password for the specific action, with a database-backed attempt limit.
+
+The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected or stale targets cannot be requested or approved. Approval records a decision only. Connector discovery ingestion, remote issuance, and reconciliation still need to be wired up. The migration `systems.0005_admin_reset_approvals` is pending locally.
+
 ## Pilot API contract
 
 Paths below are relative to the connector mount. The POS implements the policy using its own user model, login backend and Django password reset flow.

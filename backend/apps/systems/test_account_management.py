@@ -1,0 +1,87 @@
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework.test import APITestCase
+
+from apps.clients.models import Client
+
+from .account_management_models import AdminResetEvent, AdminResetRequest, DeploymentAccountGrant, ManagedDeploymentAccount
+from .models import Deployment
+
+
+class AdminResetWorkflowTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.requester = users.create_user(email="requester@example.test", password="fixture-request-password")
+        cls.approver = users.create_user(email="approver@example.test", password="fixture-approval-password")
+        cls.outsider = users.create_user(email="outsider@example.test", password="fixture-outside-password")
+        client = Client.objects.create(name="Example")
+        cls.deployment = Deployment.objects.create(client=client, environment_url="https://one.example.test")
+        other = Deployment.objects.create(client=client, environment_url="https://two.example.test")
+        cls.account = ManagedDeploymentAccount.objects.create(
+            deployment=cls.deployment, display_name="System administrator", remote_id="admin",
+            enabled=True, eligible_admin=True, protected=False, verified_at=timezone.now(),
+        )
+        cls.other_account = ManagedDeploymentAccount.objects.create(
+            deployment=other, display_name="Other admin", remote_id="admin",
+            enabled=True, eligible_admin=True, protected=False, verified_at=timezone.now(),
+        )
+        DeploymentAccountGrant.objects.create(deployment=cls.deployment, user=cls.requester, can_request=True, can_approve=True)
+        DeploymentAccountGrant.objects.create(deployment=cls.deployment, user=cls.approver, can_approve=True)
+
+    def request_body(self, **overrides):
+        return {"account": self.account.pk, "reason": "Administrator requested recovery",
+                "idempotency_key": str(uuid4()), "current_password": "fixture-request-password", **overrides}
+
+    def test_request_approval_and_idempotency_stay_deployment_scoped(self):
+        url = reverse("admin-reset-request-list")
+        self.client.force_authenticate(self.requester)
+        self.assertEqual(self.client.post(url, self.request_body(account=self.other_account.pk), format="json").status_code, 404)
+        body = self.request_body()
+        created = self.client.post(url, body, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 200)
+        self.assertEqual(self.client.post(url, {**body, "reason": "Changed"}, format="json").status_code, 409)
+        decision = reverse("admin-reset-request-decision", args=[created.data["id"]])
+        self.assertEqual(self.client.post(decision, {"status": "approved", "current_password": body["current_password"]}, format="json").status_code, 403)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(url).data["count"], 0)
+        self.assertEqual(self.client.post(decision, {"status": "approved", "current_password": "fixture-outside-password"}, format="json").status_code, 404)
+        self.client.force_authenticate(self.approver)
+        approved = self.client.post(decision, {"status": "approved", "current_password": "fixture-approval-password"}, format="json")
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.assertEqual(approved.data["status"], "approved")
+        self.assertEqual([event["action"] for event in approved.data["events"]], ["requested", "approved"])
+        self.assertNotIn("current_password", approved.data)
+        self.assertEqual(AdminResetRequest.objects.count(), 1)
+        self.assertEqual(AdminResetEvent.objects.count(), 2)
+
+    def test_password_confirmation_throttles_repeated_failures(self):
+        self.client.force_authenticate(self.requester)
+        url = reverse("admin-reset-request-list")
+        for _ in range(5):
+            attempt = self.client.post(url, self.request_body(current_password="wrong"), format="json")
+            self.assertEqual(attempt.status_code, 403)
+        self.assertEqual(self.client.post(url, self.request_body(), format="json").status_code, 429)
+        self.assertFalse(AdminResetRequest.objects.exists())
+
+    def test_protected_account_cannot_be_requested_or_approved(self):
+        url = reverse("admin-reset-request-list")
+        self.client.force_authenticate(self.requester)
+        self.account.protected = True
+        self.account.save(update_fields=["protected"])
+        self.assertEqual(self.client.post(url, self.request_body(), format="json").status_code, 400)
+        self.account.protected = False
+        self.account.save(update_fields=["protected"])
+        created = self.client.post(url, self.request_body(), format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.account.protected = True
+        self.account.save(update_fields=["protected"])
+        self.client.force_authenticate(self.approver)
+        decision = reverse("admin-reset-request-decision", args=[created.data["id"]])
+        self.assertEqual(self.client.post(decision, {"status": "approved", "current_password": "fixture-approval-password"},
+                                          format="json").status_code, 400)
+        self.assertEqual(AdminResetRequest.objects.get().status, "awaiting_approval")

@@ -1,0 +1,64 @@
+import uuid
+
+from django.conf import settings
+from django.db import models
+
+
+class DeploymentAccountGrant(models.Model):
+    deployment = models.ForeignKey("systems.Deployment", on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    can_request = models.BooleanField(default=False)
+    can_approve = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["deployment", "user"], name="systems_unique_account_grant")]
+
+
+class ManagedDeploymentAccount(models.Model):
+    deployment = models.ForeignKey("systems.Deployment", on_delete=models.PROTECT)
+    remote_id = models.CharField(max_length=255)
+    display_name = models.CharField(max_length=255)
+    enabled = models.BooleanField(default=False)
+    eligible_admin = models.BooleanField(default=False)
+    protected = models.BooleanField(default=True)
+    verified_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["deployment", "remote_id"], name="systems_unique_remote_account")]
+
+
+class AdminResetRequest(models.Model):
+    class Status(models.TextChoices):
+        AWAITING_APPROVAL = "awaiting_approval", "Awaiting approval"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    account = models.ForeignKey(ManagedDeploymentAccount, on_delete=models.PROTECT)
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    idempotency_key = models.UUIDField()
+    reason = models.CharField(max_length=500)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.AWAITING_APPROVAL)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True)
+    decided_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["requester", "idempotency_key"], name="systems_unique_reset_key")]
+
+
+class AdminResetEvent(models.Model):
+    request = models.ForeignKey(AdminResetRequest, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    action = models.CharField(max_length=24)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+
+class AdminResetAuthenticationLimit(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    window_started = models.DateTimeField()
+    failures = models.PositiveSmallIntegerField(default=0)
