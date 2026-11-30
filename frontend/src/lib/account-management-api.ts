@@ -1,0 +1,73 @@
+import { apiClient } from "./api-client";
+import type { PaginatedResponse } from "./types";
+
+export type DeploymentAccess = {
+  id: number;
+  name: string;
+  client: string;
+  environment_url: string;
+  verification: "verified" | "stale" | "unverified" | "unavailable";
+  last_verified_at: string | null;
+  can_request: boolean;
+  can_approve: boolean;
+};
+export type ManagedAccount = {
+  id: number;
+  display_name: string;
+  remote_id: string;
+  verified_at: string;
+  readiness: "ready" | "protected" | "unavailable" | "not_eligible" | "stale";
+};
+export type RequestStatus = "awaiting_approval" | "approved" | "rejected";
+export type ResetRequest = {
+  id: string;
+  deployment: number;
+  account_name: string;
+  requester: number;
+  requester_name: string;
+  status: RequestStatus;
+  reason: string;
+  created_at: string;
+  decided_at: string | null;
+  events: { id: number; actor: number; actor_name: string; action: string; created_at: string }[];
+};
+
+export const operatorAccessKey = (userId: number | undefined) => ["account-management", "access", userId];
+
+export async function fetchOperatorAccess(signal?: AbortSignal) {
+  return (await apiClient.get<{ has_access: boolean }>("/account-management/context/", { signal })).data;
+}
+
+export async function fetchVerificationOverview(signal?: AbortSignal) {
+  return (await apiClient.get<{ total: number; verified: number; needs_verification: number }>(
+    "/account-management/overview/", { signal },
+  )).data;
+}
+
+export async function fetchManagedDeployments(page: number, search: string, signal?: AbortSignal) {
+  return (await apiClient.get<PaginatedResponse<DeploymentAccess>>("/account-management/", {
+    signal, params: { page, search: search || undefined },
+  })).data;
+}
+
+export async function fetchManagedAccounts(deployment: number, page: number, search: string, signal?: AbortSignal) {
+  return (await apiClient.get<PaginatedResponse<ManagedAccount>>(`/account-management/${deployment}/accounts/`, {
+    signal, params: { page, search: search || undefined },
+  })).data;
+}
+
+export async function fetchResetRequests(deployment: number, page: number, status: RequestStatus | "", signal?: AbortSignal) {
+  return (await apiClient.get<PaginatedResponse<ResetRequest>>("/admin-reset-requests/", {
+    signal, params: { deployment, page, status: status || undefined },
+  })).data;
+}
+
+export async function requestReset(account: number, reason: string, key: string, password: string) {
+  await apiClient.post("/admin-reset-requests/", {
+    account, reason, idempotency_key: key, current_password: password,
+  });
+}
+
+export async function decideReset(request: string, status: "approved" | "rejected", password: string) {
+  await apiClient.post(`/admin-reset-requests/${request}/decision/`, { status, current_password: password });
+}

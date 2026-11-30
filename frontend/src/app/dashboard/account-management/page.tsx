@@ -1,0 +1,99 @@
+"use client";
+
+import { useDeferredValue, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/field";
+import { PageHeader } from "@/components/ui/page-header";
+import { Pagination } from "@/components/ui/pagination";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, type DeploymentAccess } from "@/lib/account-management-api";
+import { fetchMe } from "@/lib/auth";
+import { formatDateTime } from "@/lib/format";
+
+import { DeploymentWorkspace } from "./workspace";
+
+export default function AccountManagementPage() {
+  const { data: me, isError: sessionError } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
+  const access = useQuery({
+    queryKey: operatorAccessKey(me?.id),
+    queryFn: ({ signal }) => fetchOperatorAccess(signal),
+    enabled: !!me,
+  });
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState<DeploymentAccess>();
+  const query = useDeferredValue(search.trim());
+  const deployments = useQuery({
+    queryKey: ["account-management", "deployments", me?.id, page, query],
+    queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal),
+    enabled: !!access.data?.has_access && !selected,
+  });
+
+  const overview = useQuery({
+    queryKey: ["account-management", "overview", me?.id],
+    queryFn: ({ signal }) => fetchVerificationOverview(signal),
+    enabled: !!access.data?.has_access && !selected,
+  });
+
+  return (
+    <div className="min-w-0 space-y-4">
+      <PageHeader title="Account Management" description="Manage administrator reset requests for deployments you can access." />
+      {sessionError && <p role="alert">Couldn’t load your session. Sign in again to continue.</p>}
+      {!sessionError && access.isPending && <p role="status">Checking deployment access…</p>}
+      {access.isError && <p role="alert">Couldn’t check access. <Button size="sm" onClick={() => void access.refetch()}>Retry</Button></p>}
+      {access.data && !access.data.has_access && <Card>You don’t have an Account Management deployment grant.</Card>}
+      {access.data?.has_access && (selected && me ? (
+        <>
+          <Button size="sm" variant="ghost" onClick={() => setSelected(undefined)}><ArrowLeft size={16} /> Back to deployments</Button>
+          <DeploymentWorkspace key={selected.id} deployment={selected} operatorId={me.id} />
+        </>
+      ) : (
+        <>
+          {overview.data && <div className="grid gap-2 sm:grid-cols-3">
+            {([["Deployments", overview.data.total], ["Recently verified", overview.data.verified],
+              ["Require verification", overview.data.needs_verification]] as const).map(([label, count]) => (
+              <Card key={label} className="p-3"><p className="text-sm text-muted">{label}</p><p className="text-xl font-bold">{count}</p></Card>
+            ))}
+          </div>}
+        <Card className="min-w-0 space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Deployments</h2>
+            <Input type="search" aria-label="Search deployments" placeholder="Search deployments…" maxLength={150}
+              className="max-w-xs" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+          </div>
+          {deployments.isPending && <p role="status">Loading deployments…</p>}
+          {deployments.isError && <p role="alert">Couldn’t load deployments. <Button size="sm" onClick={() => void deployments.refetch()}>Retry</Button></p>}
+          {deployments.data && (
+            <>
+              <div className="overflow-x-auto rounded-card border border-line" role="region" aria-label="Deployments" tabIndex={0}>
+                <table className="w-full min-w-[700px] text-left text-sm">
+                  <thead className="bg-gray-100 text-xs"><tr>
+                    {["System / client", "Environment", "Discovery", "Last verified", "Action"].map((column) => <th key={column} scope="col" className="p-3">{column}</th>)}
+                  </tr></thead>
+                  <tbody className="divide-y divide-line">
+                    {deployments.data.results.map((deployment) => <tr key={deployment.id}>
+                      <td className="p-3"><p className="font-semibold">{deployment.name}</p><p className="text-xs text-muted">{deployment.client}</p></td>
+                      <td className="max-w-52 break-all p-3">{deployment.environment_url || "Unconfigured"}</td>
+                      <td className="p-3"><StatusBadge status={deployment.verification} /></td>
+                      <td className="whitespace-nowrap p-3">{formatDateTime(deployment.last_verified_at)}</td>
+                      <td className="p-3"><Button size="sm" variant="secondary" aria-label={`Open ${deployment.name}`}
+                        onClick={() => setSelected(deployment)}>Open</Button></td>
+                    </tr>)}
+                    {deployments.data.results.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-muted">No deployments match your search.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination page={page} count={deployments.data.count} hasPrevious={!!deployments.data.previous}
+                hasNext={!!deployments.data.next} noun="deployments" onPageChange={setPage} />
+            </>
+          )}
+        </Card>
+        </>
+      ))}
+    </div>
+  );
+}

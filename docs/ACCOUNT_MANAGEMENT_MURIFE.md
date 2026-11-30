@@ -51,7 +51,11 @@ The importer accepts public HTTPS destinations on port 443, verifies the remote 
 
 An isolated Django 5.2 Murife checkout with a disposable SQLite database and in-memory email was tested together with the local Codverts Ops approval API. Codverts Ops generated real signed discovery requests, and a test bridge delivered them to Murife's Django request handler. Company scope and recovery-account protection passed. A requester could not approve their own request, and an independent operator approved it with current-password confirmation. The test then passed the approved account ID directly to Murife's local reset service. The synthetic administrator could log in with the new password, the old password was rejected, and the reset link could not be reused. Codverts Ops fixture records were rolled back.
 
-The local bridge replaces the HTTPS transport and the future remote execution worker. This test establishes the discovery, approval and reset behavior on synthetic data, with hosted TLS, real mail delivery, and automated remote execution still pending. Codverts Ops has no Account Management frontend at this stage.
+The local bridge replaces the HTTPS transport and the future remote execution worker. This test establishes the discovery, approval and reset behavior on synthetic data, with hosted TLS, real mail delivery, and automated remote execution still pending. The browser workflow was added after this test.
+
+## Account Management workspace
+
+The Delivery menu shows Account Management to operators with an explicit deployment grant. The workspace lists only deployments the operator can access and shows the last verified discovery time. Operators can search deployment accounts, request an administrator reset, and review a deployment's reset history. Approvers can approve or reject another operator's request with fresh password confirmation. The workflow shows approval separately from remote execution. A staging grant and a verified account snapshot are needed to exercise the workspace with real accounts.
 
 ## Pilot API contract
 

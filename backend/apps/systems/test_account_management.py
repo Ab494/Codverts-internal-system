@@ -91,3 +91,28 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.post(decision, {"status": "approved", "current_password": "fixture-approval-password"},
                                           format="json").status_code, 400)
         self.assertEqual(AdminResetRequest.objects.get().status, "awaiting_approval")
+
+    def test_operator_register_and_account_discovery_remain_deployment_scoped(self):
+        self.client.force_authenticate(self.outsider)
+        context = reverse("account-management-context")
+        overview = reverse("account-management-overview")
+        listing = reverse("account-management-list")
+        accounts = reverse("account-management-accounts", args=[self.deployment.pk])
+        self.assertEqual(self.client.get(context).data, {"has_access": False})
+        self.assertEqual(self.client.get(listing).data["count"], 0)
+        self.assertEqual(self.client.get(accounts).status_code, 404)
+        self.client.force_authenticate(self.requester)
+        self.assertEqual(self.client.get(context).data, {"has_access": True})
+        counts = self.client.get(overview)
+        self.assertEqual(counts.data, {"total": 1, "verified": 1, "needs_verification": 0})
+        self.assertEqual(self.client.get(listing, {"search": "two.example.test"}).data["count"], 0)
+        result = self.client.get(listing, {"search": "one.example.test"})
+        self.assertEqual(result.data["results"][0]["id"], self.deployment.pk)
+        self.assertTrue(result.data["results"][0]["can_request"])
+        self.assertEqual(self.client.get(accounts, {"search": "administrator"}).data["results"][0]["readiness"], "ready")
+        self.assertEqual(self.client.get(accounts, {"search": "missing"}).data["count"], 0)
+        self.assertEqual(self.client.get(reverse("account-management-accounts", args=[self.other_account.deployment_id])).status_code, 404)
+        self.deployment.environment_url = "https://changed.example.test"
+        self.deployment.save(update_fields=["environment_url"])
+        self.assertEqual(self.client.get(accounts).data["count"], 0)
+        self.assertEqual(self.client.get(overview).data["verified"], 0)

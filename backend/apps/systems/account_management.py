@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, F, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -40,19 +40,22 @@ class Decision(PasswordConfirmation):
 
 
 class ResetEventSerializer(serializers.ModelSerializer):
+    actor_name = serializers.CharField(source="actor.full_name")
+
     class Meta:
         model = AdminResetEvent
-        fields = ["id", "actor", "action", "created_at"]
+        fields = ["id", "actor", "actor_name", "action", "created_at"]
 
 
 class ResetRequestSerializer(serializers.ModelSerializer):
     deployment = serializers.IntegerField(source="account.deployment_id")
     account_name = serializers.CharField(source="account.display_name")
+    requester_name = serializers.CharField(source="requester.full_name")
     events = ResetEventSerializer(many=True)
 
     class Meta:
         model = AdminResetRequest
-        fields = ["id", "deployment", "account", "account_name", "requester", "status", "reason",
+        fields = ["id", "deployment", "account", "account_name", "requester", "requester_name", "status", "reason",
                   "created_at", "decided_by", "decided_at", "events"]
 
 
@@ -107,10 +110,24 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     def get_queryset(self):
         grants = DeploymentAccountGrant.objects.filter(user=self.request.user)
-        return AdminResetRequest.objects.select_related("account").prefetch_related("events").filter(
+        return AdminResetRequest.objects.select_related("account", "requester").prefetch_related(
+            Prefetch("events", queryset=AdminResetEvent.objects.select_related("actor")),
+        ).filter(
             Q(account__deployment_id__in=grants.filter(can_approve=True).values("deployment_id")) |
             Q(requester=self.request.user, account__deployment_id__in=grants.filter(can_request=True).values("deployment_id")),
         )
+
+    def filter_queryset(self, queryset):
+        if self.action != "list":
+            return queryset
+        filters = ResetRequestFilters(data=self.request.query_params)
+        filters.is_valid(raise_exception=True)
+        values = filters.validated_data
+        if "deployment" in values:
+            queryset = queryset.filter(account__deployment_id=values["deployment"])
+        if "status" in values:
+            queryset = queryset.filter(status=values["status"])
+        return queryset
 
     def create(self, request):
         serializer = CreateResetRequest(data=request.data)
@@ -177,3 +194,109 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             reset.save(update_fields=["status", "decided_by", "decided_at"])
             AdminResetEvent.objects.create(request=reset, actor=request.user, action=target_status)
         return Response(self.get_serializer(reset).data)
+
+
+class ManagedAccountSerializer(serializers.ModelSerializer):
+    readiness = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ManagedDeploymentAccount
+        fields = ["id", "display_name", "remote_id", "verified_at", "readiness"]
+
+    def get_readiness(self, account):
+        if account.protected:
+            return "protected"
+        if not account.enabled:
+            return "unavailable"
+        if not account.eligible_admin:
+            return "not_eligible"
+        if account.verified_at < self.context["stale_before"]:
+            return "stale"
+        return "ready"
+
+
+class ResetRequestFilters(serializers.Serializer):
+    deployment = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False)
+    status = serializers.ChoiceField(choices=AdminResetRequest.Status.choices, required=False)
+
+
+class AccountSearch(serializers.Serializer):
+    search = serializers.CharField(max_length=150, allow_blank=True, required=False)
+
+
+def operator_grants(user):
+    return DeploymentAccountGrant.objects.filter(user=user).filter(Q(can_request=True) | Q(can_approve=True))
+
+
+@method_decorator(never_cache, name="dispatch")
+class AccountManagementViewSet(viewsets.GenericViewSet):
+    permission_classes = [IsAuthenticated]
+    lookup_value_regex = r"[0-9]+"
+
+    @action(detail=False)
+    def context(self, request):
+        return Response({"has_access": operator_grants(request.user).exists()})
+
+    @action(detail=False)
+    def overview(self, request):
+        grants = operator_grants(request.user)
+        fresh = Q(
+            deployment__status=Deployment.Status.ACTIVE,
+            deployment__deploymentaccountdiscoverystate__environment_url=F("deployment__environment_url"),
+            deployment__deploymentaccountdiscoverystate__last_started_at__gte=timezone.now() - timedelta(hours=1),
+        )
+        counts = grants.aggregate(total=Count("pk"), verified=Count("pk", filter=fresh))
+        return Response({**counts, "needs_verification": counts["total"] - counts["verified"]})
+
+    def list(self, request):
+        serializer = AccountSearch(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        grants = operator_grants(request.user).select_related(
+            "deployment__project", "deployment__system", "deployment__client",
+            "deployment__deploymentaccountdiscoverystate",
+        ).order_by("deployment__client__name", "deployment_id")
+        search = serializer.validated_data.get("search")
+        if search:
+            grants = grants.filter(
+                Q(deployment__project__name__icontains=search) | Q(deployment__system__name__icontains=search) |
+                Q(deployment__client__name__icontains=search) | Q(deployment__environment_url__icontains=search),
+            )
+        page = self.paginate_queryset(grants)
+        cutoff = timezone.now() - timedelta(hours=1)
+        results = []
+        for grant in page:
+            deployment = grant.deployment
+            binding = getattr(deployment, "deploymentaccountdiscoverystate", None)
+            last_verified = binding.last_started_at if binding and binding.environment_url == deployment.environment_url else None
+            if deployment.status != Deployment.Status.ACTIVE:
+                state = "unavailable"
+            elif last_verified is None:
+                state = "unverified"
+            else:
+                state = "verified" if last_verified >= cutoff else "stale"
+            results.append({
+                "id": deployment.pk,
+                "name": deployment.project.name if deployment.project else deployment.system.name if deployment.system else deployment.client.name,
+                "client": deployment.client.name, "environment_url": deployment.environment_url,
+                "verification": state, "last_verified_at": last_verified,
+                "can_request": grant.can_request, "can_approve": grant.can_approve,
+            })
+        return self.get_paginated_response(results)
+
+    @action(detail=True)
+    def accounts(self, request, pk=None):
+        grant = get_object_or_404(operator_grants(request.user).select_related("deployment"), deployment_id=pk)
+        serializer = AccountSearch(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        deployment = grant.deployment
+        queryset = ManagedDeploymentAccount.objects.filter(
+            deployment=deployment, deployment__status=Deployment.Status.ACTIVE,
+            deployment__deploymentaccountdiscoverystate__environment_url=deployment.environment_url,
+        ).order_by("display_name", "pk")
+        search = serializer.validated_data.get("search")
+        if search:
+            queryset = queryset.filter(Q(display_name__icontains=search) | Q(remote_id__icontains=search))
+        page = self.paginate_queryset(queryset)
+        return self.get_paginated_response(ManagedAccountSerializer(
+            page, many=True, context={"stale_before": timezone.now() - timedelta(hours=1)},
+        ).data)
