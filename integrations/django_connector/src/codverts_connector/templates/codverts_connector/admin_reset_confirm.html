@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Reset administrator password</title>
+</head>
+<body>
+  <main>
+    <h1>Reset administrator password</h1>
+    {% if validlink %}
+      <form method="post">
+        {% csrf_token %}
+        {{ form.as_p }}
+        <button type="submit">Set new password</button>
+      </form>
+    {% else %}
+      <p>This reset link is invalid or expired. Contact your system administrator for a new link.</p>
+    {% endif %}
+  </main>
+</body>
+</html>

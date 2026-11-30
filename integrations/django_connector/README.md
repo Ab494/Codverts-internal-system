@@ -23,3 +23,9 @@ This version advertises only account discovery. A write-capable revision must au
 ## Tests
 
 From this directory, run `PYTHONPATH=src python -m django test --settings=tests.settings`. The tests use an isolated SQLite database.
+
+## Administrator reset confirmation in staging
+
+The optional `codverts_connector.reset_urls` module mounts native Django confirmation and completion pages. Set `CODVERTS_CONNECTOR["reset_origin"]` to the deployment's trusted HTTPS origin, configure the application's email backend and sender, and review Django's password validators and `PASSWORD_RESET_TIMEOUT`. Use a controlled mailbox on staging. The adapter implements `reset_admins()` as a scoped queryset of eligible system administrators. Active, password-enabled accounts with an email address can proceed if the adapter does not mark them as protected. Scope and protection are checked again during confirmation.
+
+The internal `send_admin_reset_link(user_id)` service issues the link. There is no network operation to issue it in this revision. Integration code must enforce step-up, independent approval, and durable idempotency before calling it. Before hosting the confirmation routes, redact token-bearing reset URLs from proxy and application access logs. Keep the public confirmation endpoint separate from authenticated connector endpoints.

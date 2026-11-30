@@ -24,6 +24,12 @@ A tracked snapshot of Murife `f8c98f5` ran on Python 3.10 with Django 5.2.19 and
 - Connector installation identity, company isolation, protected-account classification, and replay rejection passed. MariaDB exposed a nonce expiry issue with Murife's `USE_TZ=False`. The connector now stores expiry consistently in UTC.
 - Sales, stock, reporting, mail delivery, and reset operations remain to be exercised before relying on an upgraded hosted copy.
 
+## Administrator reset scope
+
+Murife's Admins register uses its `is_staff` flag. The pilot targets active `is_staff` accounts in the configured company, with an existing usable password and an email address. Configured recovery accounts and Django superusers remain protected. The isolated confirmation flow uses a Django reset token dedicated to administrator resets and rechecks eligibility at confirmation.
+
+The POS reset service has no network endpoint for issuing links. The Codverts Ops service must enforce deployment scope, fresh step-up authentication and independent approval before invoking a future reset operation. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
+
 ## Pilot API contract
 
 Paths below are relative to the connector mount. The POS implements the policy using its own user model, login backend and Django password reset flow.

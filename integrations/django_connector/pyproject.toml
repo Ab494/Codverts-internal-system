@@ -10,3 +10,6 @@ dependencies = ["Django>=5.2,<7"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+codverts_connector = ["templates/codverts_connector/*.html"]

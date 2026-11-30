@@ -44,6 +44,9 @@ class MurifeAccountAdapter:
         users = get_user_model().objects.filter(company_id=self.company_id)
         return users.prefetch_related("groups", "user_permissions")
 
+    def reset_admins(self):
+        return get_user_model().objects.filter(company_id=self.company_id, is_staff=True)
+
     def search(self, queryset, search):
         for term in search.split():
             queryset = queryset.filter(

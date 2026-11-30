@@ -18,6 +18,9 @@ class TestAdapter:
     def accounts(self):
         return get_user_model().objects.filter(email__endswith="@allowed.test")
 
+    def reset_admins(self):
+        return self.accounts().filter(is_staff=True)
+
     def search(self, queryset, search):
         return get_user_model().objects.filter(username__icontains=search)
 
