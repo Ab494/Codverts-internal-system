@@ -15,7 +15,7 @@ from rest_framework.response import Response
 
 from .account_management_models import (
     AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest,
-    DeploymentAccountGrant, ManagedDeploymentAccount,
+    DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
 )
 from .models import Deployment
 
@@ -91,6 +91,10 @@ def verify_target(account):
         raise ValidationError("The deployment is unavailable.")
     if not account.enabled or account.protected or not account.eligible_admin:
         raise ValidationError("This account is ineligible for administrator reset.")
+    if not DeploymentAccountDiscoveryState.objects.filter(
+        deployment=account.deployment, environment_url=account.deployment.environment_url,
+    ).exists():
+        raise ValidationError("The account is not linked to a verified connector installation.")
     if account.verified_at < timezone.now() - timedelta(hours=1):
         raise ValidationError("Refresh the account from its deployment before requesting or approving a reset.")
 

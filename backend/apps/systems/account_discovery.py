@@ -1,0 +1,200 @@
+import hmac
+import http.client
+import ipaddress
+import json
+import re
+import socket
+import ssl
+import time
+from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
+
+from django.db import transaction
+from django.utils import timezone
+
+from .account_management_models import DeploymentAccountDiscoveryState, ManagedDeploymentAccount
+from .models import Deployment
+
+
+class DiscoveryError(Exception):
+    pass
+
+
+IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,80}", re.ASCII)
+MOUNT = re.compile(r"(?:/[A-Za-z0-9_-]+)+", re.ASCII)
+MAX_RESPONSE = 256 * 1024
+MAX_PAGES = 100
+
+
+def parse_origin(url):
+    try:
+        origin = urlsplit(url)
+        host = origin.hostname.encode("idna").decode("ascii") if origin.hostname else ""
+        valid = (
+            origin.scheme == "https" and origin.port in (443, None)
+            and host and "." in host and not host.endswith(".")
+            and origin.username is None and origin.password is None
+            and not origin.query and not origin.fragment
+        )
+        if valid and all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", part) for part in host.split(".")):
+            return host
+    except (ValueError, UnicodeError):
+        pass
+    raise DiscoveryError("The deployment requires a valid HTTPS origin on port 443.")
+
+
+def public_addresses(host):
+    try:
+        addresses = {row[4][0] for row in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+        ips = [ipaddress.ip_address(value) for value in addresses]
+        if not ips or any(
+            not address.is_global or address.is_multicast
+            or isinstance(address, ipaddress.IPv6Address) and (address.sixtofour or address.teredo)
+            for address in ips
+        ):
+            raise DiscoveryError("The deployment must resolve only to public unicast addresses.")
+    except (OSError, ValueError):
+        raise DiscoveryError("The deployment hostname could not be resolved.") from None
+    return sorted(addresses)
+
+
+class PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, addresses, timeout):
+        super().__init__(host, port=443, timeout=timeout, context=ssl.create_default_context())
+        self.addresses = addresses
+
+    def connect(self):
+        deadline = time.monotonic() + self.timeout
+        for address in self.addresses:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                raw = socket.create_connection((address, 443), timeout=remaining)
+            except OSError:
+                continue
+            try:
+                raw.settimeout(max(0.001, deadline - time.monotonic()))
+                self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+                return
+            except BaseException:
+                raw.close()
+                raise
+        raise OSError("Could not connect to the validated deployment addresses.")
+
+
+class DiscoveryClient:
+    def __init__(self, origin, mount, installation, key_id, secret):
+        self.host = parse_origin(origin)
+        if not MOUNT.fullmatch(mount) or not IDENTIFIER.fullmatch(installation) or not IDENTIFIER.fullmatch(key_id):
+            raise DiscoveryError("Invalid connector mount, installation ID, or key ID.")
+        if not re.fullmatch(r"[0-9a-f]{64}", secret):
+            raise DiscoveryError("Configure a 32-byte connector secret encoded as lowercase hex.")
+        self.mount = mount
+        self.installation = installation
+        self.key_id = key_id
+        self.secret = bytes.fromhex(secret)
+
+    def get(self, path, **query):
+        target = self.mount + path + ("?" + urlencode(query) if query else "")
+        timestamp = str(int(time.time()))
+        nonce = uuid4().hex
+        message = "\n".join(("codverts-connector-v1", self.installation, self.key_id, "GET", target, timestamp, nonce))
+        headers = {
+            "Accept": "application/json", "X-Codverts-Key": self.key_id, "X-Codverts-Timestamp": timestamp,
+            "X-Codverts-Nonce": nonce, "X-Codverts-Signature": hmac.digest(self.secret, message.encode(), "sha256").hex(),
+        }
+        connection = PinnedHTTPSConnection(self.host, public_addresses(self.host), timeout=10)
+        try:
+            connection.request("GET", target, headers=headers)
+            response = connection.getresponse()
+            if response.status != 200 or response.headers.get_content_type() != "application/json":
+                raise DiscoveryError(f"The connector returned an unexpected response ({response.status}).")
+            raw = response.read(MAX_RESPONSE + 1)
+            if len(raw) > MAX_RESPONSE:
+                raise DiscoveryError("The connector response exceeded its size limit.")
+            result = json.loads(raw)
+        except (OSError, ValueError, http.client.HTTPException):
+            raise DiscoveryError("The connector could not be reached securely or returned invalid JSON.") from None
+        finally:
+            connection.close()
+        if not isinstance(result, dict):
+            raise DiscoveryError("Invalid connector response.")
+        return result
+
+    def snapshots(self):
+        health = self.get("/v1/health")
+        capabilities = health.get("capabilities")
+        if (
+            health.get("installation_id") != self.installation or type(health.get("version")) is not int or health["version"] != 1
+            or not isinstance(capabilities, list)
+            or not all(capability in capabilities for capability in ("discover_accounts", "admin_reset_eligibility"))
+        ):
+            raise DiscoveryError("The connector identity, version, or capabilities did not match.")
+        accounts = {}
+        cursors = set()
+        query = {"limit": 100}
+        for _ in range(MAX_PAGES):
+            page = self.get("/v1/accounts", **query)
+            results = page.get("results")
+            if not isinstance(results, list) or len(results) > 100 or "next_cursor" not in page:
+                raise DiscoveryError("Invalid connector account page.")
+            for record in results:
+                if not isinstance(record, dict):
+                    raise DiscoveryError("Invalid connector account.")
+                remote_id = record.get("id")
+                display_name = record.get("display_name")
+                flags = ("eligible_admin", "protected")
+                if (
+                    not isinstance(remote_id, str) or not 1 <= len(remote_id) <= 255
+                    or remote_id in accounts or not isinstance(display_name, str) or len(display_name) > 255
+                    or record.get("status") not in ("active", "suspended")
+                    or any(type(record.get(flag)) is not bool for flag in flags)
+                    or any(ord(character) < 32 for character in remote_id + display_name)
+                ):
+                    raise DiscoveryError("Invalid or duplicate connector account.")
+                accounts[remote_id] = {
+                    "display_name": display_name or remote_id,
+                    "enabled": record["status"] == "active",
+                    "eligible_admin": record["eligible_admin"], "protected": record["protected"],
+                }
+            cursor = page["next_cursor"]
+            if cursor is None:
+                return accounts
+            if not isinstance(cursor, str) or not 1 <= len(cursor) <= 500 or cursor in cursors or not results:
+                raise DiscoveryError("Invalid or repeated connector cursor.")
+            cursors.add(cursor)
+            query["cursor"] = cursor
+        raise DiscoveryError("The connector exceeded the page limit.")
+
+
+def sync_accounts(deployment, connector):
+    started_at = timezone.now()
+    binding = DeploymentAccountDiscoveryState.objects.filter(deployment=deployment).first()
+    if binding and (binding.environment_url != deployment.environment_url or binding.installation_id != connector.installation):
+        raise DiscoveryError("The deployment is already bound to a different connector identity.")
+    observed = connector.snapshots()
+    with transaction.atomic():
+        current = Deployment.objects.select_for_update().get(pk=deployment.pk)
+        if current.environment_url != deployment.environment_url or current.status != Deployment.Status.ACTIVE:
+            raise DiscoveryError("The deployment changed while discovery was running.")
+        state, created = DeploymentAccountDiscoveryState.objects.get_or_create(
+            deployment=current, defaults={"environment_url": current.environment_url,
+                                          "installation_id": connector.installation, "last_started_at": started_at},
+        )
+        if not created:
+            if state.environment_url != current.environment_url or state.installation_id != connector.installation:
+                raise DiscoveryError("The deployment is already bound to a different connector identity.")
+            if state.last_started_at >= started_at:
+                raise DiscoveryError("A newer discovery run has already completed.")
+            state.last_started_at = started_at
+            state.save(update_fields=["last_started_at"])
+        existing = ManagedDeploymentAccount.objects.filter(deployment=current)
+        for remote_id, fields in observed.items():
+            ManagedDeploymentAccount.objects.update_or_create(
+                deployment=current, remote_id=remote_id, defaults={**fields, "verified_at": started_at},
+            )
+        existing.exclude(remote_id__in=observed).update(
+            enabled=False, eligible_admin=False, protected=True, verified_at=started_at,
+        )
+    return len(observed)

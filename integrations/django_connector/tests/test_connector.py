@@ -68,7 +68,7 @@ class ConnectorTests(TestCase):
         self.assertEqual(RequestNonce.objects.count(), 0)
         response = self.client.get(target, secure=True, headers=header)
         self.assertEqual(response.json(), {
-            "installation_id": "test-pos", "version": 1, "capabilities": ["discover_accounts"],
+            "installation_id": "test-pos", "version": 1, "capabilities": ["discover_accounts", "admin_reset_eligibility"],
         })
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(self.client.get(target, secure=True, headers=header).status_code, 401)
@@ -77,7 +77,7 @@ class ConnectorTests(TestCase):
         users = get_user_model().objects
         users.create_user(username="outside", email="outside@other.test")
         users.create_user(username="ordinary", email="ordinary@allowed.test")
-        users.create_user(username="emergency", email="emergency@allowed.test", is_staff=True)
+        users.create_user(username="emergency", email="emergency@allowed.test", is_staff=True, password="fixture-testing-only")
         first = self.signed_get("/v1/accounts?limit=1").json()
         self.assertEqual([row["login"] for row in first["results"]], ["ordinary@allowed.test"])
         cursor = first["next_cursor"]
@@ -85,6 +85,8 @@ class ConnectorTests(TestCase):
         self.assertEqual(next_page["results"][0]["login"], "emergency@allowed.test")
         self.assertTrue(next_page["results"][0]["protected"])
         self.assertTrue(next_page["results"][0]["privileged"])
+        self.assertFalse(next_page["results"][0]["eligible_admin"])
+        self.assertFalse(first["results"][0]["eligible_admin"])
         self.assertNotIn("password", next_page["results"][0])
         self.assertIsNone(next_page["next_cursor"])
         self.assertEqual(self.signed_get("/v1/accounts?search=outside").json()["results"], [])
@@ -92,6 +94,13 @@ class ConnectorTests(TestCase):
         self.assertEqual(self.signed_get(invalid).status_code, 400)
         self.assertEqual(self.signed_get("/v1/accounts?limit=101").status_code, 400)
 
+
+    def test_active_staff_with_a_usable_password_is_reset_eligible(self):
+        get_user_model().objects.create_user(
+            username="operator", email="operator@allowed.test", is_staff=True, password="fixture-only-password",
+        )
+        row = self.signed_get("/v1/accounts").json()["results"][0]
+        self.assertTrue(row["eligible_admin"])
 
     @override_settings(USE_TZ=False)
     def test_nonce_expiry_supports_naive_database_timestamps(self):

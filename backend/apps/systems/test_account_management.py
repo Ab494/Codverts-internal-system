@@ -7,7 +7,9 @@ from rest_framework.test import APITestCase
 
 from apps.clients.models import Client
 
-from .account_management_models import AdminResetEvent, AdminResetRequest, DeploymentAccountGrant, ManagedDeploymentAccount
+from .account_management_models import (
+    AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
+)
 from .models import Deployment
 
 
@@ -21,6 +23,10 @@ class AdminResetWorkflowTests(APITestCase):
         client = Client.objects.create(name="Example")
         cls.deployment = Deployment.objects.create(client=client, environment_url="https://one.example.test")
         other = Deployment.objects.create(client=client, environment_url="https://two.example.test")
+        DeploymentAccountDiscoveryState.objects.create(
+            deployment=cls.deployment, environment_url=cls.deployment.environment_url,
+            installation_id="first-pos", last_started_at=timezone.now(),
+        )
         cls.account = ManagedDeploymentAccount.objects.create(
             deployment=cls.deployment, display_name="System administrator", remote_id="admin",
             enabled=True, eligible_admin=True, protected=False, verified_at=timezone.now(),

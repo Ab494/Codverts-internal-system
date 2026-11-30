@@ -21,10 +21,12 @@ def health(request):
     config = authorized_configuration(request)
     if config is None:
         return JsonResponse({"code": "unauthorized"}, status=401)
-    return JsonResponse({
-        "installation_id": config["installation_id"], "version": 1,
-        "capabilities": ["discover_accounts"] if config.get("adapter") else [],
-    })
+    capabilities = []
+    if config.get("adapter"):
+        capabilities.append("discover_accounts")
+        if callable(getattr(import_string(config["adapter"]), "reset_admins", None)):
+            capabilities.append("admin_reset_eligibility")
+    return JsonResponse({"installation_id": config["installation_id"], "version": 1, "capabilities": capabilities})
 
 
 @never_cache
@@ -57,14 +59,25 @@ def accounts(request):
     if search:
         queryset = queryset.filter(pk__in=adapter.search(queryset, search).values("pk"))
     users = list(queryset.order_by("pk")[:limit + 1])
-    results = [{
-        "id": str(user.pk),
-        "display_name": adapter.display_name(user),
-        "login": adapter.login(user),
-        "status": adapter.status(user),
-        "privileged": bool(adapter.is_privileged(user)),
-        "protected": bool(adapter.is_protected(user)),
-    } for user in users[:limit]]
+    eligible_ids = set()
+    if callable(getattr(adapter, "reset_admins", None)):
+        eligible_ids = set(adapter.reset_admins().filter(
+            pk__in=[user.pk for user in users[:limit]], is_active=True,
+        ).values_list("pk", flat=True))
+    results = []
+    for user in users[:limit]:
+        protected = bool(adapter.is_protected(user))
+        results.append({
+            "id": str(user.pk),
+            "display_name": adapter.display_name(user),
+            "login": adapter.login(user),
+            "status": adapter.status(user),
+            "privileged": bool(adapter.is_privileged(user)),
+            "protected": protected,
+            "eligible_admin": (
+                not protected and user.pk in eligible_ids and bool(user.email) and user.has_usable_password()
+            ),
+        })
     next_cursor = None
     if len(users) > limit:
         next_cursor = signing.dumps(

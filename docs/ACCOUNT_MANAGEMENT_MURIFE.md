@@ -34,7 +34,18 @@ The POS reset service has no network endpoint for issuing links. The Codverts Op
 
 The `admin-reset-requests` API records local requests and independent decisions. Explicit grants are per operator and deployment, with separate request and approve flags. Requesters can read their own requests, and approvers can read requests for deployments they may approve. Each decision records the actor and timestamp. The initiating operator and approver confirm their current Codverts Ops password for the specific action, with a database-backed attempt limit.
 
-The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected or stale targets cannot be requested or approved. Approval records a decision only. Connector discovery ingestion, remote issuance, and reconciliation still need to be wired up. Migration `systems.0005_admin_reset_approvals` was applied locally after verifying the backup at `/tmp/codverts-pre-systems0005-yRuVcXHn.dump`. Django checks passed, no migrations remained pending, and Murife deployment 2 was preserved. The API required authentication and returned no requests to an operator without a deployment grant. Account snapshots and operator grants are still empty.
+The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected or stale targets cannot be requested or approved. Approval records a decision only. Account discovery ingestion is implemented. Remote issuance and reconciliation still need to be wired up. Migration `systems.0005_admin_reset_approvals` was applied locally after verifying the backup at `/tmp/codverts-pre-systems0005-yRuVcXHn.dump`. Django checks passed, no migrations remained pending, and Murife deployment 2 was preserved. The API required authentication and returned no requests to an operator without a deployment grant. Account snapshots and operator grants are still empty.
+
+## Importing trusted account snapshots
+
+Once the eligible-admin discovery capability is hosted on a TLS-enabled staging origin registered in Codverts Ops, run the following from `backend`. Provide `CODVERTS_DISCOVERY_SECRET` through the operator's protected environment. Use the deployment's approved HTTPS origin, remote installation ID and connector key ID.
+
+```bash
+./venv/bin/python manage.py sync_managed_accounts DEPLOYMENT_ID \
+  --origin HTTPS_ORIGIN --installation INSTALLATION_ID --key-id KEY_ID
+```
+
+The importer accepts public HTTPS destinations on port 443, verifies the remote identity, and records the identity and deployment URL on the first complete run. A failed or incomplete scan preserves the last verified snapshot. A complete scan makes missing accounts ineligible while retaining request history. The manual importer does not connect to loopback staging, and this step has not imported data from Murife. Migration `systems.0006_account_discovery_state` is pending locally.
 
 ## Pilot API contract
 

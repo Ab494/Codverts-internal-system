@@ -62,3 +62,10 @@ class AdminResetAuthenticationLimit(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     window_started = models.DateTimeField()
     failures = models.PositiveSmallIntegerField(default=0)
+
+
+class DeploymentAccountDiscoveryState(models.Model):
+    deployment = models.OneToOneField("systems.Deployment", on_delete=models.PROTECT)
+    environment_url = models.URLField()
+    installation_id = models.CharField(max_length=80)
+    last_started_at = models.DateTimeField()
