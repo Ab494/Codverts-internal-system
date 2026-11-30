@@ -45,7 +45,7 @@ Once the eligible-admin discovery capability is hosted on a TLS-enabled staging 
   --origin HTTPS_ORIGIN --installation INSTALLATION_ID --key-id KEY_ID
 ```
 
-The importer accepts public HTTPS destinations on port 443, verifies the remote identity, and records the identity and deployment URL on the first complete run. A failed or incomplete scan preserves the last verified snapshot. A complete scan makes missing accounts ineligible while retaining request history. The manual importer does not connect to loopback staging, and this step has not imported data from Murife. Migration `systems.0006_account_discovery_state` is pending locally.
+The importer accepts public HTTPS destinations on port 443, verifies the remote identity, and records the identity and deployment URL on the first complete run. A failed or incomplete scan preserves the last verified snapshot. A complete scan makes missing accounts ineligible while retaining request history. The manual importer does not connect to loopback staging, and this step has not imported data from Murife. Migration `systems.0006_account_discovery_state` was applied locally after verifying `/tmp/codverts-pre-systems0006-VBy9jWNc.dump`. Django checks passed, no migrations remained pending, and deployment 2 retained its original URL with no connector binding or imported accounts.
 
 ## Pilot API contract
 
