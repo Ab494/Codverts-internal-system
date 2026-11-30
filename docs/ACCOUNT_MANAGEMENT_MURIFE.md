@@ -47,6 +47,12 @@ Once the eligible-admin discovery capability is hosted on a TLS-enabled staging 
 
 The importer accepts public HTTPS destinations on port 443, verifies the remote identity, and records the identity and deployment URL on the first complete run. A failed or incomplete scan preserves the last verified snapshot. A complete scan makes missing accounts ineligible while retaining request history. The manual importer does not connect to loopback staging, and this step has not imported data from Murife. Migration `systems.0006_account_discovery_state` was applied locally after verifying `/tmp/codverts-pre-systems0006-VBy9jWNc.dump`. Django checks passed, no migrations remained pending, and deployment 2 retained its original URL with no connector binding or imported accounts.
 
+## Local cross-application verification
+
+An isolated Django 5.2 Murife checkout with a disposable SQLite database and in-memory email was tested together with the local Codverts Ops approval API. Codverts Ops generated real signed discovery requests, and a test bridge delivered them to Murife's Django request handler. Company scope and recovery-account protection passed. A requester could not approve their own request, and an independent operator approved it with current-password confirmation. The test then passed the approved account ID directly to Murife's local reset service. The synthetic administrator could log in with the new password, the old password was rejected, and the reset link could not be reused. Codverts Ops fixture records were rolled back.
+
+The local bridge replaces the HTTPS transport and the future remote execution worker. This test establishes the discovery, approval and reset behavior on synthetic data, with hosted TLS, real mail delivery, and automated remote execution still pending. Codverts Ops has no Account Management frontend at this stage.
+
 ## Pilot API contract
 
 Paths below are relative to the connector mount. The POS implements the policy using its own user model, login backend and Django password reset flow.
