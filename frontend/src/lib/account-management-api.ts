@@ -29,7 +29,8 @@ export type ResetRequest = {
   reason: string;
   created_at: string;
   decided_at: string | null;
-  events: { id: number; actor: number; actor_name: string; action: string; created_at: string }[];
+  remote_status: string;
+  events: { id: number; actor: number | null; actor_name: string; action: string; created_at: string }[];
 };
 
 export const operatorAccessKey = (userId: number | undefined) => ["account-management", "access", userId];

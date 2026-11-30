@@ -50,7 +50,7 @@ class AdminResetRequest(models.Model):
 
 class AdminResetEvent(models.Model):
     request = models.ForeignKey(AdminResetRequest, on_delete=models.PROTECT, related_name="events")
-    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True)
     action = models.CharField(max_length=24)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -69,3 +69,13 @@ class DeploymentAccountDiscoveryState(models.Model):
     environment_url = models.URLField()
     installation_id = models.CharField(max_length=80)
     last_started_at = models.DateTimeField()
+
+
+class AdminResetDispatch(models.Model):
+    request = models.OneToOneField(AdminResetRequest, on_delete=models.PROTECT, related_name="dispatch")
+    installation_id = models.CharField(max_length=80)
+    environment_url = models.URLField()
+    remote_id = models.CharField(max_length=255)
+    remote_status = models.CharField(max_length=24, blank=True, db_default="")
+    checked_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)

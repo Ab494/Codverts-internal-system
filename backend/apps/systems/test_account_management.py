@@ -1,3 +1,4 @@
+from unittest.mock import Mock
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -7,9 +8,11 @@ from rest_framework.test import APITestCase
 
 from apps.clients.models import Client
 
+from .account_discovery import DiscoveryError
 from .account_management_models import (
-    AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
+    AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
 )
+from .account_reset_dispatch import dispatch_reset
 from .models import Deployment
 
 
@@ -116,3 +119,40 @@ class AdminResetWorkflowTests(APITestCase):
         self.deployment.save(update_fields=["environment_url"])
         self.assertEqual(self.client.get(accounts).data["count"], 0)
         self.assertEqual(self.client.get(overview).data["verified"], 0)
+
+    def approved_operation(self):
+        return AdminResetRequest.objects.create(
+            account=self.account, requester=self.requester, idempotency_key=uuid4(), reason="Fixture",
+            status=AdminResetRequest.Status.APPROVED, decided_by=self.approver, decided_at=timezone.now(),
+        )
+
+    def test_dispatch_reconciles_lost_response_without_resending(self):
+        operation = self.approved_operation()
+        client = Mock(installation="first-pos")
+        client.get_receipt.side_effect = (None, "queued", "link_sent")
+        client.submit.side_effect = DiscoveryError("Connection lost")
+        with self.assertRaises(DiscoveryError):
+            dispatch_reset(operation.pk, client)
+        self.assertEqual(AdminResetDispatch.objects.get(request=operation).remote_status, "receipt_pending")
+        self.assertEqual(dispatch_reset(operation.pk, client), "queued")
+        self.assertEqual(dispatch_reset(operation.pk, client), "link_sent")
+        self.assertEqual(dispatch_reset(operation.pk, client), "link_sent")
+        client.submit.assert_called_once_with(operation.pk, "admin")
+        self.assertEqual(list(operation.events.values_list("action", flat=True)), ["receipt_pending", "queued", "link_sent"])
+        self.assertTrue(operation.events.filter(actor__isnull=True, action="link_sent").exists())
+
+    def test_dispatch_rechecks_permissions_and_never_resends_after_receipt_disappears(self):
+        operation = self.approved_operation()
+        remote = Mock(installation="first-pos")
+        remote.get_receipt.return_value = None
+        remote.submit.return_value = "queued"
+        self.assertEqual(dispatch_reset(operation.pk, remote), "queued")
+        self.assertEqual(dispatch_reset(operation.pk, remote), "needs_review")
+        remote.submit.assert_called_once()
+        remote.get_receipt.return_value = "link_sent"
+        self.assertEqual(dispatch_reset(operation.pk, remote), "link_sent")
+        second = self.approved_operation()
+        DeploymentAccountGrant.objects.filter(user=self.approver, deployment=self.deployment).update(can_approve=False)
+        with self.assertRaises(DiscoveryError):
+            dispatch_reset(second.pk, remote)
+        self.assertEqual(remote.submit.call_count, 1)

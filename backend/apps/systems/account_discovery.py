@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import http.client
 import ipaddress
@@ -96,19 +97,26 @@ class DiscoveryClient:
         self.secret = bytes.fromhex(secret)
 
     def get(self, path, **query):
+        return self.request("GET", path, **query)
+
+    def request(self, method, path, *, body=None, accepted_statuses=(200,), **query):
         target = self.mount + path + ("?" + urlencode(query) if query else "")
         timestamp = str(int(time.time()))
         nonce = uuid4().hex
-        message = "\n".join(("codverts-connector-v1", self.installation, self.key_id, "GET", target, timestamp, nonce))
+        message = "\n".join(("codverts-connector-v1", self.installation, self.key_id, method, target, timestamp, nonce))
+        if body is not None:
+            message += "\n" + hashlib.sha256(body).hexdigest()
         headers = {
             "Accept": "application/json", "X-Codverts-Key": self.key_id, "X-Codverts-Timestamp": timestamp,
             "X-Codverts-Nonce": nonce, "X-Codverts-Signature": hmac.digest(self.secret, message.encode(), "sha256").hex(),
         }
+        if body is not None:
+            headers["Content-Type"] = "application/json"
         connection = PinnedHTTPSConnection(self.host, public_addresses(self.host), timeout=10)
         try:
-            connection.request("GET", target, headers=headers)
+            connection.request(method, target, body=body, headers=headers)
             response = connection.getresponse()
-            if response.status != 200 or response.headers.get_content_type() != "application/json":
+            if response.status not in accepted_statuses or response.headers.get_content_type() != "application/json":
                 raise DiscoveryError(f"The connector returned an unexpected response ({response.status}).")
             raw = response.read(MAX_RESPONSE + 1)
             if len(raw) > MAX_RESPONSE:

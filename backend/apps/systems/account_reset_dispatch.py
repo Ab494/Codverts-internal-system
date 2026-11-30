@@ -1,0 +1,113 @@
+import json
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
+
+from .account_discovery import DiscoveryClient, DiscoveryError
+from .account_management import verify_target
+from .account_management_models import (
+    AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant,
+)
+
+TERMINAL = {"link_sent", "target_ineligible", "expired"}
+NO_RESUBMIT = {"queued", "processing", "needs_review"}
+REMOTE_STATES = TERMINAL | NO_RESUBMIT
+
+
+class ResetConnectorClient(DiscoveryClient):
+    def get_receipt(self, operation_id):
+        response = self.request("GET", f"/v1/operations/{operation_id}", accepted_statuses=(200, 404))
+        if response == {"code": "operation_not_found"}:
+            return None
+        return self.validate_receipt(operation_id, response)
+
+    def submit(self, operation_id, remote_id):
+        body = json.dumps({"id": str(operation_id), "action": "send_admin_reset", "account_id": remote_id},
+                          separators=(",", ":")).encode("utf-8")
+        response = self.request("POST", "/v1/operations", body=body, accepted_statuses=(200, 202))
+        return self.validate_receipt(operation_id, response)
+
+    def validate_receipt(self, operation_id, value):
+        state = value.get("status")
+        if value.get("id") != str(operation_id) or not isinstance(state, str) or state not in REMOTE_STATES:
+            raise DiscoveryError("The connector returned an invalid operation receipt.")
+        return state
+
+
+@transaction.atomic
+def prepare_dispatch(operation_id):
+    reset = AdminResetRequest.objects.select_for_update().select_related(
+        "account__deployment", "requester",
+    ).get(pk=operation_id)
+    if reset.status != AdminResetRequest.Status.APPROVED or not reset.decided_by_id or reset.decided_by_id == reset.requester_id:
+        raise DiscoveryError("The operation requires independent approval.")
+    account = reset.account
+    binding = DeploymentAccountDiscoveryState.objects.filter(deployment_id=account.deployment_id).first()
+    if binding is None or binding.environment_url != account.deployment.environment_url:
+        raise DiscoveryError("The operation requires a verified deployment binding.")
+    existing = AdminResetDispatch.objects.filter(request=reset).first()
+    if existing is not None:
+        if (existing.installation_id, existing.environment_url, existing.remote_id) != (
+            binding.installation_id, binding.environment_url, account.remote_id,
+        ):
+            raise DiscoveryError("The verified target changed after the operation was prepared.")
+        return existing
+    verify_dispatch_authorization(reset)
+    return AdminResetDispatch.objects.create(
+        request=reset, installation_id=binding.installation_id,
+        environment_url=binding.environment_url, remote_id=account.remote_id,
+    )
+
+
+def verify_dispatch_authorization(reset):
+    if not reset.decided_at or reset.decided_at < timezone.now() - timedelta(hours=1):
+        raise DiscoveryError("The reset approval expired before execution.")
+    account = reset.account
+    verify_target(account)
+    grants = DeploymentAccountGrant.objects.filter(deployment_id=account.deployment_id, user__is_active=True)
+    if not grants.filter(user_id=reset.requester_id, can_request=True).exists():
+        raise DiscoveryError("The requester no longer has access to this deployment.")
+    if not grants.filter(user_id=reset.decided_by_id, can_approve=True).exists():
+        raise DiscoveryError("The approver no longer has access to this deployment.")
+
+
+@transaction.atomic
+def record_receipt(dispatch, state):
+    current = AdminResetDispatch.objects.select_for_update().get(pk=dispatch.pk)
+    if current.remote_status in TERMINAL:
+        return current.remote_status
+    if ((current.remote_status == "processing" and state in {"queued", "receipt_pending"})
+            or (current.remote_status == "needs_review" and state in {"queued", "processing", "receipt_pending"})):
+        state = current.remote_status
+    if state != current.remote_status:
+        current.remote_status = state
+        AdminResetEvent.objects.create(request=current.request, actor=None, action=state)
+    current.checked_at = timezone.now()
+    current.save(update_fields=["remote_status", "checked_at"])
+    return state
+
+
+def dispatch_reset(operation_id, client):
+    dispatch = prepare_dispatch(operation_id)
+    if dispatch.installation_id != client.installation:
+        raise DiscoveryError("The connector installation does not match the approved deployment.")
+    if dispatch.remote_status in TERMINAL:
+        return dispatch.remote_status
+    try:
+        state = client.get_receipt(operation_id)
+    except DiscoveryError:
+        record_receipt(dispatch, "receipt_pending")
+        raise
+    if state is None:
+        if dispatch.remote_status in NO_RESUBMIT:
+            return record_receipt(dispatch, "needs_review")
+        # A permission change must not block reading a prior receipt, but it blocks a fresh submission.
+        reset = AdminResetRequest.objects.select_related("account__deployment").get(pk=operation_id)
+        verify_dispatch_authorization(reset)
+        try:
+            state = client.submit(operation_id, dispatch.remote_id)
+        except DiscoveryError:
+            record_receipt(dispatch, "receipt_pending")
+            raise
+    return record_receipt(dispatch, state)

@@ -1,6 +1,6 @@
 # Codverts Django connector
 
-Version 0.1 provides authenticated connection checks and account discovery. It requires a supported Django release in the 5.2 or 6.x series. The application using the connector supplies the rules for account visibility and protection.
+The connector provides authenticated connection checks, account discovery, and an opt-in staging reset queue. It requires a supported Django release in the 5.2 or 6.x series. The application using the connector supplies the rules for account visibility and protection.
 
 ## Install in a staging application
 
@@ -18,7 +18,7 @@ The connector exposes `GET v1/health` and `GET v1/accounts` under its mount. Acc
 
 Supply `X-Codverts-Key`, `X-Codverts-Timestamp` (Unix seconds), `X-Codverts-Nonce` (fresh 32-character lowercase hex value), and `X-Codverts-Signature`. The reference implementation is `authentication.signature`. It uses HMAC-SHA256 over newline-separated protocol identifier, installation ID, key ID, method, request target, timestamp, and nonce. The target includes the mounted path and encoded query in the order sent. Requests expire after a 60-second clock window. Retrying a read requires a new nonce and signature. To rotate a credential, configure a second key ID, switch the caller, then remove the old key.
 
-This version advertises only account discovery. A write-capable revision must authenticate the request body and implement persistent operation identity, replay handling, and result reconciliation before adding reset capability.
+A deployment advertises reset capability only when the staging reset queue is explicitly enabled and a separate operation credential is configured.
 
 ## Tests
 
@@ -28,4 +28,13 @@ From this directory, run `PYTHONPATH=src python -m django test --settings=tests.
 
 The optional `codverts_connector.reset_urls` module mounts native Django confirmation and completion pages. Set `CODVERTS_CONNECTOR["reset_origin"]` to the deployment's trusted HTTPS origin, configure the application's email backend and sender, and review Django's password validators and `PASSWORD_RESET_TIMEOUT`. Use a controlled mailbox on staging. The adapter implements `reset_admins()` as a scoped queryset of eligible system administrators. Active, password-enabled accounts with an email address can proceed if the adapter does not mark them as protected. Scope and protection are checked again during confirmation.
 
-The internal `send_admin_reset_link(user_id)` service issues the link. There is no network operation to issue it in this revision. Integration code must enforce step-up, independent approval, and durable idempotency before calling it. Before hosting the confirmation routes, redact token-bearing reset URLs from proxy and application access logs. Keep the public confirmation endpoint separate from authenticated connector endpoints.
+The internal `send_admin_reset_link(user_id)` service issues the link. The connector worker calls it only for a queued operation. The requesting Codverts Ops service enforces password confirmation and independent approval before submission. Before hosting the confirmation routes, redact token-bearing reset URLs from proxy and application access logs. Keep the public confirmation endpoint separate from authenticated connector endpoints.
+
+
+## Staging reset operations
+
+Apply connector migration `0002_adminresetoperation`. In the isolated test deployment set `enable_reset_operations` to true and provide `reset_keys` using different key IDs and secret values from the discovery keys. Schedule `process_admin_resets` on the POS staging host. It processes at most 25 operations per invocation. Keep the SMTP timeout comfortably below the two-minute receipt uncertainty threshold.
+
+`POST v1/operations` accepts an approved operation UUID, action `send_admin_reset`, and opaque `account_id`. Append the lowercase SHA-256 hex digest of the exact JSON body to the signed message as an eighth newline-separated element. Reusing a UUID with the same target returns the old receipt. Reusing it for another target fails. `GET v1/operations/{id}` uses the write credential and the ordinary GET signature. Every attempt uses a fresh nonce.
+
+The worker rechecks account eligibility before mail delivery, expires queued operations after five minutes, and never reclaims an abandoned send. An uncertain SMTP outcome is reported for review. The `link_sent` receipt means the mail backend accepted the message. It does not attest inbox delivery or a password change. Disabling reset operations stops new submissions and processing.

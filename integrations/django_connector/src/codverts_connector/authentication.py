@@ -16,9 +16,11 @@ NONCE = re.compile(r"[0-9a-f]{32}", re.ASCII)
 SIGNATURE = re.compile(r"[0-9a-f]{64}", re.ASCII)
 
 
-def signature(secret, *, installation, key_id, method, target, timestamp, nonce):
+def signature(secret, *, installation, key_id, method, target, timestamp, nonce, body=None):
     # Each input is constrained by the protocol. The request target includes the encoded query.
     message = "\n".join(("codverts-connector-v1", installation, key_id, method, target, timestamp, nonce))
+    if body is not None:
+        message += "\n" + hashlib.sha256(body).hexdigest()
     return hmac.digest(secret, message.encode("utf-8"), "sha256").hex()
 
 
@@ -28,7 +30,7 @@ def nonce_timestamp(epoch):
     return value if settings.USE_TZ else value.replace(tzinfo=None)
 
 
-def authenticate(request, configuration):
+def authenticate(request, configuration, *, key_group="keys", body=None):
     installation = configuration.get("installation_id", "")
     key_id = request.headers.get("X-Codverts-Key", "")
     timestamp = request.headers.get("X-Codverts-Timestamp", "")
@@ -43,12 +45,12 @@ def authenticate(request, configuration):
     issued = int(timestamp)
     if abs(int(time.time()) - issued) > WINDOW:
         return False
-    configured = configuration.get("keys", {}).get(key_id, "")
+    configured = configuration.get(key_group, {}).get(key_id, "")
     if not isinstance(configured, str) or not SIGNATURE.fullmatch(configured):
         return False
     expected = signature(
         bytes.fromhex(configured), installation=installation, key_id=key_id, method=request.method,
-        target=request.get_full_path(), timestamp=timestamp, nonce=nonce,
+        target=request.get_full_path(), timestamp=timestamp, nonce=nonce, body=body,
     )
     if not hmac.compare_digest(presented, expected):
         return False

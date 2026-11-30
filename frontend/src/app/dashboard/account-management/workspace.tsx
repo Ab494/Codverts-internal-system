@@ -23,6 +23,16 @@ const statusLabels: Record<RequestStatus, string> = {
   rejected: "Rejected",
 };
 
+const executionLabels: Record<string, string> = {
+  queued: "Queued by the deployment",
+  processing: "Deployment is processing the reset",
+  receipt_pending: "Waiting to verify the deployment’s response",
+  link_sent: "Reset email accepted by the deployment’s mail service",
+  target_ineligible: "Deployment blocked the reset for this account",
+  expired: "Reset operation expired",
+  needs_review: "Delivery uncertain. Review before sending another reset.",
+};
+
 export function DeploymentWorkspace({ deployment, operatorId }: { deployment: DeploymentAccess; operatorId: number }) {
   const [view, setView] = useState<"accounts" | "requests">("accounts");
   const [search, setSearch] = useState("");
@@ -193,10 +203,12 @@ function ResetDialog({ dialog, deployment, operatorId, onClose, onSaved }: {
         {dialog.type === "request" && <p className="text-sm text-muted">Another authorized operator must approve this request.</p>}
         {request && <>
           <div><StatusBadge status={request.status} /><p className="mt-2 break-words whitespace-pre-wrap text-sm">{request.reason}</p></div>
-          {request.status === "approved" && <p className="text-sm text-muted">Approval recorded. Remote execution is pending integration.</p>}
+          {request.status === "approved" && <p className="text-sm text-muted">
+            {executionLabels[request.remote_status] || "Approval recorded. Waiting for staging dispatch."}
+          </p>}
           <div><h3 className="font-semibold">History</h3><ul className="mt-1 divide-y divide-line">
             {request.events.map((event) => <li key={event.id} className="py-2 text-sm">
-              <span className="capitalize">{event.action}</span> by {event.actor_name || `operator #${event.actor}`}
+              <span className="capitalize">{event.action.replaceAll("_", " ")}</span> by {event.actor_name || (event.actor ? `operator #${event.actor}` : "System")}
               <span className="block text-xs text-muted">{formatDateTime(event.created_at)}</span>
             </li>)}
           </ul></div>

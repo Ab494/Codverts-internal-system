@@ -28,13 +28,13 @@ A tracked snapshot of Murife `f8c98f5` ran on Python 3.10 with Django 5.2.19 and
 
 Murife's Admins register uses its `is_staff` flag. The pilot targets active `is_staff` accounts in the configured company, with an existing usable password and an email address. Configured recovery accounts and Django superusers remain protected. The isolated confirmation flow uses a Django reset token dedicated to administrator resets and rechecks eligibility at confirmation.
 
-The POS reset service has no network endpoint for issuing links. The Codverts Ops service must enforce deployment scope, fresh step-up authentication and independent approval before invoking a future reset operation. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
+The POS reset operation is opt-in for staging. Codverts Ops rechecks deployment scope and independent approval before first submission, then reconciles by the same operation ID. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
 
 ## Codverts Ops approval workflow
 
 The `admin-reset-requests` API records local requests and independent decisions. Explicit grants are per operator and deployment, with separate request and approve flags. Requesters can read their own requests, and approvers can read requests for deployments they may approve. Each decision records the actor and timestamp. The initiating operator and approver confirm their current Codverts Ops password for the specific action, with a database-backed attempt limit.
 
-The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected or stale targets cannot be requested or approved. Approval records a decision only. Account discovery ingestion is implemented. Remote issuance and reconciliation still need to be wired up. Migration `systems.0005_admin_reset_approvals` was applied locally after verifying the backup at `/tmp/codverts-pre-systems0005-yRuVcXHn.dump`. Django checks passed, no migrations remained pending, and Murife deployment 2 was preserved. The API required authentication and returned no requests to an operator without a deployment grant. Account snapshots and operator grants are still empty.
+The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected or stale targets cannot be requested or approved. Approval records a decision only. Account discovery ingestion is implemented. A staging-only dispatch command and the POS worker now cover issuance and reconciliation after their migrations are applied. Migration `systems.0005_admin_reset_approvals` was applied locally after verifying the backup at `/tmp/codverts-pre-systems0005-yRuVcXHn.dump`. Django checks passed, no migrations remained pending, and Murife deployment 2 was preserved. The API required authentication and returned no requests to an operator without a deployment grant. Account snapshots and operator grants are still empty.
 
 ## Importing trusted account snapshots
 
@@ -51,11 +51,21 @@ The importer accepts public HTTPS destinations on port 443, verifies the remote 
 
 An isolated Django 5.2 Murife checkout with a disposable SQLite database and in-memory email was tested together with the local Codverts Ops approval API. Codverts Ops generated real signed discovery requests, and a test bridge delivered them to Murife's Django request handler. Company scope and recovery-account protection passed. A requester could not approve their own request, and an independent operator approved it with current-password confirmation. The test then passed the approved account ID directly to Murife's local reset service. The synthetic administrator could log in with the new password, the old password was rejected, and the reset link could not be reused. Codverts Ops fixture records were rolled back.
 
-The local bridge replaces the HTTPS transport and the future remote execution worker. This test establishes the discovery, approval and reset behavior on synthetic data, with hosted TLS, real mail delivery, and automated remote execution still pending. The browser workflow was added after this test.
+That initial local bridge replaced the HTTPS transport and handed off to the reset service directly. This test establishes the discovery, approval and reset behavior on synthetic data, with hosted TLS and real mail delivery still pending at that stage. The browser workflow was added after this test.
 
 ## Account Management workspace
 
 The Delivery menu shows Account Management to operators with an explicit deployment grant. The workspace lists only deployments the operator can access and shows the last verified discovery time. Operators can search deployment accounts, request an administrator reset, and review a deployment's reset history. Approvers can approve or reject another operator's request with fresh password confirmation. The workflow shows approval separately from remote execution. A staging grant and a verified account snapshot are needed to exercise the workspace with real accounts.
+
+## Staging dispatch and reconciliation
+
+Apply `systems.0007_admin_reset_dispatch` in Codverts Ops and connector migration `0002_adminresetoperation` on the isolated POS. Configure one staging installation with `CODVERTS_RESET_STAGING_INSTALLATION` and provide its separate operation key through `CODVERTS_RESET_STAGING_SECRET`. Run:
+
+```bash
+./venv/bin/python manage.py dispatch_admin_reset OPERATION_UUID --origin STAGING_HTTPS_ORIGIN --key-id WRITE_KEY_ID
+```
+
+Repeat the command to poll the same operation's receipt. An observed receipt is never replaced with a fresh submission. A lost response is reconciled before a retry. Run `process_admin_resets` on the isolated POS. Approval alone does not submit any reset. The first deployment remains a manual staging dispatch, and the workspace shows remote receipts when available. Isolated verification dropped the submission response after Murife accepted it, reconciled the queued receipt, ran the POS worker twice, and confirmed exactly one in-memory message. The disposable administrator completed the reset, the old password failed, and the link could not be reused. The test bridge used signed HTTP requests with Django's test client in place of real HTTPS transport.
 
 ## Pilot API contract
 

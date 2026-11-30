@@ -40,7 +40,7 @@ class Decision(PasswordConfirmation):
 
 
 class ResetEventSerializer(serializers.ModelSerializer):
-    actor_name = serializers.CharField(source="actor.full_name")
+    actor_name = serializers.CharField(source="actor.full_name", default="")
 
     class Meta:
         model = AdminResetEvent
@@ -52,11 +52,12 @@ class ResetRequestSerializer(serializers.ModelSerializer):
     account_name = serializers.CharField(source="account.display_name")
     requester_name = serializers.CharField(source="requester.full_name")
     events = ResetEventSerializer(many=True)
+    remote_status = serializers.CharField(source="dispatch.remote_status", default="")
 
     class Meta:
         model = AdminResetRequest
         fields = ["id", "deployment", "account", "account_name", "requester", "requester_name", "status", "reason",
-                  "created_at", "decided_by", "decided_at", "events"]
+                  "created_at", "decided_by", "decided_at", "remote_status", "events"]
 
 
 def confirm_password(user, password):
@@ -110,7 +111,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     def get_queryset(self):
         grants = DeploymentAccountGrant.objects.filter(user=self.request.user)
-        return AdminResetRequest.objects.select_related("account", "requester").prefetch_related(
+        return AdminResetRequest.objects.select_related("account", "requester", "dispatch").prefetch_related(
             Prefetch("events", queryset=AdminResetEvent.objects.select_related("actor")),
         ).filter(
             Q(account__deployment_id__in=grants.filter(can_approve=True).values("deployment_id")) |
