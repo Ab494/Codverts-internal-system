@@ -50,24 +50,28 @@ The importer accepts public HTTPS destinations on port 443, verifies the remote 
 ### Enrollment from a release pipeline
 
 Use the existing deployment ID from Systems Registry. Install the connector in
-the target release, configure unique discovery and reset credentials for that
-installation, and inject their secrets into the enrollment job through its
-secret store as `CODVERTS_DISCOVERY_SECRET` and
-`CODVERTS_ENROLLMENT_RESET_SECRET`.
+the target release and provision two unique credentials per installation in the
+release environment's secret store. Register their key IDs and environment
+variable references in the deployment configuration below. Reuse those
+credentials on subsequent releases until they are rotated.
+
+After the target connector and its migrations are live, run this step from
+the Ops backend environment. Inject `CODVERTS_RESET_DEPLOYMENTS_FILE` and
+only the two secret variables referenced by the selected deployment.
 
 ```sh
-./venv/bin/python manage.py sync_managed_accounts DEPLOYMENT_ID \
-  --origin https://hms.hatua.shop/ --installation INSTALLATION_ID \
-  --key-id READ_KEY_ID --reset-key-id WRITE_KEY_ID --check-only
+./venv/bin/python manage.py sync_managed_accounts "$DEPLOYMENT_ID" --configured
 ```
 
-The preflight verifies HTTPS, the connector identity, the direct-reset
+Add `--check-only` to verify without saving the account snapshot. The command
+fails if the origin in the deployment file differs from Systems Registry.
+It verifies HTTPS, the connector identity, the direct-reset
 capability, both credentials and the complete account inventory. The write
-credential is tested by reading a receipt for an unused operation ID. No reset
-operation is created and no enrollment changes are saved in Codverts Ops. Drop
-`--check-only` to enroll or refresh the existing deployment. Rerunning the
-command updates its verified snapshot. Omit `--reset-key-id` to enroll a
-discovery-only connector.
+credential is tested by reading a receipt for an unused operation ID. The
+command changes no passwords. A successful run enrolls or refreshes the same
+deployment. A failed run preserves the last verified snapshot. The manual
+command still accepts the explicit connector options for discovery-only
+deployments and other one-off checks.
 
 Platform administrators can open **Delivery → Account Management → Integration
 settings** and select **Connect system** on an existing deployment. Enter the installation ID,
@@ -198,7 +202,9 @@ store. It contains no secret values.
     "installation_id": "murife-local-stage",
     "mount": "/connect",
     "key_id": "write",
-    "secret_env": "CODVERTS_RESET_SECRET_MURIFE_DEMO"
+    "secret_env": "CODVERTS_RESET_SECRET_MURIFE_DEMO",
+    "discovery_key_id": "read",
+    "discovery_secret_env": "CODVERTS_DISCOVERY_SECRET_MURIFE_DEMO"
   }
 ]
 ```
@@ -209,6 +215,10 @@ the entry to the selected account and its verified binding before changing a
 password. Deployments absent from the file cannot use direct resets. A
 malformed file or misconfigured credential does not fall back to the legacy
 configuration.
+
+The discovery fields are required for the pipeline enrollment command. The API
+and receipt worker use the write credential only, so they do not need the
+discovery secrets injected.
 
 Start the worker with `./venv/bin/python manage.py run_admin_reset_worker`.
 It reads pending direct reset receipts for every configured deployment. The

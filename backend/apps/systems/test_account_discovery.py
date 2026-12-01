@@ -1,4 +1,7 @@
+import json
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from django.core.management import call_command, CommandError
@@ -61,6 +64,49 @@ class ConnectionSecurityTests(SimpleTestCase):
 
 
 class SnapshotTests(TestCase):
+    def test_pipeline_enrolls_only_the_selected_deployment_using_its_own_credentials(self):
+        client = Client.objects.create(name="Fixture")
+        first = Deployment.objects.create(client=client, environment_url="https://first.example.test/")
+        second = Deployment.objects.create(client=client, environment_url="https://second.example.test/")
+        entries = []
+        for label, deployment in (("FIRST", first), ("SECOND", second)):
+            entries.append({
+                "deployment_id": deployment.pk, "origin": deployment.environment_url,
+                "installation_id": label.lower(), "mount": "/connect", "key_id": "write",
+                "secret_env": f"CODVERTS_RESET_SECRET_{label}",
+                "discovery_key_id": "read", "discovery_secret_env": f"CODVERTS_DISCOVERY_SECRET_{label}",
+            })
+        health = {"installation_id": "second", "version": 1,
+                  "capabilities": ["discover_accounts", "admin_reset_eligibility", "set_admin_password"]}
+
+        def get(remote, path, **query):
+            self.assertEqual((remote.host, remote.key_id, remote.secret), ("second.example.test", "read", bytes.fromhex("ab" * 32)))
+            return health if path == "/v1/health" else {"results": [account("1")], "next_cursor": None}
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "reset-deployments.json"
+            path.write_text(json.dumps(entries))
+            with (
+                patch.dict("os.environ", {
+                    "CODVERTS_RESET_DEPLOYMENTS_FILE": str(path),
+                    "CODVERTS_DISCOVERY_SECRET_SECOND": "ab" * 32, "CODVERTS_RESET_SECRET_SECOND": "cd" * 32,
+                }),
+                patch.object(DiscoveryClient, "get", autospec=True, side_effect=get),
+                patch("apps.systems.account_reset_dispatch.ResetConnectorClient.get_receipt", autospec=True, return_value=None) as receipt,
+            ):
+                call_command("sync_managed_accounts", second.pk, configured=True, check_only=True, stdout=StringIO())
+                self.assertFalse(DeploymentAccountDiscoveryState.objects.exists())
+                call_command("sync_managed_accounts", second.pk, configured=True, stdout=StringIO())
+                self.assertEqual(DeploymentAccountDiscoveryState.objects.get().deployment, second)
+                self.assertEqual(ManagedDeploymentAccount.objects.get().deployment, second)
+                writer = receipt.call_args.args[0]
+                self.assertEqual((writer.host, writer.key_id, writer.secret), ("second.example.test", "write", bytes.fromhex("cd" * 32)))
+                second.environment_url = "https://changed.example.test/"
+                second.save(update_fields=["environment_url"])
+                with self.assertRaisesMessage(CommandError, "The configured origin differs from the deployment record."):
+                    call_command("sync_managed_accounts", second.pk, configured=True, stdout=StringIO())
+                self.assertEqual(receipt.call_count, 2)
+
     def test_enrollment_checks_reset_access_and_is_safe_to_repeat(self):
         deployment = Deployment.objects.create(
             client=Client.objects.create(name="Fixture"), environment_url="https://pos.example.test",
