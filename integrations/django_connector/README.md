@@ -23,10 +23,10 @@ python build_legacy_wheel.py --output-dir /tmp/codverts-legacy-wheel
 ```
 
 In the isolated application's existing Django 4.1.5 virtual environment, install
-the exact local wheel and check its dependencies. For connector version 0.1.0:
+the exact local wheel and check its dependencies. For connector version 0.1.1:
 
 ```sh
-python -m pip install --no-index /tmp/codverts-legacy-wheel/codverts_django_connector-0.1.0+legacy.django415-py3-none-any.whl
+python -m pip install --no-index /tmp/codverts-legacy-wheel/codverts_django_connector-0.1.1+legacy.django415-py3-none-any.whl
 python -m pip check
 ```
 

@@ -47,6 +47,28 @@ Once the eligible-admin discovery capability is hosted on a TLS-enabled staging 
 
 The importer accepts public HTTPS destinations on port 443, verifies the remote identity, and records the identity and deployment URL on the first complete run. A failed or incomplete scan preserves the last verified snapshot. A complete scan makes missing accounts ineligible while retaining request history. The manual importer does not connect to loopback staging, and this step has not imported data from Murife. Migration `systems.0006_account_discovery_state` was applied locally after verifying `/tmp/codverts-pre-systems0006-VBy9jWNc.dump`. Django checks passed, no migrations remained pending, and deployment 2 retained its original URL with no connector binding or imported accounts.
 
+### Enrollment from a release pipeline
+
+Use the existing deployment ID from Systems Registry. Install the connector in
+the target release, configure unique discovery and reset credentials for that
+installation, and inject their secrets into the enrollment job through its
+secret store as `CODVERTS_DISCOVERY_SECRET` and
+`CODVERTS_ENROLLMENT_RESET_SECRET`.
+
+```sh
+./venv/bin/python manage.py sync_managed_accounts DEPLOYMENT_ID \
+  --origin https://hms.hatua.shop/ --installation INSTALLATION_ID \
+  --key-id READ_KEY_ID --reset-key-id WRITE_KEY_ID --check-only
+```
+
+The preflight verifies HTTPS, the connector identity, the direct-reset
+capability, both credentials and the complete account inventory. The write
+credential is tested by reading a receipt for an unused operation ID. No reset
+operation is created and no enrollment changes are saved in Codverts Ops. Drop
+`--check-only` to enroll or refresh the existing deployment. Rerunning the
+command updates its verified snapshot. Omit `--reset-key-id` to enroll a
+discovery-only connector.
+
 ## Local cross-application verification
 
 An isolated Django 5.2 Murife checkout with a disposable SQLite database and in-memory email was tested together with the local Codverts Ops approval API. Codverts Ops generated real signed discovery requests, and a test bridge delivered them to Murife's Django request handler. Company scope and recovery-account protection passed. A requester could not approve their own request, and an independent operator approved it with current-password confirmation. The test then passed the approved account ID directly to Murife's local reset service. The synthetic administrator could log in with the new password, the old password was rejected, and the reset link could not be reused. Codverts Ops fixture records were rolled back.

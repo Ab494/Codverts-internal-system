@@ -1,11 +1,13 @@
+from io import StringIO
 from unittest.mock import Mock, patch
 
+from django.core.management import call_command, CommandError
 from django.test import SimpleTestCase, TestCase
 
 from apps.clients.models import Client
 
 from .account_discovery import DiscoveryClient, DiscoveryError, parse_origin, public_addresses, sync_accounts
-from .account_management_models import ManagedDeploymentAccount
+from .account_management_models import DeploymentAccountDiscoveryState, ManagedDeploymentAccount
 from .models import Deployment
 
 
@@ -59,6 +61,41 @@ class ConnectionSecurityTests(SimpleTestCase):
 
 
 class SnapshotTests(TestCase):
+    def test_enrollment_checks_reset_access_and_is_safe_to_repeat(self):
+        deployment = Deployment.objects.create(
+            client=Client.objects.create(name="Fixture"), environment_url="https://pos.example.test",
+        )
+        options = {
+            "origin": deployment.environment_url, "installation": "test-pos",
+            "key_id": "read", "reset_key_id": "write",
+        }
+        health = {"installation_id": "test-pos", "version": 1,
+                  "capabilities": ["discover_accounts", "admin_reset_eligibility", "set_admin_password"]}
+
+        def get(path, **query):
+            return health if path == "/v1/health" else {"results": [account("1")], "next_cursor": None}
+
+        with (
+            patch.dict("os.environ", {"CODVERTS_DISCOVERY_SECRET": "ab" * 32, "CODVERTS_ENROLLMENT_RESET_SECRET": "bc" * 32}),
+            patch.object(DiscoveryClient, "get", side_effect=get),
+            patch("apps.systems.account_reset_dispatch.ResetConnectorClient.get_receipt", return_value=None) as probe,
+        ):
+            output = StringIO()
+            call_command("sync_managed_accounts", deployment.pk, check_only=True, stdout=output, **options)
+            self.assertIn("No enrollment changes saved", output.getvalue())
+            self.assertFalse(DeploymentAccountDiscoveryState.objects.exists())
+            self.assertFalse(ManagedDeploymentAccount.objects.exists())
+            for _ in range(2):
+                call_command("sync_managed_accounts", deployment.pk, stdout=StringIO(), **options)
+            self.assertEqual(probe.call_count, 3)
+            self.assertEqual(DeploymentAccountDiscoveryState.objects.filter(deployment=deployment).count(), 1)
+            self.assertEqual(ManagedDeploymentAccount.objects.filter(deployment=deployment).count(), 1)
+            verified_at = ManagedDeploymentAccount.objects.get(deployment=deployment).verified_at
+            probe.side_effect = DiscoveryError("Write credential rejected.")
+            with self.assertRaisesMessage(CommandError, "Write credential rejected."):
+                call_command("sync_managed_accounts", deployment.pk, stdout=StringIO(), **options)
+            self.assertEqual(ManagedDeploymentAccount.objects.get(deployment=deployment).verified_at, verified_at)
+
     def test_failed_sync_keeps_existing_records_and_complete_sync_disables_missing_targets(self):
         client = Client.objects.create(name="Fixture")
         deployment = Deployment.objects.create(client=client, environment_url="https://pos.example.test")

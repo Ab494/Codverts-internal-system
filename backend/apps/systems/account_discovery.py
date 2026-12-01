@@ -126,6 +126,8 @@ class DiscoveryClient:
             if len(raw) > MAX_RESPONSE:
                 raise DiscoveryError("The connector response exceeded its size limit.")
             result = json.loads(raw)
+        except ssl.SSLCertVerificationError:
+            raise DiscoveryError("The connector TLS certificate could not be verified for the deployment hostname.") from None
         except (OSError, ValueError, http.client.HTTPException):
             raise DiscoveryError("The connector could not be reached securely or returned invalid JSON.") from None
         finally:
@@ -134,7 +136,7 @@ class DiscoveryClient:
             raise DiscoveryError("Invalid connector response.")
         return status, result
 
-    def snapshots(self):
+    def capabilities(self):
         health = self.get("/v1/health")
         capabilities = health.get("capabilities")
         if (
@@ -143,6 +145,10 @@ class DiscoveryClient:
             or not all(capability in capabilities for capability in ("discover_accounts", "admin_reset_eligibility"))
         ):
             raise DiscoveryError("The connector identity, version, or capabilities did not match.")
+        return capabilities
+
+    def snapshots(self):
+        self.capabilities()
         accounts = {}
         cursors = set()
         query = {"limit": 100}
@@ -180,12 +186,14 @@ class DiscoveryClient:
         raise DiscoveryError("The connector exceeded the page limit.")
 
 
-def sync_accounts(deployment, connector):
+def sync_accounts(deployment, connector, *, check_only=False):
     started_at = timezone.now()
     binding = DeploymentAccountDiscoveryState.objects.filter(deployment=deployment).first()
     if binding and (binding.environment_url != deployment.environment_url or binding.installation_id != connector.installation):
         raise DiscoveryError("The deployment is already bound to a different connector identity.")
     observed = connector.snapshots()
+    if check_only:
+        return len(observed)
     with transaction.atomic():
         current = Deployment.objects.select_for_update().get(pk=deployment.pk)
         if current.environment_url != deployment.environment_url or current.status != Deployment.Status.ACTIVE:

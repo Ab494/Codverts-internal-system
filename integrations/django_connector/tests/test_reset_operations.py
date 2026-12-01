@@ -74,6 +74,12 @@ class ResetOperationTests(TestCase):
         AUTH_PASSWORD_VALIDATORS=[{"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"}],
     )
     def test_direct_reset_validates_changes_once_and_sends_no_email(self):
+        health_path = "/v1/health"
+        health = self.client.get(health_path, secure=True, headers=self.headers(
+            health_path, "GET", key="test-key", secret=SECRET,
+        )).json()
+        self.assertIn("set_admin_password", health["capabilities"])
+        self.assertNotIn("send_admin_reset", health["capabilities"])
         operation_id = uuid4()
         self.assertEqual(self.set_password(uuid4(), self.admin, "short").json()["status"], "password_rejected")
         self.assertEqual(

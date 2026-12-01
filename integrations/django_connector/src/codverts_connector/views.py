@@ -6,7 +6,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from .authentication import authenticate, configuration
-from .operations import operations_enabled
+from .operations import email_operations_enabled, operations_enabled
 
 
 def authorized_configuration(request):
@@ -28,7 +28,10 @@ def health(request):
         if callable(getattr(import_string(config["adapter"]), "reset_admins", None)):
             capabilities.append("admin_reset_eligibility")
     if operations_enabled(config):
-        capabilities.append("send_admin_reset")
+        if email_operations_enabled(config):
+            capabilities.append("send_admin_reset")
+        if config.get("enable_direct_password_reset") is True:
+            capabilities.append("set_admin_password")
     return JsonResponse({"installation_id": config["installation_id"], "version": 1, "capabilities": capabilities})
 
 
