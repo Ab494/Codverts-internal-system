@@ -25,6 +25,9 @@ export type ManagedAccount = {
   remote_id: string;
   verified_at: string;
   readiness: "ready" | "protected" | "unavailable" | "not_eligible" | "stale";
+  enabled: boolean;
+  can_manage_access: boolean;
+  pending_access_enabled: boolean | null;
 };
 export type RequestStatus = "authorized" | "awaiting_approval" | "approved" | "rejected";
 export type ResetRequest = {
@@ -91,5 +94,12 @@ export async function fetchResetHistory(page: number, search: string, outcome: s
 export async function requestReset(account: number, reason: string, key: string, password: string, newPassword: string, rotationOnly = false) {
   return (await apiClient.post<ResetRequest>("/admin-reset-requests/", {
     account, reason, idempotency_key: key, current_password: password, new_password: newPassword, rotation_only: rotationOnly,
+  })).data;
+}
+
+export async function changeStaffAccess(deployment: number, account: number, operationId: string, enabled: boolean,
+  reason: string, password: string) {
+  return (await apiClient.post<{ id: string; outcome: string }>(`/account-management/${deployment}/staff-access/`, {
+    account, operation_id: operationId, enabled, reason: reason || undefined, current_password: password,
   })).data;
 }

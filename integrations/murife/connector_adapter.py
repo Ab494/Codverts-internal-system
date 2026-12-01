@@ -46,6 +46,10 @@ class MurifeAccountAdapter:
             or self.rotation_user_id in self.protected_ids
         ):
             raise ImproperlyConfigured("The rotation super-admin must have an ID distinct from protected accounts.")
+        staff = config.get("managed_staff_ids", [])
+        if not isinstance(staff, (list, tuple)) or any(type(user_id) is not int or user_id < 1 for user_id in staff):
+            raise ImproperlyConfigured("Managed staff accounts must be specified by positive account IDs.")
+        self.managed_staff_ids = frozenset(staff) - self.protected_ids
 
     def accounts(self):
         users = get_user_model().objects.filter(company_id=self.company_id)
@@ -56,6 +60,11 @@ class MurifeAccountAdapter:
         if self.rotation_user_id is None:
             return staff.filter(is_superuser=False)
         return staff.filter(pk=self.rotation_user_id, email__iexact=ROTATION_EMAIL, is_superuser=True)
+
+    def staff_access_accounts(self):
+        return get_user_model().objects.filter(
+            company_id=self.company_id, pk__in=self.managed_staff_ids, is_staff=True, is_superuser=False,
+        ).exclude(email__iexact=ROTATION_EMAIL).exclude(pk=self.rotation_user_id)
 
     def search(self, queryset, search):
         for term in search.split():

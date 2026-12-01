@@ -2,10 +2,14 @@ import json
 import time
 from uuid import UUID
 
+from django.apps import apps
+from django.conf import settings
+from django.contrib.auth import SESSION_KEY
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import JsonResponse, UnreadablePostError
+from django.utils import timezone
 from django.utils.module_loading import import_string
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
@@ -20,6 +24,11 @@ from .models import AdminResetOperation
 MAX_BODY_BYTES = 4096
 MAX_QUEUE_AGE = 300
 UNCERTAIN_AFTER = 120
+STAFF_RESULTS = {
+    False: ("access_suspended", "suspend_ineligible"),
+    True: ("access_restored", "restore_ineligible"),
+}
+STAFF_STATES = set().union(*STAFF_RESULTS.values())
 
 
 def receipt(operation):
@@ -36,7 +45,7 @@ def operations_enabled(config):
     reset_keys = config.get("reset_keys")
     read_keys = config.get("keys", {})
     return bool(
-        (config.get("enable_direct_password_reset") is True or email_operations_enabled(config))
+        (config.get("enable_direct_password_reset") is True or email_operations_enabled(config) or staff_operations_enabled(config))
         and adapter and callable(getattr(import_string(adapter), "reset_admins", None))
         and isinstance(reset_keys, dict) and reset_keys
         and not reset_keys.keys() & read_keys.keys()
@@ -46,6 +55,15 @@ def operations_enabled(config):
 
 def email_operations_enabled(config):
     return config.get("enable_reset_operations") is True and bool(config.get("reset_origin"))
+
+
+def staff_operations_enabled(config):
+    return (
+        config.get("enable_staff_access") is True and bool(config.get("adapter"))
+        and apps.is_installed("django.contrib.sessions")
+        and settings.SESSION_ENGINE == "django.contrib.sessions.backends.db"
+        and callable(getattr(import_string(config["adapter"]), "staff_access_accounts", None))
+    )
 
 
 @csrf_exempt
@@ -72,10 +90,15 @@ def submit(request):
         if not isinstance(payload, dict):
             raise ValueError
         direct = payload.get("action") == "set_admin_password"
+        staff_access = payload.get("action") == "set_staff_access"
         expected = {"id", "action", "account_id"}
         if direct:
             expected.add("password")
             if config.get("enable_direct_password_reset") is not True:
+                return JsonResponse({"code": "unauthorized"}, status=401)
+        elif staff_access:
+            expected.add("enabled")
+            if not staff_operations_enabled(config):
                 return JsonResponse({"code": "unauthorized"}, status=401)
         elif not email_operations_enabled(config):
             return JsonResponse({"code": "unauthorized"}, status=401)
@@ -84,7 +107,7 @@ def submit(request):
         operation_id = UUID(payload["id"])
         remote_id = payload["account_id"]
         if (
-            (not direct and payload["action"] != "send_admin_reset") or not isinstance(remote_id, str)
+            (not (direct or staff_access) and payload["action"] != "send_admin_reset") or not isinstance(remote_id, str)
             or not 1 <= len(remote_id) <= 255 or any(ord(char) < 32 for char in remote_id)
         ):
             raise ValueError
@@ -92,6 +115,10 @@ def submit(request):
         return JsonResponse({"code": "invalid_request"}, status=400)
 
     operations = AdminResetOperation.objects.filter(installation_id=config["installation_id"])
+    if staff_access:
+        if type(payload["enabled"]) is not bool:
+            return JsonResponse({"code": "invalid_request"}, status=400)
+        return set_staff_access(operations, config, operation_id, remote_id, payload["enabled"])
     if direct:
         password = payload["password"]
         if (not isinstance(password, str) or not 1 <= len(password) <= 256
@@ -100,7 +127,7 @@ def submit(request):
         return set_admin_password(operations, config["installation_id"], operation_id, remote_id, password)
     existing = operations.filter(operation_id=operation_id).first()
     if existing is not None:
-        if existing.remote_id != remote_id:
+        if existing.remote_id != remote_id or existing.status in STAFF_STATES:
             return JsonResponse({"code": "operation_conflict"}, status=409)
         return JsonResponse(receipt(existing))
     eligible = eligible_admin(remote_id) is not None
@@ -112,7 +139,7 @@ def submit(request):
             "created_epoch": int(time.time()),
         },
     )
-    if operation.remote_id != remote_id:
+    if operation.remote_id != remote_id or operation.status in STAFF_STATES:
         return JsonResponse({"code": "operation_conflict"}, status=409)
     return JsonResponse(receipt(operation), status=202 if created and eligible else 200)
 
@@ -125,7 +152,7 @@ def set_admin_password(operations, installation_id, operation_id, remote_id, pas
         "installation_id": installation_id, "remote_id": remote_id,
         "status": AdminResetOperation.Status.PASSWORD_REJECTED, "created_epoch": now, "finished_epoch": now,
     })
-    if operation.remote_id != remote_id:
+    if operation.remote_id != remote_id or operation.status in STAFF_STATES:
         return JsonResponse({"code": "operation_conflict"}, status=409)
     if created:
         user = eligible_admin(remote_id, lock=True)
@@ -139,6 +166,40 @@ def set_admin_password(operations, installation_id, operation_id, remote_id, pas
             user.set_password(password)
             user.save(update_fields=["password"])
             operation.status = AdminResetOperation.Status.PASSWORD_CHANGED
+        operation.save(update_fields=["status"])
+    return JsonResponse(receipt(operation))
+
+
+@transaction.atomic
+def set_staff_access(operations, config, operation_id, remote_id, enabled):
+    from django.contrib.sessions.models import Session
+
+    success, ineligible = STAFF_RESULTS[enabled]
+    now = int(time.time())
+    operation, created = operations.get_or_create(operation_id=operation_id, defaults={
+        "installation_id": config["installation_id"], "remote_id": remote_id,
+        "status": ineligible, "created_epoch": now, "finished_epoch": now,
+    })
+    if operation.remote_id != remote_id or operation.status not in (success, ineligible):
+        return JsonResponse({"code": "operation_conflict"}, status=409)
+    if not created:
+        return JsonResponse(receipt(operation))
+    adapter = import_string(config["adapter"])()
+    try:
+        account = adapter.staff_access_accounts().select_for_update().filter(pk=remote_id).first()
+    except (ValidationError, ValueError, TypeError):
+        account = None
+    if account and not account.is_superuser and not adapter.is_protected(account):
+        # Remove existing database sessions before restoring access as well.
+        sessions = [
+            session.session_key
+            for session in Session.objects.filter(expire_date__gt=timezone.now()).iterator()
+            if session.get_decoded().get(SESSION_KEY) == str(account.pk)
+        ]
+        Session.objects.filter(session_key__in=sessions).delete()
+        account.is_active = enabled
+        account.save(update_fields=["is_active"])
+        operation.status = success
         operation.save(update_fields=["status"])
     return JsonResponse(receipt(operation))
 

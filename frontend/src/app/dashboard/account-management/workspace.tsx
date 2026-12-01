@@ -14,6 +14,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchManagedAccounts, fetchResetRequests, requestReset, type DeploymentAccess, type ManagedAccount, type RequestStatus, type ResetRequest } from "@/lib/account-management-api";
 import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
+import { StaffAccessDialog } from "./staff-access-dialog";
 
 type Dialog =
   | { type: "request"; account: ManagedAccount; key: string; rotationOnly?: boolean }
@@ -56,6 +57,7 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
   const [accountPage, setAccountPage] = useState(1);
   const [requestPage, setRequestPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog>();
+  const [staffAccess, setStaffAccess] = useState<ManagedAccount>();
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
@@ -125,12 +127,16 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
                       : "You don’t have reset permission for this deployment.";
                     return <tr key={account.id}>
                       <td className="p-3"><p className="font-semibold">{account.display_name}</p><p className="text-xs text-muted">ID {account.remote_id}</p></td>
-                      <td className="p-3"><StatusBadge status={account.readiness} /></td>
+                      <td className="p-3"><StatusBadge status={account.can_manage_access && !account.enabled ? "suspended" : account.readiness} /></td>
                       <td className="whitespace-nowrap p-3">{formatDateTime(account.verified_at)}</td>
                       <td className="p-3">
                         <Button size="sm" variant="secondary" disabled={!!unavailable}
                           aria-label={`Reset password for ${account.display_name}`}
                           onClick={() => setDialog({ type: "request", account, key: crypto.randomUUID() })}>Reset password</Button>
+                        {account.can_manage_access && <Button size="sm" variant="secondary" className="ml-2"
+                          onClick={() => setStaffAccess(account)}>
+                          {account.pending_access_enabled != null ? "Check access change" : account.enabled ? "Suspend access" : "Restore access"}
+                        </Button>}
                         {unavailable && <p className="mt-1 text-xs text-muted">{unavailable}</p>}
                       </td>
                     </tr>;
@@ -183,6 +189,16 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
       {dialog && <ResetDialog dialog={currentRequest ? { type: "review", request: currentRequest } : dialog}
         deployment={deployment}
         onClose={() => setDialog(undefined)} onSaved={saved} />}
+      {staffAccess && <StaffAccessDialog account={staffAccess} deployment={deployment.id}
+        onClose={() => {
+          setStaffAccess(undefined);
+          void cache.invalidateQueries({ queryKey: ["account-management", "accounts", operatorId, deployment.id] });
+        }}
+        onComplete={(message) => {
+          setStaffAccess(undefined);
+          setNotice(message);
+          void cache.invalidateQueries({ queryKey: ["account-management", "accounts", operatorId, deployment.id] });
+        }} />}
     </div>
   );
 }

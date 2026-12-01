@@ -18,6 +18,10 @@ from .account_reset_queue import StagingResetScope
 DIRECT_RESULTS = {"password_changed", "password_rejected", "target_ineligible"}
 TERMINAL = DIRECT_RESULTS | {"link_sent", "expired"}
 REMOTE_STATES = TERMINAL | {"queued", "processing", "needs_review"}
+STAFF_OUTCOMES = {
+    True: {"access_restored", "restore_ineligible"},
+    False: {"access_suspended", "suspend_ineligible"},
+}
 NO_RESUBMIT = {"queued", "processing", "needs_review", "blocked"}
 
 
@@ -30,13 +34,13 @@ class ApprovalExpired(DispatchBlocked):
 
 
 class ResetConnectorClient(DiscoveryClient):
-    def get_receipt(self, operation_id):
+    def get_receipt(self, operation_id, *, states=REMOTE_STATES):
         status, response = self.request("GET", f"/v1/operations/{operation_id}", accepted_statuses=(200, 404))
         if status == 404:
             if response == {"code": "operation_not_found"}:
                 return None
             raise DiscoveryError("The connector did not confirm that the operation was missing.")
-        return self.validate_receipt(operation_id, response)
+        return self.validate_receipt(operation_id, response, states=states)
 
     def submit(self, operation_id, remote_id):
         body = json.dumps({"id": str(operation_id), "action": "send_admin_reset", "account_id": remote_id},
@@ -44,11 +48,18 @@ class ResetConnectorClient(DiscoveryClient):
         _, response = self.request("POST", "/v1/operations", body=body, accepted_statuses=(200, 202))
         return self.validate_receipt(operation_id, response)
 
-    def validate_receipt(self, operation_id, value):
+    def validate_receipt(self, operation_id, value, *, states=REMOTE_STATES):
         state = value.get("status")
-        if value.get("id") != str(operation_id) or not isinstance(state, str) or state not in REMOTE_STATES:
+        if value.get("id") != str(operation_id) or not isinstance(state, str) or state not in states:
             raise DiscoveryError("The connector returned an invalid operation receipt.")
         return state
+
+    def set_staff_access(self, operation_id, remote_id, enabled):
+        body = json.dumps({
+            "id": str(operation_id), "action": "set_staff_access", "account_id": remote_id, "enabled": enabled,
+        }, separators=(",", ":")).encode("utf-8")
+        _, value = self.request("POST", "/v1/operations", body=body, accepted_statuses=(200,))
+        return self.validate_receipt(operation_id, value, states=STAFF_OUTCOMES[enabled])
 
     @sensitive_variables("password", "body")
     def set_password(self, operation_id, remote_id, password):

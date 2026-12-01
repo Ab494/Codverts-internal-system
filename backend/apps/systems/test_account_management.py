@@ -21,6 +21,7 @@ from apps.clients.models import Client
 from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management_models import (
     AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
+    StaffAccessOperation,
 )
 from .account_reset_dispatch import ResetConnectorClient, dispatch_reset
 from .account_reset_queue import StagingResetScope
@@ -219,6 +220,38 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(row["environment_url"], self.deployment.environment_url)
         self.assertEqual(row["deployment_name"], self.deployment.client.name)
         self.assertEqual(row["remote_status"], "password_changed")
+
+    def test_staff_access_rechecks_a_lost_receipt_without_repeating_the_change(self):
+        url = reverse("account-management-staff-access", args=[self.deployment.pk])
+        body = {"account": self.account.pk, "operation_id": str(uuid4()), "enabled": False,
+                "reason": "Offboarding fixture", "current_password": "fixture-outside-password"}
+        self.client.force_authenticate(self.requester)
+        self.assertEqual(self.client.post(url, body, format="json").status_code, 403)
+        role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
+        self.outsider.roles.add(role)
+        self.client.force_authenticate(self.outsider)
+        self.account.can_manage_staff_access = True
+        self.account.is_rotation_account = True
+        self.account.save(update_fields=["can_manage_staff_access", "is_rotation_account"])
+        connector = Mock(installation="first-pos")
+        connector.set_staff_access.side_effect = DiscoveryError("Connection lost")
+        connector.get_receipt.return_value = "access_suspended"
+        with patch("apps.systems.staff_access.direct_reset_client", return_value=connector):
+            self.assertEqual(self.client.post(url, body, format="json").status_code, 400)
+            connector.set_staff_access.assert_not_called()
+            self.account.is_rotation_account = False
+            self.account.save(update_fields=["is_rotation_account"])
+            result = self.client.post(url, body, format="json")
+            self.assertEqual(result.status_code, 200, result.data)
+            self.assertEqual(result.data["outcome"], "pending")
+            result = self.client.post(url, {**body, "operation_id": str(uuid4())}, format="json")
+            self.assertEqual(result.data["outcome"], "access_suspended")
+            connector.set_staff_access.assert_called_once()
+            connector.get_receipt.assert_called_once()
+        self.account.refresh_from_db()
+        self.assertFalse(self.account.enabled)
+        self.assertEqual(StaffAccessOperation.objects.count(), 1)
+        self.assertEqual(AuditLog.objects.filter(model_label="systems.StaffAccessOperation").count(), 2)
 
     def test_enrollment_requires_platform_admin_and_saves_audited_snapshot_only_after_preflight(self):
         deployment = self.other_account.deployment

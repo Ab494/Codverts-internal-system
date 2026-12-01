@@ -16,6 +16,10 @@ class AdminResetOperation(models.Model):
         TARGET_INELIGIBLE = "target_ineligible", "Target ineligible"
         EXPIRED = "expired", "Expired"
         NEEDS_REVIEW = "needs_review", "Needs review"
+        ACCESS_SUSPENDED = "access_suspended", "Access suspended"
+        ACCESS_RESTORED = "access_restored", "Access restored"
+        SUSPEND_INELIGIBLE = "suspend_ineligible", "Account cannot be suspended"
+        RESTORE_INELIGIBLE = "restore_ineligible", "Account cannot be restored"
 
     installation_id = models.CharField(max_length=80)
     operation_id = models.UUIDField()

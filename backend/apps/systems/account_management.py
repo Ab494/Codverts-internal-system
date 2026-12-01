@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, Exists, F, Max, OuterRef, Prefetch, Q, Value
+from django.db.models import Count, Exists, F, Max, OuterRef, Prefetch, Q, Subquery, Value
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -20,6 +20,7 @@ from .account_discovery import DiscoveryError
 from .account_management_models import (
     AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest,
     DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
+    StaffAccessOperation,
 )
 from .account_reset_config import configured_reset_deployments
 from .account_reset_queue import StagingResetScope, enqueue_staging_reset
@@ -280,10 +281,25 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
 class ManagedAccountSerializer(serializers.ModelSerializer):
     readiness = serializers.SerializerMethodField()
+    can_manage_access = serializers.SerializerMethodField()
+    pending_access_enabled = serializers.SerializerMethodField()
 
     class Meta:
         model = ManagedDeploymentAccount
-        fields = ["id", "display_name", "remote_id", "verified_at", "readiness"]
+        fields = ["id", "display_name", "remote_id", "verified_at", "readiness", "enabled",
+                  "can_manage_access", "pending_access_enabled"]
+
+    def get_can_manage_access(self, account):
+        return (
+            self.context.get("manage_access", False) and (
+                getattr(account, "pending_access", None) is not None
+                or (account.can_manage_staff_access and not account.protected and not account.is_rotation_account
+                    and account.verified_at >= self.context["stale_before"])
+            )
+        )
+
+    def get_pending_access_enabled(self, account):
+        return getattr(account, "pending_access", None) if self.context.get("manage_access", False) else None
 
     def get_readiness(self, account):
         if account.protected:
@@ -328,6 +344,13 @@ class ConnectorEnrollment(PasswordConfirmation):
         if bool(attrs.get("reset_key_id")) != bool(attrs.get("reset_secret")):
             raise serializers.ValidationError("Enter both the reset key ID and reset secret to verify password resets.")
         return attrs
+
+
+class StaffAccessChange(PasswordConfirmation):
+    account = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
+    operation_id = serializers.UUIDField()
+    enabled = serializers.BooleanField()
+    reason = serializers.CharField(max_length=500, default="")
 
 
 def operator_deployments(user):
@@ -490,10 +513,33 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             deployment=deployment, deployment__status=Deployment.Status.ACTIVE,
             deployment__deploymentaccountdiscoverystate__environment_url=deployment.environment_url,
         ).order_by("display_name", "pk")
+        manage_access = has_full_account_access(request.user)
+        if manage_access:
+            queryset = queryset.annotate(pending_access=Subquery(StaffAccessOperation.objects.filter(
+                account_id=OuterRef("pk"), outcome="pending",
+            ).order_by("created_at").values("enabled")[:1]))
         search = serializer.validated_data.get("search")
         if search:
             queryset = queryset.filter(Q(display_name__icontains=search) | Q(remote_id__icontains=search))
         page = self.paginate_queryset(queryset)
         return self.get_paginated_response(ManagedAccountSerializer(
-            page, many=True, context={"stale_before": timezone.now() - timedelta(hours=1)},
+            page, many=True, context={
+                "stale_before": timezone.now() - timedelta(hours=1),
+                "manage_access": manage_access,
+            },
         ).data)
+
+    @action(detail=True, methods=["post"], url_path="staff-access")
+    @sensitive_variables("request", "serializer", "values")
+    def staff_access(self, request, pk=None):
+        from .staff_access import change_staff_access
+
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can change staff access.")
+        deployment = get_object_or_404(Deployment, pk=pk, status=Deployment.Status.ACTIVE)
+        serializer = StaffAccessChange(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        confirm_password(request.user, values.pop("current_password"))
+        operation = change_staff_access(deployment, request.user, **values)
+        return Response({"id": operation.pk, "outcome": operation.outcome})

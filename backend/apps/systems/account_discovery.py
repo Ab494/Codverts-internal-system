@@ -24,6 +24,10 @@ class DiscoveryError(Exception):
     pass
 
 
+class ConnectorAuthorizationError(DiscoveryError):
+    pass
+
+
 IDENTIFIER = re.compile(r"[A-Za-z0-9_-]{1,80}", re.ASCII)
 MOUNT = re.compile(r"(?:/[A-Za-z0-9_-]+)+", re.ASCII)
 MAX_RESPONSE = 256 * 1024
@@ -123,7 +127,7 @@ class DiscoveryClient:
             connection.request(method, target, body=body, headers=headers)
             response = connection.getresponse()
             if response.status in (401, 403):
-                raise DiscoveryError("The connector rejected the credential. Check the key ID and secret.")
+                raise ConnectorAuthorizationError("The connector rejected the credential. Check the key ID and secret.")
             if response.status == 404 and 404 not in accepted_statuses:
                 raise DiscoveryError("The connector route was not found. Check its installation and mount path.")
             if response.status not in accepted_statuses or response.headers.get_content_type() != "application/json":
@@ -171,6 +175,7 @@ class DiscoveryClient:
                 remote_id = record.get("id")
                 display_name = record.get("display_name")
                 rotation_account = record.get("is_rotation_account", False)
+                staff_access = record.get("can_manage_staff_access", False)
                 flags = ("eligible_admin", "protected")
                 if (
                     not isinstance(remote_id, str) or not 1 <= len(remote_id) <= 255
@@ -178,6 +183,7 @@ class DiscoveryClient:
                     or record.get("status") not in ("active", "suspended")
                     or any(type(record.get(flag)) is not bool for flag in flags)
                     or type(rotation_account) is not bool
+                    or type(staff_access) is not bool
                     or any(ord(character) < 32 for character in remote_id + display_name)
                 ):
                     raise DiscoveryError("Invalid or duplicate connector account.")
@@ -190,6 +196,7 @@ class DiscoveryClient:
                     "enabled": record["status"] == "active",
                     "eligible_admin": record["eligible_admin"], "protected": record["protected"],
                     "is_rotation_account": rotation_account,
+                    "can_manage_staff_access": staff_access and not rotation_account and not record["protected"],
                 }
             cursor = page["next_cursor"]
             if cursor is None:
@@ -228,10 +235,11 @@ def sync_accounts(deployment, connector, *, check_only=False, actor=None):
         for remote_id, fields in observed.items():
             ManagedDeploymentAccount.objects.update_or_create(
                 deployment=current, remote_id=remote_id,
-                defaults={"is_rotation_account": False, **fields, "verified_at": started_at},
+                defaults={"is_rotation_account": False, "can_manage_staff_access": False, **fields, "verified_at": started_at},
             )
         existing.exclude(remote_id__in=observed).update(
-            enabled=False, eligible_admin=False, protected=True, is_rotation_account=False, verified_at=started_at,
+            enabled=False, eligible_admin=False, protected=True, is_rotation_account=False,
+            can_manage_staff_access=False, verified_at=started_at,
         )
         if actor is not None:
             AuditLog.objects.create(

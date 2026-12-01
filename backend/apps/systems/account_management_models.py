@@ -22,6 +22,7 @@ class ManagedDeploymentAccount(models.Model):
     eligible_admin = models.BooleanField(default=False)
     protected = models.BooleanField(default=True)
     is_rotation_account = models.BooleanField(db_default=False)
+    can_manage_staff_access = models.BooleanField(db_default=False)
     verified_at = models.DateTimeField()
 
     class Meta:
@@ -82,4 +83,17 @@ class AdminResetDispatch(models.Model):
     checked_at = models.DateTimeField(null=True)
     next_attempt_at = models.DateTimeField(null=True, db_index=True)
     lease_token = models.UUIDField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class StaffAccessOperation(models.Model):
+    id = models.UUIDField(primary_key=True)
+    account = models.ForeignKey(ManagedDeploymentAccount, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    enabled = models.BooleanField()
+    reason = models.CharField(max_length=500)
+    environment_url = models.URLField()
+    installation_id = models.CharField(max_length=80)
+    remote_id = models.CharField(max_length=255)
+    outcome = models.CharField(max_length=24, default="pending")
     created_at = models.DateTimeField(auto_now_add=True)

@@ -12,13 +12,18 @@ from codverts_connector.authentication import signature
 from codverts_connector.models import AdminResetOperation
 
 from .client import ConnectorTestClient
-from .test_connector import CONFIG, SECRET
+from .test_connector import CONFIG, SECRET, TestAdapter
 
 
 RESET_SECRET = "ab" * 32
 RESET_CONFIG = {**CONFIG, "reset_origin": "https://pos.example.test", "enable_reset_operations": True,
                 "reset_keys": {"reset-key": RESET_SECRET}}
 ENDPOINT = "/v1/operations"
+
+
+class StaffAccessAdapter(TestAdapter):
+    def staff_access_accounts(self):
+        return self.accounts().filter(username__in=["admin", "emergency"])
 
 
 @override_settings(CODVERTS_CONNECTOR=RESET_CONFIG, PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -68,6 +73,38 @@ class ResetOperationTests(TestCase):
     def test_direct_password_change_requires_opt_in(self):
         self.assertEqual(self.set_password(uuid4(), self.admin, "fixture-new-password").status_code, 401)
         self.assertFalse(AdminResetOperation.objects.exists())
+
+    @override_settings(
+        CODVERTS_CONNECTOR={**RESET_CONFIG, "adapter": "tests.test_reset_operations.StaffAccessAdapter",
+                           "enable_staff_access": True},
+        MIDDLEWARE=[
+            "django.contrib.sessions.middleware.SessionMiddleware",
+            "django.contrib.auth.middleware.AuthenticationMiddleware",
+        ],
+    )
+    def test_suspend_revokes_sessions_restore_does_not_revive_them_and_recovery_is_blocked(self):
+        operator = Client()
+        self.assertTrue(operator.login(username="admin", password="fixture-password"))
+        self.assertTrue(operator.get("/session-status/", secure=True).json()["authenticated"])
+
+        def change(account, enabled, operation_id):
+            body = json.dumps({"id": str(operation_id), "account_id": str(account.pk),
+                               "action": "set_staff_access", "enabled": enabled}).encode()
+            return self.client.post(
+                ENDPOINT, body, content_type="application/json", secure=True,
+                headers=self.headers(ENDPOINT, "POST", body=body),
+            )
+
+        self.assertEqual(change(self.protected, False, uuid4()).json()["status"], "suspend_ineligible")
+        operation = uuid4()
+        self.assertEqual(change(self.admin, False, operation).json()["status"], "access_suspended")
+        self.assertEqual(change(self.admin, True, operation).status_code, 409)
+        self.assertFalse(operator.login(username="admin", password="fixture-password"))
+        self.assertEqual(change(self.admin, True, uuid4()).json()["status"], "access_restored")
+        self.assertFalse(operator.get("/session-status/", secure=True).json()["authenticated"])
+        self.assertTrue(operator.login(username="admin", password="fixture-password"))
+        self.assertEqual(change(self.admin, False, operation).json()["status"], "access_suspended")
+        self.assertTrue(operator.get("/session-status/", secure=True).json()["authenticated"])
 
     @override_settings(
         CODVERTS_CONNECTOR={**RESET_CONFIG, "enable_direct_password_reset": True, "enable_reset_operations": False},

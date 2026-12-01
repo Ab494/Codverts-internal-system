@@ -6,7 +6,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from .authentication import authenticate, configuration
-from .operations import email_operations_enabled, operations_enabled
+from .operations import email_operations_enabled, operations_enabled, staff_operations_enabled
 
 
 def authorized_configuration(request):
@@ -32,6 +32,8 @@ def health(request):
             capabilities.append("send_admin_reset")
         if config.get("enable_direct_password_reset") is True:
             capabilities.append("set_admin_password")
+        if staff_operations_enabled(config):
+            capabilities.append("set_staff_access")
     return JsonResponse({"installation_id": config["installation_id"], "version": 1, "capabilities": capabilities})
 
 
@@ -73,6 +75,11 @@ def accounts(request):
     results = []
     rotation_identity = getattr(adapter, "is_rotation_account", None)
     direct_rotation = config.get("enable_direct_password_reset") is True and operations_enabled(config)
+    staff_ids = set()
+    if staff_operations_enabled(config) and operations_enabled(config):
+        staff_ids = set(adapter.staff_access_accounts().filter(
+            pk__in=[user.pk for user in users[:limit]], is_superuser=False,
+        ).values_list("pk", flat=True))
     for user in users[:limit]:
         protected = bool(adapter.is_protected(user))
         rotation_account = callable(rotation_identity) and bool(rotation_identity(user))
@@ -84,6 +91,7 @@ def accounts(request):
             "privileged": bool(adapter.is_privileged(user)),
             "protected": protected,
             "is_rotation_account": rotation_account,
+            "can_manage_staff_access": not protected and not rotation_account and user.pk in staff_ids,
             "eligible_admin": (
                 not protected and user.pk in eligible_ids and bool(user.email) and user.has_usable_password()
                 and (not rotation_account or direct_rotation)
