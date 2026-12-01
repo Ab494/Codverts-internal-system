@@ -49,11 +49,7 @@ const resetUnavailable: Record<ManagedAccount["readiness"], string> = {
   stale: "Refresh the account from the connected system first.",
 };
 
-export function DeploymentWorkspace({ deployment, operatorId, onConnectionSettings }: {
-  deployment: DeploymentAccess;
-  operatorId: number;
-  onConnectionSettings?: () => void;
-}) {
+export function DeploymentWorkspace({ deployment, operatorId }: { deployment: DeploymentAccess; operatorId: number }) {
   const [view, setView] = useState<"accounts" | "requests">("accounts");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<RequestStatus | "">("");
@@ -95,11 +91,8 @@ export function DeploymentWorkspace({ deployment, operatorId, onConnectionSettin
           <h2 className="font-semibold">{deployment.name}</h2>
           <p className="break-all text-sm text-muted">{deployment.environment_url || "Unconfigured environment"}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="text-sm"><StatusBadge status={deployment.verification} />
-            {deployment.last_verified_at && <p className="mt-1 text-xs text-muted">Last verified {formatDateTime(deployment.last_verified_at)}</p>}
-          </div>
-          {onConnectionSettings && <Button size="sm" variant="secondary" onClick={onConnectionSettings}>Connection settings</Button>}
+        <div className="text-sm"><StatusBadge status={deployment.verification} />
+          {deployment.last_verified_at && <p className="mt-1 text-xs text-muted">Last verified {formatDateTime(deployment.last_verified_at)}</p>}
         </div>
       </Card>
       {notice && <p role="status" className="text-sm text-green-800">{notice}</p>}
@@ -116,7 +109,7 @@ export function DeploymentWorkspace({ deployment, operatorId, onConnectionSettin
             <Input type="search" aria-label="Search accounts" placeholder="Search accounts…" maxLength={150} className="max-w-xs"
               value={search} onChange={(event) => { setSearch(event.target.value); setAccountPage(1); }} />
           </div>
-          {deployment.verification === "unverified" && <p className="text-sm text-muted">Connect this deployment and verify its accounts to enable password resets.</p>}
+          {deployment.verification === "unverified" && <p className="text-sm text-muted">A platform administrator needs to connect this deployment before you can reset passwords.</p>}
           {deployment.verification === "unavailable" && <p className="text-sm text-muted">This deployment is unavailable.</p>}
           {accounts.isPending && <p role="status">Loading accounts…</p>}
           {accounts.isError && <p role="alert">Couldn’t load accounts. <Button size="sm" onClick={() => void accounts.refetch()}>Retry</Button></p>}

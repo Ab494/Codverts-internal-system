@@ -112,11 +112,11 @@ class AdminResetWorkflowTests(APITestCase):
         overview = reverse("account-management-overview")
         listing = reverse("account-management-list")
         accounts = reverse("account-management-accounts", args=[self.deployment.pk])
-        self.assertEqual(self.client.get(context).data, {"has_access": False})
+        self.assertEqual(self.client.get(context).data, {"has_access": False, "can_manage_connectors": False})
         self.assertEqual(self.client.get(listing).data["count"], 0)
         self.assertEqual(self.client.get(accounts).status_code, 404)
         self.client.force_authenticate(self.requester)
-        self.assertEqual(self.client.get(context).data, {"has_access": True})
+        self.assertEqual(self.client.get(context).data, {"has_access": True, "can_manage_connectors": False})
         counts = self.client.get(overview)
         self.assertEqual(counts.data, {"total": 1, "verified": 1, "needs_verification": 0})
         self.assertEqual(self.client.get(listing, {"search": "two.example.test"}).data["count"], 0)
@@ -140,7 +140,9 @@ class AdminResetWorkflowTests(APITestCase):
         for operator in (self.outsider, superuser):
             with self.subTest(operator=operator.pk):
                 self.client.force_authenticate(operator)
-                self.assertEqual(self.client.get(reverse("account-management-context")).data, {"has_access": True})
+                self.assertEqual(self.client.get(reverse("account-management-context")).data, {
+                    "has_access": True, "can_manage_connectors": True,
+                })
                 deployments = self.client.get(reverse("account-management-list")).data["results"]
                 self.assertEqual({entry["id"] for entry in deployments}, {
                     self.deployment.pk, self.other_account.deployment_id,

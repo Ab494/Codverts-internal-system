@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Settings } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,9 +28,11 @@ export default function AccountManagementPage() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DeploymentAccess>();
   const [connecting, setConnecting] = useState<DeploymentAccess>();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
+  const inSettings = settingsOpen && !!access.data?.can_manage_connectors;
   const deployments = useQuery({
     queryKey: ["account-management", "deployments", me?.id, page, query],
     queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal),
@@ -43,9 +45,28 @@ export default function AccountManagementPage() {
     enabled: !!access.data?.has_access && !selected,
   });
 
+  function showSettings(open: boolean) {
+    setSettingsOpen(open);
+    setSearch("");
+    setPage(1);
+    setNotice("");
+  }
+
   return (
     <div className="min-w-0 space-y-4">
-      <PageHeader title="Account Management" description="Find administrator accounts and change their passwords." />
+      <PageHeader title={inSettings ? "Integration settings" : "Account Management"}
+        description={inSettings ? "Connect deployments and verify connector access." : "Find administrator accounts and change their passwords."}
+        actions={!selected && access.data?.can_manage_connectors && (
+          inSettings ? (
+            <Button size="sm" variant="ghost" onClick={() => showSettings(false)}>
+              <ArrowLeft size={16} /> Back to Account Management
+            </Button>
+          ) : (
+            <Button size="sm" variant="secondary" onClick={() => showSettings(true)}>
+              <Settings size={16} /> Integration settings
+            </Button>
+          )
+        )} />
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
       {sessionError && <p role="alert">Couldn’t load your session. Sign in again to continue.</p>}
       {!sessionError && access.isPending && <p role="status">Checking deployment access…</p>}
@@ -54,8 +75,7 @@ export default function AccountManagementPage() {
       {access.data?.has_access && (selected && me ? (
         <>
           <Button size="sm" variant="ghost" onClick={() => setSelected(undefined)}><ArrowLeft size={16} /> Back to deployments</Button>
-          <DeploymentWorkspace key={selected.id} deployment={selected} operatorId={me.id}
-            onConnectionSettings={selected.can_enroll ? () => { setNotice(""); setConnecting(selected); } : undefined} />
+          <DeploymentWorkspace key={selected.id} deployment={selected} operatorId={me.id} />
         </>
       ) : (
         <>
@@ -87,16 +107,19 @@ export default function AccountManagementPage() {
                       <td className="p-3"><StatusBadge status={deployment.verification} /></td>
                       <td className="whitespace-nowrap p-3">{formatDateTime(deployment.last_verified_at)}</td>
                       <td className="p-3">
-                        <div className="flex flex-wrap gap-2">
+                        {inSettings ? (
+                          deployment.can_enroll ? (
+                            <Button size="sm" variant="secondary"
+                              onClick={() => { setNotice(""); setConnecting(deployment); }}>
+                              {deployment.installation_id ? "Verify connection" : "Connect system"}
+                            </Button>
+                          ) : <span className="text-muted">Unavailable</span>
+                        ) : (
                           <Button size="sm" variant={deployment.last_verified_at ? "primary" : "secondary"}
                             aria-label={`Open accounts for ${deployment.name}`} onClick={() => setSelected(deployment)}>
                             Open accounts
                           </Button>
-                          {deployment.can_enroll && !deployment.installation_id && <Button size="sm" variant="secondary"
-                            onClick={() => { setNotice(""); setConnecting(deployment); }}>
-                            Connect system
-                          </Button>}
-                        </div>
+                        )}
                       </td>
                     </tr>)}
                     {deployments.data.results.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-muted">No deployments match your search.</td></tr>}
@@ -110,11 +133,10 @@ export default function AccountManagementPage() {
         </Card>
         </>
       ))}
-      {connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}
+      {inSettings && connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}
         onEnrolled={(result) => {
           setNotice(`${connecting.name} connected. ${result.verified_accounts} accounts verified.`);
           setConnecting(undefined);
-          setSelected(undefined);
           void cache.invalidateQueries({ queryKey: ["account-management"] });
         }} />}
     </div>

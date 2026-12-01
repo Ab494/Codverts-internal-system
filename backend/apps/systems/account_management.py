@@ -310,7 +310,11 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False)
     def context(self, request):
-        return Response({"has_access": has_full_account_access(request.user) or operator_deployments(request.user).exists()})
+        can_manage_connectors = has_full_account_access(request.user)
+        return Response({
+            "has_access": can_manage_connectors or operator_deployments(request.user).exists(),
+            "can_manage_connectors": can_manage_connectors,
+        })
 
     @action(detail=False)
     def overview(self, request):

@@ -39,7 +39,9 @@ export type ResetRequest = {
 export const operatorAccessKey = (userId: number | undefined) => ["account-management", "access", userId];
 
 export async function fetchOperatorAccess(signal?: AbortSignal) {
-  return (await apiClient.get<{ has_access: boolean }>("/account-management/context/", { signal })).data;
+  return (await apiClient.get<{ has_access: boolean; can_manage_connectors: boolean }>(
+    "/account-management/context/", { signal },
+  )).data;
 }
 
 export async function fetchVerificationOverview(signal?: AbortSignal) {
