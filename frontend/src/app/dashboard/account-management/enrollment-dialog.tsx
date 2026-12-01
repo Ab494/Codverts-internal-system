@@ -39,7 +39,7 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
   }
 
   return (
-    <Modal title="Connect system" onClose={() => { if (!pending) onClose(); }}>
+    <Modal title={deployment.installation_id ? "Connection settings" : "Connect system"} onClose={() => { if (!pending) onClose(); }}>
       <form className="space-y-4" onSubmit={submit} onInput={() => setPreflight(undefined)}>
         <div className="rounded-control border border-line p-3 text-sm">
           <p className="font-semibold">{deployment.name}</p>

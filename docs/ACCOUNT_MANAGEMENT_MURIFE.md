@@ -77,6 +77,8 @@ that saves no binding or accounts. **Save connection** verifies the deployment,
 then stores the account snapshot and records an audit entry.
 The browser flow does not retain the connector secrets. Configure the runtime
 reset service separately when enabling password changes for a deployment.
+After enrollment, use **Open accounts** for day-to-day resets. Platform
+administrators can reverify the deployment from **Connection settings**.
 
 ## Local cross-application verification
 

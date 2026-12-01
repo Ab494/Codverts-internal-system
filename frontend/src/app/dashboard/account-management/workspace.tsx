@@ -49,7 +49,11 @@ const resetUnavailable: Record<ManagedAccount["readiness"], string> = {
   stale: "Refresh the account from the connected system first.",
 };
 
-export function DeploymentWorkspace({ deployment, operatorId }: { deployment: DeploymentAccess; operatorId: number }) {
+export function DeploymentWorkspace({ deployment, operatorId, onConnectionSettings }: {
+  deployment: DeploymentAccess;
+  operatorId: number;
+  onConnectionSettings?: () => void;
+}) {
   const [view, setView] = useState<"accounts" | "requests">("accounts");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<RequestStatus | "">("");
@@ -91,8 +95,11 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
           <h2 className="font-semibold">{deployment.name}</h2>
           <p className="break-all text-sm text-muted">{deployment.environment_url || "Unconfigured environment"}</p>
         </div>
-        <div className="text-sm"><StatusBadge status={deployment.verification} />
-          {deployment.last_verified_at && <p className="mt-1 text-xs text-muted">Last verified {formatDateTime(deployment.last_verified_at)}</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="text-sm"><StatusBadge status={deployment.verification} />
+            {deployment.last_verified_at && <p className="mt-1 text-xs text-muted">Last verified {formatDateTime(deployment.last_verified_at)}</p>}
+          </div>
+          {onConnectionSettings && <Button size="sm" variant="secondary" onClick={onConnectionSettings}>Connection settings</Button>}
         </div>
       </Card>
       {notice && <p role="status" className="text-sm text-green-800">{notice}</p>}

@@ -45,7 +45,7 @@ export default function AccountManagementPage() {
 
   return (
     <div className="min-w-0 space-y-4">
-      <PageHeader title="Account Management" description="Manage administrator reset requests for deployments you can access." />
+      <PageHeader title="Account Management" description="Find administrator accounts and change their passwords." />
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
       {sessionError && <p role="alert">Couldn’t load your session. Sign in again to continue.</p>}
       {!sessionError && access.isPending && <p role="status">Checking deployment access…</p>}
@@ -54,7 +54,8 @@ export default function AccountManagementPage() {
       {access.data?.has_access && (selected && me ? (
         <>
           <Button size="sm" variant="ghost" onClick={() => setSelected(undefined)}><ArrowLeft size={16} /> Back to deployments</Button>
-          <DeploymentWorkspace key={selected.id} deployment={selected} operatorId={me.id} />
+          <DeploymentWorkspace key={selected.id} deployment={selected} operatorId={me.id}
+            onConnectionSettings={selected.can_enroll ? () => { setNotice(""); setConnecting(selected); } : undefined} />
         </>
       ) : (
         <>
@@ -87,11 +88,13 @@ export default function AccountManagementPage() {
                       <td className="whitespace-nowrap p-3">{formatDateTime(deployment.last_verified_at)}</td>
                       <td className="p-3">
                         <div className="flex flex-wrap gap-2">
-                          <Button size="sm" variant="secondary" aria-label={`Open ${deployment.name}`}
-                            onClick={() => setSelected(deployment)}>Open</Button>
-                          {deployment.can_enroll && <Button size="sm" variant="secondary"
+                          <Button size="sm" variant={deployment.last_verified_at ? "primary" : "secondary"}
+                            aria-label={`Open accounts for ${deployment.name}`} onClick={() => setSelected(deployment)}>
+                            Open accounts
+                          </Button>
+                          {deployment.can_enroll && !deployment.installation_id && <Button size="sm" variant="secondary"
                             onClick={() => { setNotice(""); setConnecting(deployment); }}>
-                            {deployment.installation_id ? "Verify connection" : "Connect system"}
+                            Connect system
                           </Button>}
                         </div>
                       </td>
@@ -111,6 +114,7 @@ export default function AccountManagementPage() {
         onEnrolled={(result) => {
           setNotice(`${connecting.name} connected. ${result.verified_accounts} accounts verified.`);
           setConnecting(undefined);
+          setSelected(undefined);
           void cache.invalidateQueries({ queryKey: ["account-management"] });
         }} />}
     </div>
