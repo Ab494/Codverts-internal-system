@@ -11,8 +11,16 @@ from .account_management_models import (
 )
 
 TERMINAL = {"link_sent", "target_ineligible", "expired"}
-NO_RESUBMIT = {"queued", "processing", "needs_review"}
-REMOTE_STATES = TERMINAL | NO_RESUBMIT
+REMOTE_STATES = TERMINAL | {"queued", "processing", "needs_review"}
+NO_RESUBMIT = {"queued", "processing", "needs_review", "blocked"}
+
+
+class DispatchBlocked(DiscoveryError):
+    pass
+
+
+class ApprovalExpired(DispatchBlocked):
+    pass
 
 
 class ResetConnectorClient(DiscoveryClient):
@@ -64,20 +72,20 @@ def prepare_dispatch(operation_id):
 
 def verify_dispatch_authorization(reset):
     if not reset.decided_at or reset.decided_at < timezone.now() - timedelta(hours=1):
-        raise DiscoveryError("The reset approval expired before execution.")
+        raise ApprovalExpired("The reset approval expired before execution.")
     account = reset.account
     verify_target(account)
     grants = DeploymentAccountGrant.objects.filter(deployment_id=account.deployment_id, user__is_active=True)
     if not grants.filter(user_id=reset.requester_id, can_request=True).exists():
-        raise DiscoveryError("The requester no longer has access to this deployment.")
+        raise DispatchBlocked("The requester no longer has access to this deployment.")
     if not grants.filter(user_id=reset.decided_by_id, can_approve=True).exists():
-        raise DiscoveryError("The approver no longer has access to this deployment.")
+        raise DispatchBlocked("The approver no longer has access to this deployment.")
 
 
 @transaction.atomic
 def record_receipt(dispatch, state):
     current = AdminResetDispatch.objects.select_for_update().get(pk=dispatch.pk)
-    if current.remote_status in TERMINAL:
+    if current.remote_status in TERMINAL or current.remote_status == "blocked":
         return current.remote_status
     if ((current.remote_status == "processing" and state in {"queued", "receipt_pending"})
             or (current.remote_status == "needs_review" and state in {"queued", "processing", "receipt_pending"})):
@@ -90,11 +98,11 @@ def record_receipt(dispatch, state):
     return state
 
 
-def dispatch_reset(operation_id, client):
+def dispatch_reset(operation_id, client, *, before_submit=None):
     dispatch = prepare_dispatch(operation_id)
     if dispatch.installation_id != client.installation:
         raise DiscoveryError("The connector installation does not match the approved deployment.")
-    if dispatch.remote_status in TERMINAL:
+    if dispatch.remote_status in TERMINAL or dispatch.remote_status == "blocked":
         return dispatch.remote_status
     try:
         state = client.get_receipt(operation_id)
@@ -107,6 +115,9 @@ def dispatch_reset(operation_id, client):
         # A permission change must not block reading a prior receipt, but it blocks a fresh submission.
         reset = AdminResetRequest.objects.select_related("account__deployment").get(pk=operation_id)
         verify_dispatch_authorization(reset)
+        prepare_dispatch(operation_id)
+        if before_submit is not None:
+            before_submit()
         try:
             state = client.submit(operation_id, dispatch.remote_id)
         except DiscoveryError:

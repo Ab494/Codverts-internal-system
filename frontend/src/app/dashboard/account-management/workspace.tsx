@@ -24,6 +24,8 @@ const statusLabels: Record<RequestStatus, string> = {
 };
 
 const executionLabels: Record<string, string> = {
+  scheduled: "Queued for dispatch",
+  blocked: "Reset blocked because access or account eligibility changed",
   queued: "Queued by the deployment",
   processing: "Deployment is processing the reset",
   receipt_pending: "Waiting to verify the deployment’s response",
@@ -52,7 +54,12 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
     queryKey: ["account-management", "requests", operatorId, deployment.id, requestPage, status],
     queryFn: ({ signal }) => fetchResetRequests(deployment.id, requestPage, status, signal),
     enabled: view === "requests",
+    refetchInterval: 15000,
   });
+  const openRequest = dialog?.type === "review" ? dialog.request : undefined;
+  const currentRequest = openRequest && (
+    requests.data?.results.find((request) => request.id === openRequest.id) ?? openRequest
+  );
 
   function saved(message: string) {
     setDialog(undefined);
@@ -137,7 +144,10 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
                     <td className="p-3 font-semibold">{request.account_name}</td>
                     <td className="p-3">{request.requester_name || `Operator #${request.requester}`}</td>
                     <td className="whitespace-nowrap p-3">{formatDateTime(request.created_at)}</td>
-                    <td className="p-3"><StatusBadge status={request.status} className="whitespace-nowrap" /></td>
+                    <td className="p-3">
+                      <StatusBadge status={request.status} className="whitespace-nowrap" />
+                      {executionLabels[request.remote_status] && <p className="mt-1 text-xs text-muted">{executionLabels[request.remote_status]}</p>}
+                    </td>
                     <td className="p-3"><Button size="sm" variant="secondary" onClick={() => setDialog({ type: "review", request })}>View request</Button></td>
                   </tr>)}
                   {!requests.data.results.length && <tr><td colSpan={5} className="p-4 text-center text-muted">No reset requests to show.</td></tr>}
@@ -149,7 +159,8 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
           </>}
         </Card>
       )}
-      {dialog && <ResetDialog dialog={dialog} deployment={deployment} operatorId={operatorId}
+      {dialog && <ResetDialog dialog={currentRequest ? { type: "review", request: currentRequest } : dialog}
+        deployment={deployment} operatorId={operatorId}
         onClose={() => setDialog(undefined)} onSaved={saved} />}
     </div>
   );
@@ -184,7 +195,7 @@ function ResetDialog({ dialog, deployment, operatorId, onClose, onSaved }: {
         onSaved("Request submitted for independent approval.");
       } else if (canDecide) {
         await decideReset(dialog.request.id, decision, value);
-        onSaved(decision === "approved" ? "Approval recorded. No reset link has been sent." : "Request rejected.");
+        onSaved(decision === "approved" ? "Approval recorded." : "Request rejected.");
       }
     } catch (failure) {
       setError(firstError(failure));

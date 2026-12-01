@@ -1,7 +1,11 @@
-from unittest.mock import Mock
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.db import connections, transaction
+from django.test import TransactionTestCase, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -13,6 +17,8 @@ from .account_management_models import (
     AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
 )
 from .account_reset_dispatch import dispatch_reset
+from .account_reset_queue import StagingResetScope
+from .account_reset_worker import claim_reset, finish_attempt, run_one_reset
 from .models import Deployment
 
 
@@ -126,6 +132,74 @@ class AdminResetWorkflowTests(APITestCase):
             status=AdminResetRequest.Status.APPROVED, decided_by=self.approver, decided_at=timezone.now(),
         )
 
+    def queue_reset(self):
+        historical = self.approved_operation()
+        scope = StagingResetScope(str(self.deployment.pk), self.deployment.environment_url, "first-pos")
+        self.client.force_authenticate(self.requester)
+        created = self.client.post(reverse("admin-reset-request-list"), self.request_body(), format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.client.force_authenticate(self.approver)
+        with patch(
+            "apps.systems.account_reset_queue.StagingResetScope.configured", return_value=scope,
+        ):
+            decision = reverse("admin-reset-request-decision", args=[created.data["id"]])
+            body = {"status": "approved", "current_password": "fixture-approval-password"}
+            response = self.client.post(decision, body, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["remote_status"], "scheduled")
+            self.assertEqual(self.client.post(decision, body, format="json").status_code, 200)
+        self.assertEqual(AdminResetDispatch.objects.count(), 1)
+        self.assertFalse(AdminResetDispatch.objects.filter(request=historical).exists())
+        return scope, AdminResetDispatch.objects.get()
+
+    def test_worker_reclaims_after_exit_and_reconciles_without_resending(self):
+        scope, job = self.queue_reset()
+        abandoned = claim_reset(scope)
+        self.assertIsNone(claim_reset(scope))
+        AdminResetDispatch.objects.update(next_attempt_at=timezone.now() - timedelta(seconds=1))
+        replacement = claim_reset(scope)
+        finish_attempt(abandoned, "blocked")
+        job.refresh_from_db()
+        self.assertEqual(job.lease_token, replacement.lease_token)
+        self.assertEqual(job.remote_status, "scheduled")
+        AdminResetDispatch.objects.update(next_attempt_at=timezone.now() - timedelta(seconds=1))
+        remote = Mock(installation="first-pos")
+        remote.get_receipt.side_effect = (None, "queued", "link_sent")
+        remote.submit.side_effect = DiscoveryError("Connection lost")
+        for expected in ("receipt_pending", "queued", "link_sent"):
+            self.assertTrue(run_one_reset(scope, remote))
+            job.refresh_from_db()
+            self.assertEqual(job.remote_status, expected)
+            AdminResetDispatch.objects.filter(next_attempt_at__isnull=False).update(
+                next_attempt_at=timezone.now() - timedelta(seconds=1),
+            )
+        remote.submit.assert_called_once_with(job.request_id, "admin")
+        self.assertFalse(run_one_reset(scope, remote))
+
+    def test_worker_isolates_deployments_and_blocks_revoked_approval(self):
+        scope, job = self.queue_reset()
+        remote = Mock(installation="first-pos")
+        remote.get_receipt.return_value = None
+        self.assertFalse(run_one_reset(StagingResetScope("9999", scope.environment_url, "first-pos"), remote))
+        remote.get_receipt.assert_not_called()
+        DeploymentAccountGrant.objects.filter(user=self.approver, deployment=self.deployment).update(can_approve=False)
+        self.assertTrue(run_one_reset(scope, remote))
+        remote.submit.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.remote_status, "blocked")
+        self.assertIsNone(job.next_attempt_at)
+
+    def test_worker_expires_an_approval_before_any_new_submission(self):
+        scope, job = self.queue_reset()
+        AdminResetRequest.objects.filter(pk=job.request_id).update(decided_at=timezone.now() - timedelta(minutes=61))
+        remote = Mock(installation="first-pos")
+        remote.get_receipt.return_value = None
+        self.assertTrue(run_one_reset(scope, remote))
+        remote.submit.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.remote_status, "expired")
+        self.assertIsNone(job.next_attempt_at)
+
     def test_dispatch_reconciles_lost_response_without_resending(self):
         operation = self.approved_operation()
         client = Mock(installation="first-pos")
@@ -156,3 +230,37 @@ class AdminResetWorkflowTests(APITestCase):
         with self.assertRaises(DiscoveryError):
             dispatch_reset(second.pk, remote)
         self.assertEqual(remote.submit.call_count, 1)
+
+
+class ResetClaimConcurrencyTests(TransactionTestCase):
+    @skipUnlessDBFeature("has_select_for_update_skip_locked")
+    def test_second_worker_skips_locked_job_then_claims_after_rollback(self):
+        client = Client.objects.create(name="Concurrency fixture")
+        deployment = Deployment.objects.create(client=client, environment_url="https://one.example.test")
+        account = ManagedDeploymentAccount.objects.create(
+            deployment=deployment, remote_id="admin", display_name="Admin", verified_at=timezone.now(),
+        )
+        requester = get_user_model().objects.create_user(email="requester@example.test")
+        approver = get_user_model().objects.create_user(email="approver@example.test")
+        reset = AdminResetRequest.objects.create(
+            account=account, requester=requester, decided_by=approver, decided_at=timezone.now(),
+            idempotency_key=uuid4(), status=AdminResetRequest.Status.APPROVED,
+        )
+        scope = StagingResetScope(str(deployment.pk), deployment.environment_url, "first-pos")
+        job = AdminResetDispatch.objects.create(
+            request=reset, installation_id=scope.installation_id, environment_url=scope.environment_url,
+            remote_id=account.remote_id, remote_status="scheduled", next_attempt_at=timezone.now(),
+        )
+
+        def claim_from_other_connection():
+            try:
+                return claim_reset(scope)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                self.assertEqual(claim_reset(scope).pk, job.pk)
+                self.assertIsNone(pool.submit(claim_from_other_connection).result(timeout=5))
+                transaction.set_rollback(True)
+            self.assertEqual(pool.submit(claim_from_other_connection).result(timeout=5).pk, job.pk)

@@ -17,6 +17,7 @@ from .account_management_models import (
     AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest,
     DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
 )
+from .account_reset_queue import enqueue_staging_reset
 from .models import Deployment
 
 
@@ -194,6 +195,8 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             reset.decided_at = timezone.now()
             reset.save(update_fields=["status", "decided_by", "decided_at"])
             AdminResetEvent.objects.create(request=reset, actor=request.user, action=target_status)
+            if target_status == AdminResetRequest.Status.APPROVED:
+                enqueue_staging_reset(reset, account)
         return Response(self.get_serializer(reset).data)
 
 

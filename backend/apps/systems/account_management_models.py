@@ -78,4 +78,6 @@ class AdminResetDispatch(models.Model):
     remote_id = models.CharField(max_length=255)
     remote_status = models.CharField(max_length=24, blank=True, db_default="")
     checked_at = models.DateTimeField(null=True)
+    next_attempt_at = models.DateTimeField(null=True, db_index=True)
+    lease_token = models.UUIDField(null=True)
     created_at = models.DateTimeField(auto_now_add=True)

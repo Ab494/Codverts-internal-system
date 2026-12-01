@@ -95,3 +95,34 @@ The POS persists operation identity and result. Repeated requests with the same 
 3. Repeat the operation ID and simulate a lost response after acceptance. Check that the connector can reconcile the request without issuing a second reset.
 4. Verify denial for an unauthorized Codverts Ops actor, an actor scoped to another deployment, and direct connector requests that target a protected account. Verify step-up, privileged approval and audit history.
 5. Confirm that telemetry and audit history contain safe operation IDs and outcome codes. Exercise credential rotation, pausing the connector, and recovery using the POS's local emergency procedure.
+
+## Automatic staging dispatch
+
+After applying `systems.0008` through the usual backup and migration process,
+set these values in the environment of both the Ops API and worker:
+
+- `CODVERTS_RESET_QUEUE_DEPLOYMENT` is the Ops deployment ID of the staging POS.
+- `CODVERTS_RESET_QUEUE_ORIGIN` is the exact environment URL on the deployment
+  and its verified discovery record, including any trailing slash.
+- `CODVERTS_RESET_STAGING_INSTALLATION` is the verified connector installation ID.
+
+On the worker only, inject `CODVERTS_RESET_STAGING_SECRET` as the connector write
+secret. From the backend, run `./venv/bin/python manage.py run_admin_reset_worker
+--key-id <write-key-id>` under a process supervisor. Add `--mount` if the connector
+uses a custom mount, or `--once` to process at most one due reset and exit. Continue
+to schedule Murife's `process_admin_resets` on the POS side. The Ops worker tracks
+receipts while Murife handles mail delivery.
+
+Only approvals created with the staging configuration queue automatically.
+Existing approvals still require a fresh request for the automatic pilot. The
+queue uses a two-minute database lease and polls active operations every 30
+seconds. A fresh submission requires approval less than one hour old and current
+deployment grants and eligibility. Receipt reconciliation can continue for up to
+two hours from approval. Unresolved outcomes then show **Needs review**. Check the
+original operation and the connector mail records before requesting another reset.
+Supervisor restarts recover expired claims and use the original operation ID.
+
+To pause dispatch, stop the worker. Remove the queue deployment and origin from
+the API environment and restart the API to pause new enqueueing as well. Keep the
+original queue binding intact when resuming. If the binding changed, review the
+outstanding operations against the original connector before opening replacements.
