@@ -9,6 +9,8 @@ from django.test import TestCase, override_settings
 from codverts_connector.authentication import nonce_timestamp, signature
 from codverts_connector.models import RequestNonce
 
+from .client import ConnectorTestClient
+
 
 SECRET = "fe" * 32
 CONFIG = {"installation_id": "test-pos", "keys": {"test-key": SECRET}, "adapter": "tests.test_connector.TestAdapter"}
@@ -42,6 +44,8 @@ class TestAdapter:
 
 @override_settings(CODVERTS_CONNECTOR=CONFIG)
 class ConnectorTests(TestCase):
+    client_class = ConnectorTestClient
+
     def headers(self, target, *, timestamp=None, nonce=None):
         timestamp = str(int(time.time()) if timestamp is None else timestamp)
         nonce = nonce or uuid4().hex

@@ -12,6 +12,30 @@ The connector provides authenticated connection checks, account discovery, and a
 
 The adapter supplies `accounts()` as a queryset scoped to the permitted company or tenant, and `search(queryset, term)` narrows that queryset. It also supplies `display_name(user)`, `login(user)`, `status(user)`, `is_privileged(user)`, and `is_protected(user)`. Keep scope and protected-account decisions in the target application.
 
+## Opt-in Django 4.1.5 pilot
+
+The standard wheel requires Django 5.2 or newer. For a disposable Django 4.1.5
+pilot, build a separate local-version wheel from the same connector source.
+Build it from this directory with a Python environment that has pip:
+
+```sh
+python build_legacy_wheel.py --output-dir /tmp/codverts-legacy-wheel
+```
+
+In the isolated application's existing Django 4.1.5 virtual environment, install
+the exact local wheel and check its dependencies. For connector version 0.1.0:
+
+```sh
+python -m pip install --no-index /tmp/codverts-legacy-wheel/codverts_django_connector-0.1.0+legacy.django415-py3-none-any.whl
+python -m pip check
+```
+
+The wheel pins Django 4.1.5 and uses the standard distribution name, so only one
+connector variant is installed at a time. Keep it out of the standard package
+index. Apply connector migrations and test discovery and a reset on a disposable
+administrator before any deployment decision. Django 4.1 is end of life. The
+legacy wheel is for isolated compatibility pilots while upgrading the application.
+
 ## Read protocol
 
 The connector exposes `GET v1/health` and `GET v1/accounts` under its mount. Accounts accepts `limit`, `cursor`, and `search`. Cursors expire after ten minutes and are tied to the installation and search term.

@@ -11,6 +11,7 @@ from django.test import TestCase, override_settings
 from codverts_connector.authentication import signature
 from codverts_connector.models import AdminResetOperation
 
+from .client import ConnectorTestClient
 from .test_connector import CONFIG, SECRET
 
 
@@ -22,6 +23,8 @@ ENDPOINT = "/v1/operations"
 
 @override_settings(CODVERTS_CONNECTOR=RESET_CONFIG, PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
 class ResetOperationTests(TestCase):
+    client_class = ConnectorTestClient
+
     @classmethod
     def setUpTestData(cls):
         users = get_user_model().objects
