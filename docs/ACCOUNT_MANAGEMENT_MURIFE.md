@@ -71,7 +71,9 @@ Repeat the command to poll the same operation's receipt. An observed receipt is 
 
 The local demo request was independently approved. Its requester and approver can read the approval history, and the demo has no dispatch receipt. The connector regression suite negotiates real TLS with a local fixture while injecting only the test trust root and socket route. It exercises hostname validation, rejection of an untrusted certificate, redirect refusal, the exact signed POST payload, and lookup of the same operation receipt. Codverts Ops treats the operation as missing only when the connector returns both HTTP 404 and the agreed missing-operation code.
 
-Hosted DNS, the deployed certificate chain, and controlled SMTP delivery still need an isolated staging deployment.
+A separate local pilot was run on December 1, 2026 against an isolated Murife Django 5.2.19 instance, using a genuine HTTPS listener with a test CA, a disposable POS database, and a temporary PostgreSQL test database for Codverts Ops. The application sent signed discovery and dispatch requests over TLS. An independent approval produced a queued operation, and two POS worker runs produced one message in the file-backed test mailbox. Codverts Ops reconciled the receipt, and the test completed the reset over HTTPS with CSRF protection. Murife rejected the old password and the reused reset link, and accepted the new password. No live credentials or deployments were used.
+
+Hosted DNS, a publicly trusted certificate chain, and real SMTP delivery remain to be verified on an isolated staging deployment.
 
 ## Pilot API contract
 
