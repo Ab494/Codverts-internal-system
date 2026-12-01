@@ -37,6 +37,14 @@ const executionLabels: Record<string, string> = {
   needs_review: "Delivery uncertain. Review before sending another reset.",
 };
 
+const resetUnavailable: Record<ManagedAccount["readiness"], string> = {
+  ready: "",
+  protected: "This account is protected.",
+  unavailable: "This account is inactive.",
+  not_eligible: "This account is ineligible for an administrator reset.",
+  stale: "Refresh the account from the connected system first.",
+};
+
 export function DeploymentWorkspace({ deployment, operatorId }: { deployment: DeploymentAccess; operatorId: number }) {
   const [view, setView] = useState<"accounts" | "requests">("accounts");
   const [search, setSearch] = useState("");
@@ -97,7 +105,8 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
             <Input type="search" aria-label="Search accounts" placeholder="Search accounts…" maxLength={150} className="max-w-xs"
               value={search} onChange={(event) => { setSearch(event.target.value); setAccountPage(1); }} />
           </div>
-          {deployment.verification !== "verified" && <p className="text-sm text-muted">Reset requests require a verified account snapshot from the past hour.</p>}
+          {deployment.verification === "unverified" && <p className="text-sm text-muted">Connect this deployment and verify its accounts to enable password resets.</p>}
+          {deployment.verification === "unavailable" && <p className="text-sm text-muted">This deployment is unavailable.</p>}
           {accounts.isPending && <p role="status">Loading accounts…</p>}
           {accounts.isError && <p role="alert">Couldn’t load accounts. <Button size="sm" onClick={() => void accounts.refetch()}>Retry</Button></p>}
           {accounts.data && <>
@@ -106,16 +115,22 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
                 <thead className="bg-gray-100 text-xs"><tr>{["Account", "Status", "Verified", "Action"].map((column) =>
                   <th key={column} scope="col" className="p-3">{column}</th>)}</tr></thead>
                 <tbody className="divide-y divide-line">
-                  {accounts.data.results.map((account) => <tr key={account.id}>
-                    <td className="p-3"><p className="font-semibold">{account.display_name}</p><p className="text-xs text-muted">ID {account.remote_id}</p></td>
-                    <td className="p-3"><StatusBadge status={account.readiness} /></td>
-                    <td className="whitespace-nowrap p-3">{formatDateTime(account.verified_at)}</td>
-                    <td className="whitespace-nowrap p-3">
-                      {deployment.can_request && account.readiness === "ready" ? <Button size="sm" variant="secondary"
-                        aria-label={`Reset password for ${account.display_name}`}
-                        onClick={() => setDialog({ type: "request", account, key: crypto.randomUUID() })}>Reset password</Button> : <span className="text-muted">–</span>}
-                    </td>
-                  </tr>)}
+                  {accounts.data.results.map((account) => {
+                    const unavailable = deployment.can_request
+                      ? resetUnavailable[account.readiness]
+                      : "You don’t have reset permission for this deployment.";
+                    return <tr key={account.id}>
+                      <td className="p-3"><p className="font-semibold">{account.display_name}</p><p className="text-xs text-muted">ID {account.remote_id}</p></td>
+                      <td className="p-3"><StatusBadge status={account.readiness} /></td>
+                      <td className="whitespace-nowrap p-3">{formatDateTime(account.verified_at)}</td>
+                      <td className="p-3">
+                        <Button size="sm" variant="secondary" disabled={!!unavailable}
+                          aria-label={`Reset password for ${account.display_name}`}
+                          onClick={() => setDialog({ type: "request", account, key: crypto.randomUUID() })}>Reset password</Button>
+                        {unavailable && <p className="mt-1 text-xs text-muted">{unavailable}</p>}
+                      </td>
+                    </tr>;
+                  })}
                   {!accounts.data.results.length && <tr><td colSpan={4} className="p-4 text-center text-muted">{query ? "No accounts match your search." : "No verified accounts are available for this deployment."}</td></tr>}
                 </tbody>
               </table>
