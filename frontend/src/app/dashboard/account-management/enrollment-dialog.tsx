@@ -23,7 +23,6 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
     if (pending) return;
     const button = (event.nativeEvent as SubmitEvent).submitter;
     const save = button instanceof HTMLButtonElement && button.value === "save";
-    if (save && !preflight) return;
     const fields = new FormData(event.currentTarget);
     setPending(save ? "save" : "check");
     setError("");
@@ -59,7 +58,11 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
             <Input name="key_id" required maxLength={80} autoComplete="off" />
           </label>
           <label className="block text-sm">Discovery secret
-            <Input name="secret" required type="password" minLength={64} maxLength={64} autoComplete="off" />
+            <Input name="secret" required type="password" pattern="[0-9a-f]{64}" maxLength={64} autoComplete="off"
+              aria-describedby="enrollment-discovery-secret-help" />
+            <span id="enrollment-discovery-secret-help" className="mt-1 block text-xs text-muted">
+              Paste the full 64-character secret from the connector setup.
+            </span>
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={verifyReset} onChange={(event) => setVerifyReset(event.target.checked)} />
@@ -70,7 +73,11 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
               <Input name="reset_key_id" required maxLength={80} autoComplete="off" />
             </label>
             <label className="block text-sm">Reset secret
-              <Input name="reset_secret" required type="password" minLength={64} maxLength={64} autoComplete="off" />
+              <Input name="reset_secret" required type="password" pattern="[0-9a-f]{64}" maxLength={64} autoComplete="off"
+                aria-describedby="enrollment-reset-secret-help" />
+              <span id="enrollment-reset-secret-help" className="mt-1 block text-xs text-muted">
+                Use the separate 64-character reset secret.
+              </span>
             </label>
           </div>}
           <label className="block text-sm">Your Codverts Ops password
@@ -86,7 +93,7 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
           <Button type="submit" value="check" variant="secondary" disabled={!!pending}>
             {pending === "check" ? "Checking…" : "Check connection"}
           </Button>
-          <Button type="submit" value="save" disabled={!!pending || !preflight}>
+          <Button type="submit" value="save" disabled={!!pending}>
             {pending === "save" ? "Connecting…" : "Save connection"}
           </Button>
         </div>

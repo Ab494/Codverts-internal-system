@@ -72,9 +72,9 @@ discovery-only connector.
 Platform administrators can also open **Delivery → Account Management** and
 select **Connect system** on an existing deployment. Enter the installation ID,
 mount path and discovery credentials. Add the reset credentials to verify
-password-reset access as well. **Check connection** verifies the deployment
-without saving a binding or importing accounts. **Save connection** repeats
-verification, then stores the account snapshot and records an audit entry.
+password-reset access as well. **Check connection** is an optional preview
+that saves no binding or accounts. **Save connection** verifies the deployment,
+then stores the account snapshot and records an audit entry.
 The browser flow does not retain the connector secrets. Configure the runtime
 reset service separately when enabling password changes for a deployment.
 
