@@ -12,7 +12,7 @@ class MurifeAdapterTests(SimpleTestCase):
     def user(self, **changes):
         values = dict.fromkeys(PRIVILEGED_FLAGS, False)
         values.update({
-            "pk": 8, "email": "test@example.test", "is_active": True, "get_full_name": lambda: "",
+            "pk": 8, "company_id": 42, "email": "test@example.test", "is_active": True, "get_full_name": lambda: "",
             "groups": Mock(exists=Mock(return_value=False)), "user_permissions": Mock(exists=Mock(return_value=False)),
         })
         values.update(changes)
@@ -42,7 +42,22 @@ class MurifeAdapterTests(SimpleTestCase):
 
     def test_missing_or_invalid_policy_fails_closed(self):
         for config in ({}, {"company_id": 42, "protected_user_ids": []},
-                       {"company_id": True, "protected_user_ids": [7]}):
+                       {"company_id": True, "protected_user_ids": [7]},
+                       {"company_id": 42, "protected_user_ids": [7], "rotation_superuser_id": 7},
+                       {"company_id": 42, "protected_user_ids": [7], "rotation_superuser_id": True}):
             with self.subTest(config=config), override_settings(CODVERTS_MURIFE_ACCOUNTS=config):
                 with self.assertRaises(ImproperlyConfigured):
                     MurifeAccountAdapter()
+
+    @override_settings(CODVERTS_MURIFE_ACCOUNTS={"company_id": 42, "protected_user_ids": [7], "rotation_superuser_id": 8})
+    def test_only_designated_super_admin_can_rotate(self):
+        adapter = MurifeAccountAdapter()
+        target = {"email": "Codverts@gmail.com", "is_staff": True, "is_superuser": True}
+        self.assertFalse(adapter.is_protected(self.user(**target)))
+        for overrides in ({"pk": 7}, {"pk": 9}, {"company_id": 9}, {"is_staff": False}, {"email": "other@example.test"}):
+            with self.subTest(overrides=overrides):
+                self.assertTrue(adapter.is_protected(self.user(**(target | overrides))))
+        with patch("connector_adapter.get_user_model") as model:
+            staff = model.return_value.objects.filter.return_value
+            adapter.reset_admins()
+            staff.filter.assert_called_once_with(pk=8, email__iexact="codverts@gmail.com", is_superuser=True)

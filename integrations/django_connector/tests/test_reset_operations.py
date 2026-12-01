@@ -6,7 +6,7 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 
 from codverts_connector.authentication import signature
 from codverts_connector.models import AdminResetOperation
@@ -72,8 +72,15 @@ class ResetOperationTests(TestCase):
     @override_settings(
         CODVERTS_CONNECTOR={**RESET_CONFIG, "enable_direct_password_reset": True, "enable_reset_operations": False},
         AUTH_PASSWORD_VALIDATORS=[{"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"}],
+        MIDDLEWARE=[
+            "django.contrib.sessions.middleware.SessionMiddleware",
+            "django.contrib.auth.middleware.AuthenticationMiddleware",
+        ],
     )
     def test_direct_reset_validates_changes_once_and_sends_no_email(self):
+        existing_session = Client()
+        self.assertTrue(existing_session.login(username=self.admin.username, password="fixture-password"))
+        self.assertTrue(existing_session.get("/session-status/", secure=True).json()["authenticated"])
         health_path = "/v1/health"
         health = self.client.get(health_path, secure=True, headers=self.headers(
             health_path, "GET", key="test-key", secret=SECRET,
@@ -92,6 +99,9 @@ class ResetOperationTests(TestCase):
         self.admin.refresh_from_db()
         self.assertTrue(self.admin.check_password("fixture-new-password"))
         self.assertFalse(self.admin.check_password("fixture-password"))
+        self.assertFalse(existing_session.get("/session-status/", secure=True).json()["authenticated"])
+        self.assertFalse(existing_session.login(username=self.admin.username, password="fixture-password"))
+        self.assertTrue(existing_session.login(username=self.admin.username, password="fixture-new-password"))
         self.assertEqual(mail.outbox, [])
 
     def test_idempotency_and_worker_send_at_most_once(self):

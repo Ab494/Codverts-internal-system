@@ -1,4 +1,4 @@
-"""Murife POS account policy for the Codverts read-only connector."""
+"""Murife POS account policy for the Codverts connector."""
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -25,6 +25,7 @@ PRIVILEGED_FLAGS = (
     "manage_commission_payments",
     "edit_sales_purchases",
 )
+ROTATION_EMAIL = "codverts@gmail.com"
 
 
 class MurifeAccountAdapter:
@@ -39,13 +40,22 @@ class MurifeAccountAdapter:
         ):
             raise ImproperlyConfigured("Murife account discovery requires a company ID and protected user IDs.")
         self.protected_ids = frozenset(protected)
+        self.rotation_user_id = config.get("rotation_superuser_id")
+        if self.rotation_user_id is not None and (
+            type(self.rotation_user_id) is not int or self.rotation_user_id < 1
+            or self.rotation_user_id in self.protected_ids
+        ):
+            raise ImproperlyConfigured("The rotation super-admin must have an ID distinct from protected accounts.")
 
     def accounts(self):
         users = get_user_model().objects.filter(company_id=self.company_id)
         return users.prefetch_related("groups", "user_permissions")
 
     def reset_admins(self):
-        return get_user_model().objects.filter(company_id=self.company_id, is_staff=True)
+        staff = get_user_model().objects.filter(company_id=self.company_id, is_staff=True)
+        if self.rotation_user_id is None:
+            return staff.filter(is_superuser=False)
+        return staff.filter(pk=self.rotation_user_id, email__iexact=ROTATION_EMAIL, is_superuser=True)
 
     def search(self, queryset, search):
         for term in search.split():
@@ -71,4 +81,13 @@ class MurifeAccountAdapter:
         )
 
     def is_protected(self, user):
-        return user.is_superuser or user.pk in self.protected_ids
+        if user.pk in self.protected_ids:
+            return True
+        if not user.is_superuser:
+            return False
+        return not (
+            user.pk == self.rotation_user_id
+            and user.company_id == self.company_id
+            and user.is_staff
+            and (user.email or "").lower() == ROTATION_EMAIL
+        )

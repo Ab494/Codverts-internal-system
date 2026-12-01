@@ -26,7 +26,20 @@ A tracked snapshot of Murife `f8c98f5` ran on Python 3.10 with Django 5.2.19 and
 
 ## Administrator reset scope
 
-Murife's Admins register uses its `is_staff` flag. The pilot targets active `is_staff` accounts in the configured company, with an existing usable password and an email address. Configured recovery accounts and Django superusers remain protected. The isolated confirmation flow uses a Django reset token dedicated to administrator resets and rechecks eligibility at confirmation.
+Murife's Admins register uses its `is_staff` flag. For staff offboarding, set
+`rotation_superuser_id` in `CODVERTS_MURIFE_ACCOUNTS` to the verified local ID of
+the deployment's `codverts@gmail.com` account. With this setting, only that
+active Django superuser is eligible. The connector also requires the configured
+company, the `is_staff` flag, and an existing usable password. Keep a separate
+recovery account in `protected_user_ids`. Any other superuser remains
+protected. Install the same adapter on HMS only after confirming its account
+identity and company rules match.
+
+If `rotation_superuser_id` is absent, only non-superuser staff can be eligible
+for the legacy pilot. Native Django browser sessions for the rotation account
+lose access on their next authenticated request after a password change. API
+tokens or sessions from other authentication providers require their own
+revocation mechanism.
 
 The POS reset operation is opt-in for staging. Codverts Ops rechecks the initiating operator's deployment grant and target eligibility before first submission, then reconciles by the same operation ID. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
 
