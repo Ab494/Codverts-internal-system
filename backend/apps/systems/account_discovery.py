@@ -97,7 +97,8 @@ class DiscoveryClient:
         self.secret = bytes.fromhex(secret)
 
     def get(self, path, **query):
-        return self.request("GET", path, **query)
+        _, result = self.request("GET", path, **query)
+        return result
 
     def request(self, method, path, *, body=None, accepted_statuses=(200,), **query):
         target = self.mount + path + ("?" + urlencode(query) if query else "")
@@ -118,6 +119,7 @@ class DiscoveryClient:
             response = connection.getresponse()
             if response.status not in accepted_statuses or response.headers.get_content_type() != "application/json":
                 raise DiscoveryError(f"The connector returned an unexpected response ({response.status}).")
+            status = response.status
             raw = response.read(MAX_RESPONSE + 1)
             if len(raw) > MAX_RESPONSE:
                 raise DiscoveryError("The connector response exceeded its size limit.")
@@ -128,7 +130,7 @@ class DiscoveryClient:
             connection.close()
         if not isinstance(result, dict):
             raise DiscoveryError("Invalid connector response.")
-        return result
+        return status, result
 
     def snapshots(self):
         health = self.get("/v1/health")

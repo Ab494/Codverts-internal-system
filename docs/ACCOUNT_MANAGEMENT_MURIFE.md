@@ -67,6 +67,12 @@ Codverts Ops migration `systems.0007_admin_reset_dispatch` was applied locally a
 
 Repeat the command to poll the same operation's receipt. An observed receipt is never replaced with a fresh submission. A lost response is reconciled before a retry. Run `process_admin_resets` on the isolated POS. Approval alone does not submit any reset. The first deployment remains a manual staging dispatch, and the workspace shows remote receipts when available. Isolated verification dropped the submission response after Murife accepted it, reconciled the queued receipt, ran the POS worker twice, and confirmed exactly one in-memory message. The disposable administrator completed the reset, the old password failed, and the link could not be reused. The test bridge used signed HTTP requests with Django's test client in place of real HTTPS transport.
 
+## HTTPS transport verification
+
+The local demo request was independently approved. Its requester and approver can read the approval history, and the demo has no dispatch receipt. The connector regression suite negotiates real TLS with a local fixture while injecting only the test trust root and socket route. It exercises hostname validation, rejection of an untrusted certificate, redirect refusal, the exact signed POST payload, and lookup of the same operation receipt. Codverts Ops treats the operation as missing only when the connector returns both HTTP 404 and the agreed missing-operation code.
+
+Hosted DNS, the deployed certificate chain, and controlled SMTP delivery still need an isolated staging deployment.
+
 ## Pilot API contract
 
 Paths below are relative to the connector mount. The POS implements the policy using its own user model, login backend and Django password reset flow.

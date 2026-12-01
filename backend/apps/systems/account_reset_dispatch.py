@@ -17,15 +17,17 @@ REMOTE_STATES = TERMINAL | NO_RESUBMIT
 
 class ResetConnectorClient(DiscoveryClient):
     def get_receipt(self, operation_id):
-        response = self.request("GET", f"/v1/operations/{operation_id}", accepted_statuses=(200, 404))
-        if response == {"code": "operation_not_found"}:
-            return None
+        status, response = self.request("GET", f"/v1/operations/{operation_id}", accepted_statuses=(200, 404))
+        if status == 404:
+            if response == {"code": "operation_not_found"}:
+                return None
+            raise DiscoveryError("The connector did not confirm that the operation was missing.")
         return self.validate_receipt(operation_id, response)
 
     def submit(self, operation_id, remote_id):
         body = json.dumps({"id": str(operation_id), "action": "send_admin_reset", "account_id": remote_id},
                           separators=(",", ":")).encode("utf-8")
-        response = self.request("POST", "/v1/operations", body=body, accepted_statuses=(200, 202))
+        _, response = self.request("POST", "/v1/operations", body=body, accepted_statuses=(200, 202))
         return self.validate_receipt(operation_id, response)
 
     def validate_receipt(self, operation_id, value):
