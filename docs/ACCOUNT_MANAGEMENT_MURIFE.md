@@ -32,7 +32,7 @@ The POS reset operation is opt-in for staging. Codverts Ops rechecks the initiat
 
 ## Codverts Ops reset authorization
 
-The `admin-reset-requests` API authorizes a reset when the operator holds the deployment's reset grant (`can_request`) and confirms their current Codverts Ops password. The password confirmation has a database-backed attempt limit. Each authorization records the actor, reason and timestamp. Legacy requests retain their original status, independent decisions and audit history.
+The `admin-reset-requests` API authorizes a reset after the operator confirms their current Codverts Ops password. An operator needs the deployment's reset grant (`can_request`). Active platform administrators inherit reset access across deployments through the existing full-access roles or superuser flag. The password confirmation has a database-backed attempt limit. Each authorization records the actor, reason and timestamp. Legacy requests retain their original status, independent decisions and audit history.
 
 The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected and stale accounts are ineligible. Authorization queues the reset automatically for the configured staging deployment. Account discovery ingestion is implemented. A staging-only dispatch command and the POS worker now cover issuance and reconciliation after their migrations are applied. Migration `systems.0005_admin_reset_approvals` was applied locally after verifying the backup at `/tmp/codverts-pre-systems0005-yRuVcXHn.dump`. Django checks passed, no migrations remained pending, and Murife deployment 2 was preserved. The API required authentication and returned no requests to an operator without a deployment grant. Account snapshots and operator grants are still empty.
 
@@ -55,7 +55,7 @@ That initial local bridge replaced the HTTPS transport and handed off to the res
 
 ## Account Management workspace
 
-The Delivery menu shows Account Management to operators with an explicit deployment grant. The workspace lists only deployments the operator can access and shows the last verified discovery time. Operators can search deployment accounts, start an administrator reset, and review a deployment's reset history. The workspace shows authorization and remote execution status separately. A staging grant and a verified account snapshot are needed to exercise the workspace with real accounts.
+The Delivery menu shows Account Management to platform administrators and operators with a deployment grant. The workspace lists the deployments the operator can access and shows the last verified discovery time. Operators can search deployment accounts, start an administrator reset, and review a deployment's reset history. The workspace shows authorization and remote execution status separately. A staging grant and a verified account snapshot are needed to exercise the workspace with real accounts.
 
 ## Staging dispatch and reconciliation
 

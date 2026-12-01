@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
+from apps.accounts.models import Role
 from apps.clients.models import Client
 
 from .account_discovery import DiscoveryError
@@ -128,6 +129,32 @@ class AdminResetWorkflowTests(APITestCase):
         self.deployment.save(update_fields=["environment_url"])
         self.assertEqual(self.client.get(accounts).data["count"], 0)
         self.assertEqual(self.client.get(overview).data["verified"], 0)
+
+    def test_system_admins_can_authorize_resets_without_deployment_grants(self):
+        role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
+        self.outsider.roles.add(role)
+        superuser = get_user_model().objects.create_superuser(
+            email="super@example.test", password="fixture-outside-password",
+        )
+        for operator in (self.outsider, superuser):
+            with self.subTest(operator=operator.pk):
+                self.client.force_authenticate(operator)
+                self.assertEqual(self.client.get(reverse("account-management-context")).data, {"has_access": True})
+                deployments = self.client.get(reverse("account-management-list")).data["results"]
+                self.assertEqual({entry["id"] for entry in deployments}, {
+                    self.deployment.pk, self.other_account.deployment_id,
+                })
+                self.assertTrue(all(entry["can_request"] for entry in deployments))
+                created = self.client.post(
+                    reverse("admin-reset-request-list"),
+                    self.request_body(current_password="fixture-outside-password"), format="json",
+                )
+                self.assertEqual(created.status_code, 201, created.data)
+                client = Mock(installation="first-pos")
+                client.get_receipt.return_value = None
+                client.submit.return_value = "queued"
+                self.assertEqual(dispatch_reset(created.data["id"], client), "queued")
+                client.submit.assert_called_once()
 
     def approved_operation(self):
         return AdminResetRequest.objects.create(

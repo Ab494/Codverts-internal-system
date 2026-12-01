@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, F, Prefetch, Q
+from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q, Value
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -12,6 +12,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, PermissionDenied, Throttled, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from apps.accounts.permissions import FULL_ACCESS_ROLES, user_role_slugs
 
 from .account_management_models import (
     AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest,
@@ -83,7 +84,15 @@ def confirm_password(user, password):
         raise PermissionDenied("Could not confirm your current password.")
 
 
+def has_full_account_access(user):
+    return user.is_active and (user.is_superuser or bool(user_role_slugs(user) & FULL_ACCESS_ROLES))
+
+
 def require_grant(user, deployment_id, action_name):
+    if not user.is_active:
+        raise PermissionDenied("You do not have permission for this deployment.")
+    if has_full_account_access(user):
+        return
     grant = DeploymentAccountGrant.objects.select_for_update().filter(
         user=user, deployment_id=deployment_id, **{f"can_{action_name}": True},
     ).first()
@@ -112,9 +121,12 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     def get_queryset(self):
         grants = DeploymentAccountGrant.objects.filter(user=self.request.user)
-        return AdminResetRequest.objects.select_related("account", "requester", "dispatch").prefetch_related(
+        queryset = AdminResetRequest.objects.select_related("account", "requester", "dispatch").prefetch_related(
             Prefetch("events", queryset=AdminResetEvent.objects.select_related("actor")),
-        ).filter(
+        )
+        if has_full_account_access(self.request.user):
+            return queryset
+        return queryset.filter(
             Q(account__deployment_id__in=grants.filter(can_approve=True).values("deployment_id")) |
             Q(requester=self.request.user, account__deployment_id__in=grants.filter(can_request=True).values("deployment_id")),
         )
@@ -137,9 +149,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         values = serializer.validated_data
         account = get_object_or_404(
             ManagedDeploymentAccount.objects.filter(
-                deployment_id__in=DeploymentAccountGrant.objects.filter(
-                    user=request.user, can_request=True,
-                ).values("deployment_id"),
+                deployment_id__in=operator_deployments(request.user).filter(can_request=True).values("pk"),
             ),
             pk=values["account"],
         )
@@ -175,9 +185,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         visible = self.get_object()
         if visible.requester_id == request.user.pk:
             raise PermissionDenied("A different administrator must approve or reject the request.")
-        if not DeploymentAccountGrant.objects.filter(
-            user=request.user, deployment_id=visible.account.deployment_id, can_approve=True,
-        ).exists():
+        if not operator_deployments(request.user).filter(pk=visible.account.deployment_id, can_approve=True).exists():
             raise PermissionDenied("You do not have permission to approve for this deployment.")
         confirm_password(request.user, serializer.validated_data["current_password"])
         with transaction.atomic():
@@ -191,8 +199,8 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                 raise RequestConflict("This request already has a decision.")
             if target_status == AdminResetRequest.Status.APPROVED:
                 verify_target(account)
-                if not DeploymentAccountGrant.objects.filter(
-                    user_id=reset.requester_id, user__is_active=True, deployment_id=account.deployment_id, can_request=True,
+                if not reset.requester.is_active or not operator_deployments(reset.requester).filter(
+                    pk=account.deployment_id, can_request=True,
                 ).exists():
                     raise ValidationError("The requester no longer has access to this deployment.")
             reset.status = target_status
@@ -233,8 +241,17 @@ class AccountSearch(serializers.Serializer):
     search = serializers.CharField(max_length=150, allow_blank=True, required=False)
 
 
-def operator_grants(user):
-    return DeploymentAccountGrant.objects.filter(user=user).filter(Q(can_request=True) | Q(can_approve=True))
+def operator_deployments(user):
+    deployments = Deployment.objects.all()
+    if not user.is_active:
+        return deployments.none().annotate(can_request=Value(False), can_approve=Value(False))
+    if has_full_account_access(user):
+        return deployments.annotate(can_request=Value(True), can_approve=Value(True))
+    grants = DeploymentAccountGrant.objects.filter(user=user, deployment_id=OuterRef("pk"))
+    return deployments.annotate(
+        can_request=Exists(grants.filter(can_request=True)),
+        can_approve=Exists(grants.filter(can_approve=True)),
+    ).filter(Q(can_request=True) | Q(can_approve=True))
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -244,37 +261,35 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False)
     def context(self, request):
-        return Response({"has_access": operator_grants(request.user).exists()})
+        return Response({"has_access": has_full_account_access(request.user) or operator_deployments(request.user).exists()})
 
     @action(detail=False)
     def overview(self, request):
-        grants = operator_grants(request.user)
+        deployments = operator_deployments(request.user)
         fresh = Q(
-            deployment__status=Deployment.Status.ACTIVE,
-            deployment__deploymentaccountdiscoverystate__environment_url=F("deployment__environment_url"),
-            deployment__deploymentaccountdiscoverystate__last_started_at__gte=timezone.now() - timedelta(hours=1),
+            status=Deployment.Status.ACTIVE,
+            deploymentaccountdiscoverystate__environment_url=F("environment_url"),
+            deploymentaccountdiscoverystate__last_started_at__gte=timezone.now() - timedelta(hours=1),
         )
-        counts = grants.aggregate(total=Count("pk"), verified=Count("pk", filter=fresh))
+        counts = deployments.aggregate(total=Count("pk"), verified=Count("pk", filter=fresh))
         return Response({**counts, "needs_verification": counts["total"] - counts["verified"]})
 
     def list(self, request):
         serializer = AccountSearch(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        grants = operator_grants(request.user).select_related(
-            "deployment__project", "deployment__system", "deployment__client",
-            "deployment__deploymentaccountdiscoverystate",
-        ).order_by("deployment__client__name", "deployment_id")
+        deployments = operator_deployments(request.user).select_related(
+            "project", "system", "client", "deploymentaccountdiscoverystate",
+        ).order_by("client__name", "pk")
         search = serializer.validated_data.get("search")
         if search:
-            grants = grants.filter(
-                Q(deployment__project__name__icontains=search) | Q(deployment__system__name__icontains=search) |
-                Q(deployment__client__name__icontains=search) | Q(deployment__environment_url__icontains=search),
+            deployments = deployments.filter(
+                Q(project__name__icontains=search) | Q(system__name__icontains=search) |
+                Q(client__name__icontains=search) | Q(environment_url__icontains=search),
             )
-        page = self.paginate_queryset(grants)
+        page = self.paginate_queryset(deployments)
         cutoff = timezone.now() - timedelta(hours=1)
         results = []
-        for grant in page:
-            deployment = grant.deployment
+        for deployment in page:
             binding = getattr(deployment, "deploymentaccountdiscoverystate", None)
             last_verified = binding.last_started_at if binding and binding.environment_url == deployment.environment_url else None
             if deployment.status != Deployment.Status.ACTIVE:
@@ -288,16 +303,15 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "name": deployment.project.name if deployment.project else deployment.system.name if deployment.system else deployment.client.name,
                 "client": deployment.client.name, "environment_url": deployment.environment_url,
                 "verification": state, "last_verified_at": last_verified,
-                "can_request": grant.can_request, "can_approve": grant.can_approve,
+                "can_request": deployment.can_request, "can_approve": deployment.can_approve,
             })
         return self.get_paginated_response(results)
 
     @action(detail=True)
     def accounts(self, request, pk=None):
-        grant = get_object_or_404(operator_grants(request.user).select_related("deployment"), deployment_id=pk)
+        deployment = get_object_or_404(operator_deployments(request.user), pk=pk)
         serializer = AccountSearch(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        deployment = grant.deployment
         queryset = ManagedDeploymentAccount.objects.filter(
             deployment=deployment, deployment__status=Deployment.Status.ACTIVE,
             deployment__deploymentaccountdiscoverystate__environment_url=deployment.environment_url,

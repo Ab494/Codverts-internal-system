@@ -5,9 +5,9 @@ from django.db import transaction
 from django.utils import timezone
 
 from .account_discovery import DiscoveryClient, DiscoveryError
-from .account_management import verify_target
+from .account_management import operator_deployments, verify_target
 from .account_management_models import (
-    AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant,
+    AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState,
 )
 
 TERMINAL = {"link_sent", "target_ineligible", "expired"}
@@ -80,12 +80,15 @@ def verify_dispatch_authorization(reset):
         raise ApprovalExpired("The reset authorization expired before execution.")
     account = reset.account
     verify_target(account)
-    grants = DeploymentAccountGrant.objects.filter(deployment_id=account.deployment_id, user__is_active=True)
-    if not grants.filter(user_id=reset.requester_id, can_request=True).exists():
-        raise DispatchBlocked("The requester no longer has access to this deployment.")
-    if reset.status == AdminResetRequest.Status.APPROVED and not grants.filter(
-        user_id=reset.decided_by_id, can_approve=True,
+    if not reset.requester.is_active or not operator_deployments(reset.requester).filter(
+        pk=account.deployment_id, can_request=True,
     ).exists():
+        raise DispatchBlocked("The requester no longer has access to this deployment.")
+    if reset.status == AdminResetRequest.Status.APPROVED and (
+        not reset.decided_by.is_active or not operator_deployments(reset.decided_by).filter(
+            pk=account.deployment_id, can_approve=True,
+        ).exists()
+    ):
         raise DispatchBlocked("The approver no longer has access to this deployment.")
 
 
