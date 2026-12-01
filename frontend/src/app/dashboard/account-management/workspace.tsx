@@ -26,7 +26,7 @@ const statusLabels: Record<RequestStatus, string> = {
   rejected: "Rejected",
 };
 
-const executionLabels: Record<string, string> = {
+export const executionLabels: Record<string, string> = {
   direct_pending: "Verifying whether the password changed",
   password_changed: "Password changed",
   password_rejected: "The new password did not meet the connected system’s requirements",
@@ -222,7 +222,7 @@ function PasswordField({ label, name, autoComplete, maxLength, disabled }: {
 }
 
 export function ResetDialog({ dialog, deployment, onClose, onSaved }: {
-  dialog: Dialog; deployment: DeploymentAccess;
+  dialog: Dialog; deployment: Pick<DeploymentAccess, "name" | "environment_url">;
   onClose: () => void; onSaved: (message: string) => void;
 }) {
   const [pending, setPending] = useState(false);

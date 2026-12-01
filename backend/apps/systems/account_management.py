@@ -70,6 +70,8 @@ class ResetEventSerializer(serializers.ModelSerializer):
 
 class ResetRequestSerializer(serializers.ModelSerializer):
     deployment = serializers.IntegerField(source="account.deployment_id")
+    deployment_name = serializers.SerializerMethodField()
+    environment_url = serializers.SerializerMethodField()
     account_name = serializers.CharField(source="account.display_name")
     requester_name = serializers.CharField(source="requester.full_name")
     events = ResetEventSerializer(many=True)
@@ -77,8 +79,16 @@ class ResetRequestSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AdminResetRequest
-        fields = ["id", "deployment", "account", "account_name", "requester", "requester_name", "status", "reason",
+        fields = ["id", "deployment", "deployment_name", "environment_url", "account", "account_name", "requester", "requester_name", "status", "reason",
                   "created_at", "decided_by", "decided_at", "remote_status", "events"]
+
+    def get_deployment_name(self, reset):
+        deployment = reset.account.deployment
+        return (deployment.project or deployment.system or deployment.client).name
+
+    def get_environment_url(self, reset):
+        dispatch = getattr(reset, "dispatch", None)
+        return dispatch.environment_url if dispatch else reset.account.deployment.environment_url
 
 
 def confirm_password(user, password):
@@ -140,7 +150,10 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     def get_queryset(self):
         grants = DeploymentAccountGrant.objects.filter(user=self.request.user)
-        queryset = AdminResetRequest.objects.select_related("account", "requester", "dispatch").prefetch_related(
+        queryset = AdminResetRequest.objects.select_related(
+            "account__deployment__project", "account__deployment__system",
+            "account__deployment__client", "requester", "dispatch",
+        ).prefetch_related(
             Prefetch("events", queryset=AdminResetEvent.objects.select_related("actor")),
         )
         if has_full_account_access(self.request.user):
@@ -160,6 +173,16 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             queryset = queryset.filter(account__deployment_id=values["deployment"])
         if "status" in values:
             queryset = queryset.filter(status=values["status"])
+        if "outcome" in values:
+            queryset = queryset.filter(dispatch__remote_status=values["outcome"])
+        if search := values.get("search"):
+            queryset = queryset.filter(
+                Q(account__display_name__icontains=search) | Q(dispatch__environment_url__icontains=search)
+                | Q(account__deployment__environment_url__icontains=search)
+                | Q(account__deployment__project__name__icontains=search)
+                | Q(account__deployment__system__name__icontains=search)
+                | Q(account__deployment__client__name__icontains=search)
+            )
         return queryset
 
     @sensitive_variables("request", "serializer", "values", "password")
@@ -277,6 +300,11 @@ class ManagedAccountSerializer(serializers.ModelSerializer):
 class ResetRequestFilters(serializers.Serializer):
     deployment = serializers.IntegerField(min_value=1, max_value=2**63 - 1, required=False)
     status = serializers.ChoiceField(choices=AdminResetRequest.Status.choices, required=False)
+    search = serializers.CharField(max_length=150, allow_blank=True, required=False)
+    outcome = serializers.ChoiceField(choices=[
+        "password_changed", "direct_pending", "needs_review", "password_rejected",
+        "blocked", "target_ineligible", "expired", "link_sent",
+    ], required=False)
 
 
 class AccountSearch(serializers.Serializer):

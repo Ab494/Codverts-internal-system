@@ -16,6 +16,7 @@ import { formatDateTime } from "@/lib/format";
 
 import { DeploymentWorkspace, ResetDialog } from "./workspace";
 import { EnrollmentDialog } from "./enrollment-dialog";
+import { ResetHistory } from "./reset-history";
 
 export default function AccountManagementPage() {
   const { data: me, isError: sessionError } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -30,23 +31,24 @@ export default function AccountManagementPage() {
   const [rotation, setRotation] = useState<{ deployment: DeploymentAccess; key: string }>();
   const [connecting, setConnecting] = useState<DeploymentAccess>();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [view, setView] = useState<"shared" | "all">("shared");
+  const [view, setView] = useState<"shared" | "all" | "history">("shared");
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
   const inSettings = settingsOpen && !!access.data?.can_manage_connectors;
   const sharedView = !inSettings && view === "shared";
+  const showHistory = !inSettings && view === "history";
   const deployments = useQuery({
     queryKey: ["account-management", "deployments", me?.id, page, query, sharedView],
     queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView),
-    enabled: !!access.data?.has_access && !selected,
+    enabled: !!access.data?.has_access && !selected && !showHistory,
     refetchInterval: sharedView ? 15000 : false,
   });
 
   const overview = useQuery({
     queryKey: ["account-management", "overview", me?.id],
     queryFn: ({ signal }) => fetchVerificationOverview(signal),
-    enabled: !!access.data?.has_access && !selected && !sharedView,
+    enabled: !!access.data?.has_access && !selected && !sharedView && !showHistory,
   });
 
   function showSettings(open: boolean) {
@@ -86,9 +88,12 @@ export default function AccountManagementPage() {
           {!inSettings && <nav aria-label="Account Management views" className="flex gap-2">
             <Button size="sm" variant={sharedView ? "primary" : "secondary"} aria-current={sharedView ? "page" : undefined}
               onClick={() => { setView("shared"); setPage(1); }}>Shared super-admin</Button>
-            <Button size="sm" variant={!sharedView ? "primary" : "secondary"} aria-current={!sharedView ? "page" : undefined}
+            <Button size="sm" variant={view === "all" ? "primary" : "secondary"} aria-current={view === "all" ? "page" : undefined}
               onClick={() => { setView("all"); setPage(1); }}>All deployments</Button>
+            <Button size="sm" variant={showHistory ? "primary" : "secondary"} aria-current={showHistory ? "page" : undefined}
+              onClick={() => { setView("history"); setNotice(""); }}>Reset history</Button>
           </nav>}
+          {showHistory && me ? <ResetHistory operatorId={me.id} /> : <>
           {!sharedView && overview.data && <div className="grid gap-2 sm:grid-cols-3">
             {([["Deployments", overview.data.total], ["Recently verified", overview.data.verified],
               ["Require verification", overview.data.needs_verification]] as const).map(([label, count]) => (
@@ -150,6 +155,7 @@ export default function AccountManagementPage() {
             </>
           )}
         </Card>
+          </>}
         </>
       ))}
       {inSettings && connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}

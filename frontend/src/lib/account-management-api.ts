@@ -30,6 +30,8 @@ export type RequestStatus = "authorized" | "awaiting_approval" | "approved" | "r
 export type ResetRequest = {
   id: string;
   deployment: number;
+  deployment_name: string;
+  environment_url: string;
   account_name: string;
   requester: number;
   requester_name: string;
@@ -77,6 +79,12 @@ export async function enrollManagedDeployment(deployment: number, fields: FormDa
 export async function fetchResetRequests(deployment: number, page: number, status: RequestStatus | "", signal?: AbortSignal) {
   return (await apiClient.get<PaginatedResponse<ResetRequest>>("/admin-reset-requests/", {
     signal, params: { deployment, page, status: status || undefined },
+  })).data;
+}
+
+export async function fetchResetHistory(page: number, search: string, outcome: string, signal?: AbortSignal) {
+  return (await apiClient.get<PaginatedResponse<ResetRequest>>("/admin-reset-requests/", {
+    signal, params: { page, search: search || undefined, outcome: outcome || undefined },
   })).data;
 }
 

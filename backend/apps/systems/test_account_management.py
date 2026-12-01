@@ -199,6 +199,27 @@ class AdminResetWorkflowTests(APITestCase):
             rotation = self.client.get(listing, {"shared_admin": True}).data["results"][0]["shared_admin"]
             self.assertEqual(rotation["status"], "not_configured")
 
+    def test_cross_deployment_history_filters_outcomes_without_widening_access(self):
+        for account, receipt in ((self.account, "password_changed"), (self.other_account, "needs_review")):
+            reset = AdminResetRequest.objects.create(
+                account=account, requester=self.requester, idempotency_key=uuid4(), reason="Fixture",
+                status=AdminResetRequest.Status.AUTHORIZED,
+            )
+            AdminResetDispatch.objects.create(
+                request=reset, installation_id="fixture", environment_url=account.deployment.environment_url,
+                remote_id=account.remote_id, remote_status=receipt,
+            )
+        url = reverse("admin-reset-request-list")
+        self.client.force_authenticate(self.requester)
+        self.assertEqual(self.client.get(url, {"outcome": "needs_review"}).data["count"], 0)
+        self.assertEqual(self.client.get(url, {"search": "two.example.test"}).data["count"], 0)
+        completed = self.client.get(url, {"search": "one.example.test", "outcome": "password_changed"})
+        self.assertEqual(completed.data["count"], 1)
+        row = completed.data["results"][0]
+        self.assertEqual(row["environment_url"], self.deployment.environment_url)
+        self.assertEqual(row["deployment_name"], self.deployment.client.name)
+        self.assertEqual(row["remote_status"], "password_changed")
+
     def test_enrollment_requires_platform_admin_and_saves_audited_snapshot_only_after_preflight(self):
         deployment = self.other_account.deployment
         url = reverse("account-management-enroll", args=[deployment.pk])
