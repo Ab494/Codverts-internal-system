@@ -1,9 +1,13 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.db import connections, transaction
 from django.test import TransactionTestCase, skipUnlessDBFeature
 from django.urls import reverse
@@ -18,7 +22,7 @@ from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management_models import (
     AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
 )
-from .account_reset_dispatch import dispatch_reset
+from .account_reset_dispatch import ResetConnectorClient, dispatch_reset
 from .account_reset_queue import StagingResetScope
 from .account_reset_worker import claim_reset, finish_attempt, run_one_reset
 from .models import Deployment
@@ -272,7 +276,7 @@ class AdminResetWorkflowTests(APITestCase):
         self.client.force_authenticate(self.requester)
         body = self.request_body(new_password="disposable-new-password")
         scope = StagingResetScope(str(self.deployment.pk), self.deployment.environment_url, "first-pos")
-        remote = Mock(installation="first-pos")
+        remote = Mock(installation="first-pos", host="one.example.test")
         remote.set_password.side_effect = DiscoveryError("Connection lost")
         url = reverse("admin-reset-request-list")
         with (
@@ -294,6 +298,63 @@ class AdminResetWorkflowTests(APITestCase):
         job.refresh_from_db()
         self.assertEqual(job.remote_status, "password_changed")
         self.assertIsNone(job.next_attempt_at)
+
+    def test_manifest_routes_resets_and_receipts_by_verified_deployment(self):
+        second = self.other_account.deployment
+        DeploymentAccountGrant.objects.create(deployment=second, user=self.requester, can_request=True)
+        DeploymentAccountDiscoveryState.objects.create(
+            deployment=second, environment_url=second.environment_url,
+            installation_id="second-pos", last_started_at=timezone.now(),
+        )
+        self.client.force_authenticate(self.requester)
+        deployments = [(self.deployment, self.account, "first-pos", "11"), (second, self.other_account, "second-pos", "22")]
+        entries = [
+            {"deployment_id": deployment.pk, "origin": deployment.environment_url, "installation_id": installation,
+             "key_id": f"write-{key}", "mount": "/connect", "secret_env": f"CODVERTS_RESET_SECRET_{key}"}
+            for deployment, _, installation, key in deployments
+        ]
+        receipts = {}
+
+        def lost_response(client, operation_id, remote_id, password):
+            receipts[operation_id] = (client.installation, client.key_id, client.secret)
+            raise DiscoveryError("Connection lost")
+
+        def get_receipt(client, operation_id):
+            self.assertEqual(receipts[operation_id], (client.installation, client.key_id, client.secret))
+            return "password_changed"
+
+        with TemporaryDirectory() as directory:
+            config = Path(directory) / "deployments.json"
+            config.write_text(json.dumps(entries))
+            with (
+                patch.dict("os.environ", {
+                    "CODVERTS_RESET_DEPLOYMENTS_FILE": str(config),
+                    "CODVERTS_RESET_SECRET_11": "11" * 32, "CODVERTS_RESET_SECRET_22": "22" * 32,
+                }),
+                patch.object(ResetConnectorClient, "set_password", autospec=True, side_effect=lost_response),
+                patch.object(ResetConnectorClient, "get_receipt", autospec=True, side_effect=get_receipt),
+                patch.object(ResetConnectorClient, "submit", autospec=True) as send_email,
+                patch("apps.systems.management.commands.run_admin_reset_worker.close_old_connections"),
+            ):
+                url = reverse("admin-reset-request-list")
+                for _, account, installation, key in deployments:
+                    response = self.client.post(
+                        url, self.request_body(account=account.pk, new_password="disposable-password"), format="json",
+                    )
+                    self.assertEqual(response.status_code, 201, response.data)
+                    self.assertEqual(response.data["remote_status"], "direct_pending")
+                    operation = AdminResetRequest.objects.get(pk=response.data["id"])
+                    self.assertEqual(receipts[operation.pk], (installation, f"write-{key}", bytes.fromhex(key * 32)))
+                AdminResetDispatch.objects.update(next_attempt_at=timezone.now())
+                for _ in range(2):
+                    call_command("run_admin_reset_worker", once=True)
+                self.assertEqual(AdminResetDispatch.objects.filter(remote_status="password_changed", next_attempt_at=None).count(), 2)
+                send_email.assert_not_called()
+
+                with patch.dict("os.environ", {"CODVERTS_RESET_SECRET_22": "11" * 32}):
+                    refused = self.client.post(url, self.request_body(new_password="disposable-password"), format="json")
+                    self.assertEqual(refused.status_code, 503)
+                    self.assertEqual(AdminResetDispatch.objects.count(), 2)
 
     def test_dispatch_reconciles_lost_response_without_resending(self):
         operation = self.approved_operation()

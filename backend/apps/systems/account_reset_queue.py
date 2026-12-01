@@ -29,9 +29,12 @@ class StagingResetScope:
         )
 
 
-def enqueue_staging_reset(reset, account, *, direct=False):
+def enqueue_staging_reset(reset, account, *, direct_scope=None):
     # Called inside the authorization or legacy approval transaction.
-    scope = StagingResetScope.configured()
+    if direct_scope is None and "CODVERTS_RESET_DEPLOYMENTS_FILE" in os.environ:
+        return
+    scope = direct_scope or StagingResetScope.configured()
+    direct = direct_scope is not None
     if scope.deployment_id != str(account.deployment_id):
         return
     binding = DeploymentAccountDiscoveryState.objects.filter(

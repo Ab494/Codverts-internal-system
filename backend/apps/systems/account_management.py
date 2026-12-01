@@ -204,7 +204,10 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                 raise RequestConflict()
             if created:
                 AdminResetEvent.objects.create(request=reset, actor=request.user, action="authorized")
-                dispatch = enqueue_staging_reset(reset, account, direct=password is not None)
+                direct_scope = None if password is None else StagingResetScope(
+                    str(account.deployment_id), account.deployment.environment_url, client.installation,
+                )
+                dispatch = enqueue_staging_reset(reset, account, direct_scope=direct_scope)
                 if password is not None and dispatch is None:
                     raise DirectResetUnavailable()
         if password is not None and dispatch is not None:

@@ -16,16 +16,19 @@ FINAL = TERMINAL | {"blocked", "needs_review"}
 
 
 @transaction.atomic
-def claim_reset(scope):
+def claim_reset(scope, *, direct_only=False):
     now = timezone.now()
-    job = (
+    jobs = (
         AdminResetDispatch.objects.select_for_update(skip_locked=True, of=("self",))
         .filter(
             next_attempt_at__lte=now, request__account__deployment_id=scope.deployment_id,
             environment_url=scope.environment_url, installation_id=scope.installation_id,
         )
-        .order_by("next_attempt_at", "pk").first()
+        .order_by("next_attempt_at", "pk")
     )
+    if direct_only:
+        jobs = jobs.filter(remote_status="direct_pending")
+    job = jobs.first()
     if job:
         job.lease_token = uuid4()
         job.next_attempt_at = now + LEASE
@@ -46,8 +49,8 @@ def finish_attempt(job, outcome=None):
     current.save(update_fields=["lease_token", "next_attempt_at"])
 
 
-def run_one_reset(scope, client):
-    job = claim_reset(scope)
+def run_one_reset(scope, client, *, direct_only=False):
+    job = claim_reset(scope, direct_only=direct_only)
     if job is None:
         return False
 

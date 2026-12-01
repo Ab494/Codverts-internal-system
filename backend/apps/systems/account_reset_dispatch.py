@@ -7,11 +7,12 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 from rest_framework.exceptions import ValidationError
 
-from .account_discovery import DiscoveryClient, DiscoveryError
+from .account_discovery import DiscoveryClient, DiscoveryError, parse_origin
 from .account_management import operator_deployments, verify_target
 from .account_management_models import (
     AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState,
 )
+from .account_reset_config import configured_reset_deployments
 from .account_reset_queue import StagingResetScope
 
 DIRECT_RESULTS = {"password_changed", "password_rejected", "target_ineligible"}
@@ -62,6 +63,14 @@ class ResetConnectorClient(DiscoveryClient):
 
 
 def direct_reset_client(deployment):
+    targets = configured_reset_deployments()
+    if targets is not None:
+        target = targets.get(deployment.pk)
+        if target is None or target.scope.environment_url != deployment.environment_url:
+            return None
+        return ResetConnectorClient(
+            target.scope.environment_url, target.mount, target.scope.installation_id, target.key_id, target.secret,
+        )
     scope = StagingResetScope.configured()
     key_id = os.environ.get("CODVERTS_RESET_DIRECT_KEY_ID", "")
     if not key_id or not scope.matches(deployment.pk, deployment.environment_url, scope.installation_id):
@@ -76,6 +85,8 @@ def direct_reset_client(deployment):
 def apply_direct_reset(dispatch, client, password):
     try:
         prepared = prepare_dispatch(dispatch.request_id)
+        if prepared.installation_id != client.installation or parse_origin(prepared.environment_url) != client.host:
+            raise DispatchBlocked("The reset client does not match the verified deployment.")
         verify_dispatch_authorization(prepared.request)
         state = client.set_password(prepared.request_id, prepared.remote_id, password)
     except (DispatchBlocked, ValidationError):
@@ -141,11 +152,16 @@ def record_receipt(dispatch, state):
     if ((current.remote_status == "processing" and state in {"queued", "receipt_pending"})
             or (current.remote_status == "needs_review" and state in {"queued", "processing", "receipt_pending"})):
         state = current.remote_status
+    fields = ["remote_status", "checked_at"]
+    if current.remote_status == "direct_pending" and state in TERMINAL | {"blocked"}:
+        current.next_attempt_at = None
+        current.lease_token = None
+        fields += ["next_attempt_at", "lease_token"]
     if state != current.remote_status:
         current.remote_status = state
         AdminResetEvent.objects.create(request=current.request, actor=None, action=state)
     current.checked_at = timezone.now()
-    current.save(update_fields=["remote_status", "checked_at"])
+    current.save(update_fields=fields)
     return state
 
 

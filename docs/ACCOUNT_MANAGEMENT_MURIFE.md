@@ -181,3 +181,38 @@ capture logs on both sides. Browser access to deployed Ops must use HTTPS.
 Verify the new password works, the old password fails, and the operation history
 shows **Password changed**. For uncertain operations, check the original receipt
 before initiating another change.
+
+### Configure multiple deployments
+
+Set `CODVERTS_RESET_DEPLOYMENTS_FILE` on the Ops API and receipt worker to
+the path of a JSON file. Use the deployment ID from Systems Registry, the
+exact registered origin and the verified connector installation ID. The file
+references deployment-specific write secrets injected by the process secret
+store. It contains no secret values.
+
+```json
+[
+  {
+    "deployment_id": 5,
+    "origin": "https://murife-demo.example.test/",
+    "installation_id": "murife-local-stage",
+    "mount": "/connect",
+    "key_id": "write",
+    "secret_env": "CODVERTS_RESET_SECRET_MURIFE_DEMO"
+  }
+]
+```
+
+Add one entry per enabled deployment. Deployment IDs, connector endpoints,
+installation IDs and write secret values must be distinct. The API matches
+the entry to the selected account and its verified binding before changing a
+password. Deployments absent from the file cannot use direct resets. A
+malformed file or misconfigured credential does not fall back to the legacy
+configuration.
+
+Start the worker with `./venv/bin/python manage.py run_admin_reset_worker`.
+It reads pending direct reset receipts for every configured deployment. The
+worker never submits passwords or processes legacy email jobs in this mode.
+Restart the worker after changing the file or rotating credentials. To
+continue using the single-deployment configuration, leave
+`CODVERTS_RESET_DEPLOYMENTS_FILE` unset and use the legacy command options.
