@@ -1,7 +1,8 @@
 "use client";
 
-import { useDeferredValue, useState, type FormEvent } from "react";
+import { useDeferredValue, useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, EyeOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -192,6 +193,34 @@ function ResetStatus({ status }: { status: RequestStatus }) {
     : <StatusBadge status={status} className="whitespace-nowrap" />;
 }
 
+function PasswordField({ label, name, autoComplete, maxLength, disabled }: {
+  label: string;
+  name: string;
+  autoComplete: "new-password" | "current-password";
+  maxLength: number;
+  disabled: boolean;
+}) {
+  const id = useId();
+  const [visible, setVisible] = useState(false);
+  const revealed = visible && !disabled;
+  const Icon = revealed ? EyeOff : Eye;
+
+  return (
+    <div className="space-y-1 text-sm">
+      <label htmlFor={id}>{label}</label>
+      <div className="relative">
+        <Input id={id} name={name} type={revealed ? "text" : "password"} autoComplete={autoComplete}
+          required maxLength={maxLength} disabled={disabled} className="pr-11" />
+        <button type="button" aria-controls={id} aria-label={`${revealed ? "Hide" : "Show"} ${label.toLowerCase()}`}
+          disabled={disabled} onClick={() => setVisible(!visible)}
+          className="absolute inset-y-0 right-0 grid w-10 place-items-center rounded-control text-muted hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 disabled:opacity-50">
+          <Icon className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ResetDialog({ dialog, deployment, onClose, onSaved }: {
   dialog: Dialog; deployment: DeploymentAccess;
   onClose: () => void; onSaved: (message: string) => void;
@@ -261,15 +290,9 @@ function ResetDialog({ dialog, deployment, onClose, onSaved }: {
           <label className="block text-sm">Reason
             <Textarea required maxLength={500} value={reason} disabled={pending} onChange={(event) => setReason(event.target.value)} />
           </label>
-          <label className="block text-sm">New password
-            <Input name="new-password" type="password" autoComplete="new-password" required maxLength={256} disabled={pending} />
-          </label>
-          <label className="block text-sm">Confirm new password
-            <Input name="confirm-password" type="password" autoComplete="new-password" required maxLength={256} disabled={pending} />
-          </label>
-          <label className="block text-sm">Your Codverts Ops password
-            <Input name="password" type="password" autoComplete="current-password" required maxLength={1024} disabled={pending} />
-          </label>
+          <PasswordField label="New password" name="new-password" autoComplete="new-password" maxLength={256} disabled={pending} />
+          <PasswordField label="Confirm new password" name="confirm-password" autoComplete="new-password" maxLength={256} disabled={pending} />
+          <PasswordField label="Your Codverts Ops password" name="password" autoComplete="current-password" maxLength={1024} disabled={pending} />
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={pending || !reason.trim()}>{pending ? "Changing password…" : "Change password"}</Button>
