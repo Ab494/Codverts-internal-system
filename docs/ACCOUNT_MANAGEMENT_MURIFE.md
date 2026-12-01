@@ -126,3 +126,25 @@ To pause dispatch, stop the worker. Remove the queue deployment and origin from
 the API environment and restart the API to pause new enqueueing as well. Keep the
 original queue binding intact when resuming. If the binding changed, review the
 outstanding operations against the original connector before opening replacements.
+
+## In-app administrator password reset
+
+The Account Management dialog submits the replacement password directly to the
+verified connector over signed HTTPS. Murife validates the password using its
+Django password validators and saves the hash. The response contains an operation
+ID and status. Codverts Ops stores the operator, target, reason and receipt
+status. It never queues the replacement password. If the response is lost, the
+worker reads the same operation's receipt without resubmitting the password.
+
+For the disposable pilot, apply connector migration `0003` and set
+`enable_direct_password_reset` to `True` in `CODVERTS_CONNECTOR`. Direct changes
+use the existing connector write key. The email operation has a separate switch.
+Set `CODVERTS_RESET_DIRECT_KEY_ID` on the Ops API and inject its matching
+`CODVERTS_RESET_STAGING_SECRET` through the protected process environment.
+Use the same deployment, origin, installation and mount in the API and receipt
+worker. Keep password request bodies out of proxy, error-reporting and request
+capture logs on both sides. Browser access to deployed Ops must use HTTPS.
+
+Verify the new password works, the old password fails, and the operation history
+shows **Password changed**. For uncertain operations, check the original receipt
+before initiating another change.

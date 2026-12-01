@@ -63,8 +63,8 @@ export async function fetchResetRequests(deployment: number, page: number, statu
   })).data;
 }
 
-export async function requestReset(account: number, reason: string, key: string, password: string) {
+export async function requestReset(account: number, reason: string, key: string, password: string, newPassword: string) {
   return (await apiClient.post<ResetRequest>("/admin-reset-requests/", {
-    account, reason, idempotency_key: key, current_password: password,
+    account, reason, idempotency_key: key, current_password: password, new_password: newPassword,
   })).data;
 }

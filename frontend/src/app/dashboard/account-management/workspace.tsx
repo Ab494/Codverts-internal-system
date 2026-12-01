@@ -26,6 +26,9 @@ const statusLabels: Record<RequestStatus, string> = {
 };
 
 const executionLabels: Record<string, string> = {
+  direct_pending: "Verifying whether the password changed",
+  password_changed: "Password changed",
+  password_rejected: "The new password did not meet the connected system’s requirements",
   scheduled: "Queued for dispatch",
   blocked: "Reset blocked because access or account eligibility changed",
   queued: "Queued by the deployment",
@@ -196,6 +199,7 @@ function ResetDialog({ dialog, deployment, onClose, onSaved }: {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
+  const [operationKey, setOperationKey] = useState(dialog.type === "request" ? dialog.key : "");
   const request = dialog.type === "review" ? dialog.request : undefined;
   const name = dialog.type === "request" ? dialog.account.display_name : dialog.request.account_name;
 
@@ -204,13 +208,28 @@ function ResetDialog({ dialog, deployment, onClose, onSaved }: {
     if (pending || dialog.type !== "request") return;
     const form = event.currentTarget;
     const password = form.elements.namedItem("password");
-    if (!(password instanceof HTMLInputElement)) return;
+    const newPassword = form.elements.namedItem("new-password");
+    const confirmPassword = form.elements.namedItem("confirm-password");
+    if (!(password instanceof HTMLInputElement) || !(newPassword instanceof HTMLInputElement)
+      || !(confirmPassword instanceof HTMLInputElement)) return;
+    if (newPassword.value !== confirmPassword.value) {
+      setError("The new passwords must match.");
+      return;
+    }
     const value = password.value;
+    const replacement = newPassword.value;
     password.value = "";
+    newPassword.value = "";
+    confirmPassword.value = "";
     setPending(true);
     setError("");
     try {
-      const reset = await requestReset(dialog.account.id, reason.trim(), dialog.key, value);
+      const reset = await requestReset(dialog.account.id, reason.trim(), operationKey, value, replacement);
+      if (reset.remote_status === "password_rejected") {
+        setError(executionLabels.password_rejected);
+        setOperationKey(crypto.randomUUID());
+        return;
+      }
       onSaved(executionLabels[reset.remote_status] || "Reset authorized. Waiting for dispatch.");
     } catch (failure) {
       setError(firstError(failure));
@@ -226,7 +245,6 @@ function ResetDialog({ dialog, deployment, onClose, onSaved }: {
         <div className="rounded-control border border-line p-3 text-sm">
           <p className="font-semibold">{name}</p><p className="break-all text-muted">{deployment.name} · {deployment.environment_url}</p>
         </div>
-        {dialog.type === "request" && <p className="text-sm text-muted">The deployment sends a password reset link to the administrator’s registered email address.</p>}
         {request && <>
           <div><ResetStatus status={request.status} /><p className="mt-2 break-words whitespace-pre-wrap text-sm">{request.reason}</p></div>
           {(request.status === "authorized" || request.status === "approved") && <p className="text-sm text-muted">
@@ -243,12 +261,18 @@ function ResetDialog({ dialog, deployment, onClose, onSaved }: {
           <label className="block text-sm">Reason
             <Textarea required maxLength={500} value={reason} disabled={pending} onChange={(event) => setReason(event.target.value)} />
           </label>
+          <label className="block text-sm">New password
+            <Input name="new-password" type="password" autoComplete="new-password" required maxLength={256} disabled={pending} />
+          </label>
+          <label className="block text-sm">Confirm new password
+            <Input name="confirm-password" type="password" autoComplete="new-password" required maxLength={256} disabled={pending} />
+          </label>
           <label className="block text-sm">Your Codverts Ops password
             <Input name="password" type="password" autoComplete="current-password" required maxLength={1024} disabled={pending} />
           </label>
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={pending || !reason.trim()}>{pending ? "Submitting…" : "Start reset"}</Button>
+            <Button type="submit" disabled={pending || !reason.trim()}>{pending ? "Changing password…" : "Change password"}</Button>
           </div>
         </form>}
       </div>

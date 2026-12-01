@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from django.db import transaction
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
 from .account_management_models import DeploymentAccountDiscoveryState, ManagedDeploymentAccount
 from .models import Deployment
@@ -100,6 +101,7 @@ class DiscoveryClient:
         _, result = self.request("GET", path, **query)
         return result
 
+    @sensitive_variables("body")
     def request(self, method, path, *, body=None, accepted_statuses=(200,), **query):
         target = self.mount + path + ("?" + urlencode(query) if query else "")
         timestamp = str(int(time.time()))

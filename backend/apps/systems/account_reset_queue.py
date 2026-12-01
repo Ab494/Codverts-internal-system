@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from datetime import timedelta
 
 from django.utils import timezone
 
@@ -28,7 +29,7 @@ class StagingResetScope:
         )
 
 
-def enqueue_staging_reset(reset, account):
+def enqueue_staging_reset(reset, account, *, direct=False):
     # Called inside the authorization or legacy approval transaction.
     scope = StagingResetScope.configured()
     if scope.deployment_id != str(account.deployment_id):
@@ -38,8 +39,10 @@ def enqueue_staging_reset(reset, account):
     ).first()
     if binding is None or not scope.matches(account.deployment_id, binding.environment_url, binding.installation_id):
         return
-    AdminResetDispatch.objects.create(
+    dispatch = AdminResetDispatch.objects.create(
         request=reset, installation_id=binding.installation_id, environment_url=binding.environment_url,
-        remote_id=account.remote_id, remote_status="scheduled", next_attempt_at=timezone.now(),
+        remote_id=account.remote_id, remote_status="direct_pending" if direct else "scheduled",
+        next_attempt_at=timezone.now() + timedelta(seconds=30 if direct else 0),
     )
-    AdminResetEvent.objects.create(request=reset, actor=None, action="scheduled")
+    AdminResetEvent.objects.create(request=reset, actor=None, action=dispatch.remote_status)
+    return dispatch

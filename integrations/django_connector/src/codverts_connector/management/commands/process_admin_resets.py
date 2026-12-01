@@ -5,7 +5,7 @@ from django.core.management.base import BaseCommand, CommandError
 from codverts_connector.admin_reset import eligible_admin, send_admin_reset_link
 from codverts_connector.authentication import configuration
 from codverts_connector.models import AdminResetOperation
-from codverts_connector.operations import MAX_QUEUE_AGE, operations_enabled
+from codverts_connector.operations import MAX_QUEUE_AGE, email_operations_enabled, operations_enabled
 
 
 class Command(BaseCommand):
@@ -13,8 +13,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         config = configuration()
-        if not operations_enabled(config):
-            raise CommandError("Administrator reset operations are disabled.")
+        if not operations_enabled(config) or not email_operations_enabled(config):
+            raise CommandError("Administrator reset email operations are disabled.")
         states = AdminResetOperation.Status
         queue = AdminResetOperation.objects.filter(installation_id=config["installation_id"], status=states.QUEUED)
         now = int(time.time())

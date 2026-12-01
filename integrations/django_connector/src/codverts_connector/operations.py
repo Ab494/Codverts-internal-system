@@ -2,11 +2,15 @@ import json
 import time
 from uuid import UUID
 
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import JsonResponse, UnreadablePostError
 from django.utils.module_loading import import_string
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.debug import sensitive_variables
 
 from .admin_reset import eligible_admin
 from .authentication import authenticate, configuration
@@ -32,7 +36,7 @@ def operations_enabled(config):
     reset_keys = config.get("reset_keys")
     read_keys = config.get("keys", {})
     return bool(
-        config.get("enable_reset_operations") is True and config.get("reset_origin")
+        (config.get("enable_direct_password_reset") is True or email_operations_enabled(config))
         and adapter and callable(getattr(import_string(adapter), "reset_admins", None))
         and isinstance(reset_keys, dict) and reset_keys
         and not reset_keys.keys() & read_keys.keys()
@@ -40,9 +44,14 @@ def operations_enabled(config):
     )
 
 
+def email_operations_enabled(config):
+    return config.get("enable_reset_operations") is True and bool(config.get("reset_origin"))
+
+
 @csrf_exempt
 @never_cache
 @require_POST
+@sensitive_variables("body", "payload", "password")
 def submit(request):
     config = configuration()
     if not request.is_secure() or not operations_enabled(config):
@@ -60,12 +69,22 @@ def submit(request):
         return JsonResponse({"code": "unauthorized"}, status=401)
     try:
         payload = json.loads(body)
-        if not isinstance(payload, dict) or set(payload) != {"id", "action", "account_id"}:
+        if not isinstance(payload, dict):
+            raise ValueError
+        direct = payload.get("action") == "set_admin_password"
+        expected = {"id", "action", "account_id"}
+        if direct:
+            expected.add("password")
+            if config.get("enable_direct_password_reset") is not True:
+                return JsonResponse({"code": "unauthorized"}, status=401)
+        elif not email_operations_enabled(config):
+            return JsonResponse({"code": "unauthorized"}, status=401)
+        if set(payload) != expected:
             raise ValueError
         operation_id = UUID(payload["id"])
         remote_id = payload["account_id"]
         if (
-            payload["action"] != "send_admin_reset" or not isinstance(remote_id, str)
+            (not direct and payload["action"] != "send_admin_reset") or not isinstance(remote_id, str)
             or not 1 <= len(remote_id) <= 255 or any(ord(char) < 32 for char in remote_id)
         ):
             raise ValueError
@@ -73,6 +92,12 @@ def submit(request):
         return JsonResponse({"code": "invalid_request"}, status=400)
 
     operations = AdminResetOperation.objects.filter(installation_id=config["installation_id"])
+    if direct:
+        password = payload["password"]
+        if (not isinstance(password, str) or not 1 <= len(password) <= 256
+                or any(char == "\x00" or 0xD800 <= ord(char) <= 0xDFFF for char in password)):
+            return JsonResponse({"code": "invalid_request"}, status=400)
+        return set_admin_password(operations, config["installation_id"], operation_id, remote_id, password)
     existing = operations.filter(operation_id=operation_id).first()
     if existing is not None:
         if existing.remote_id != remote_id:
@@ -90,6 +115,32 @@ def submit(request):
     if operation.remote_id != remote_id:
         return JsonResponse({"code": "operation_conflict"}, status=409)
     return JsonResponse(receipt(operation), status=202 if created and eligible else 200)
+
+
+@sensitive_variables("password")
+@transaction.atomic
+def set_admin_password(operations, installation_id, operation_id, remote_id, password):
+    now = int(time.time())
+    operation, created = operations.get_or_create(operation_id=operation_id, defaults={
+        "installation_id": installation_id, "remote_id": remote_id,
+        "status": AdminResetOperation.Status.PASSWORD_REJECTED, "created_epoch": now, "finished_epoch": now,
+    })
+    if operation.remote_id != remote_id:
+        return JsonResponse({"code": "operation_conflict"}, status=409)
+    if created:
+        user = eligible_admin(remote_id, lock=True)
+        if user is None:
+            operation.status = AdminResetOperation.Status.TARGET_INELIGIBLE
+        else:
+            try:
+                validate_password(password, user)
+            except ValidationError:
+                return JsonResponse(receipt(operation))
+            user.set_password(password)
+            user.save(update_fields=["password"])
+            operation.status = AdminResetOperation.Status.PASSWORD_CHANGED
+        operation.save(update_fields=["status"])
+    return JsonResponse(receipt(operation))
 
 
 @never_cache

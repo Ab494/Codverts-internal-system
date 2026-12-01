@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_variables
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, PermissionDenied, Throttled, ValidationError
@@ -18,13 +19,18 @@ from .account_management_models import (
     AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest,
     DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
 )
-from .account_reset_queue import enqueue_staging_reset
+from .account_reset_queue import StagingResetScope, enqueue_staging_reset
 from .models import Deployment
 
 
 class RequestConflict(APIException):
     status_code = 409
     default_detail = "This request conflicts with an existing operation."
+
+
+class DirectResetUnavailable(APIException):
+    status_code = 503
+    default_detail = "In-app password reset is unavailable for this deployment."
 
 
 class PasswordConfirmation(serializers.Serializer):
@@ -35,6 +41,15 @@ class CreateResetRequest(PasswordConfirmation):
     account = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
     reason = serializers.CharField(max_length=500)
     idempotency_key = serializers.UUIDField()
+    new_password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=256, required=False)
+
+    @sensitive_variables("value")
+    def validate_new_password(self, value):
+        try:
+            value.encode("utf-8")
+        except UnicodeError:
+            raise serializers.ValidationError("Enter a valid password.") from None
+        return value
 
 
 class Decision(PasswordConfirmation):
@@ -143,7 +158,11 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             queryset = queryset.filter(status=values["status"])
         return queryset
 
+    @sensitive_variables("request", "serializer", "values", "password")
     def create(self, request):
+        from .account_discovery import DiscoveryError
+        from .account_reset_dispatch import apply_direct_reset, direct_reset_client
+
         serializer = CreateResetRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
@@ -154,15 +173,25 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             pk=values["account"],
         )
         confirm_password(request.user, values["current_password"])
+        password = values.get("new_password")
+        dispatch = None
         with transaction.atomic():
             account = ManagedDeploymentAccount.objects.select_for_update().get(pk=account.pk)
             require_grant(request.user, account.deployment_id, "request")
             existing = AdminResetRequest.objects.filter(requester=request.user, idempotency_key=values["idempotency_key"]).first()
             if existing is not None:
-                if existing.account_id != account.pk or existing.reason != values["reason"]:
+                if (existing.account_id != account.pk or existing.reason != values["reason"]
+                        or existing.events.filter(action="direct_pending").exists() != (password is not None)):
                     raise RequestConflict()
                 return Response(self.get_serializer(existing).data)
             verify_target(account)
+            if password is not None:
+                try:
+                    client = direct_reset_client(account.deployment)
+                except DiscoveryError:
+                    raise DirectResetUnavailable() from None
+                if client is None:
+                    raise DirectResetUnavailable()
             reset, created = AdminResetRequest.objects.get_or_create(
                 requester=request.user, idempotency_key=values["idempotency_key"],
                 defaults={
@@ -175,7 +204,12 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                 raise RequestConflict()
             if created:
                 AdminResetEvent.objects.create(request=reset, actor=request.user, action="authorized")
-                enqueue_staging_reset(reset, account)
+                dispatch = enqueue_staging_reset(reset, account, direct=password is not None)
+                if password is not None and dispatch is None:
+                    raise DirectResetUnavailable()
+        if password is not None and dispatch is not None:
+            apply_direct_reset(dispatch, client, password)
+            reset.refresh_from_db()
         return Response(self.get_serializer(reset).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"])

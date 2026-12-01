@@ -227,6 +227,33 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(job.remote_status, "expired")
         self.assertIsNone(job.next_attempt_at)
 
+    def test_direct_reset_transmits_password_once_and_reconciles_receipt(self):
+        self.client.force_authenticate(self.requester)
+        body = self.request_body(new_password="disposable-new-password")
+        scope = StagingResetScope(str(self.deployment.pk), self.deployment.environment_url, "first-pos")
+        remote = Mock(installation="first-pos")
+        remote.set_password.side_effect = DiscoveryError("Connection lost")
+        url = reverse("admin-reset-request-list")
+        with (
+            patch("apps.systems.account_reset_queue.StagingResetScope.configured", return_value=scope),
+            patch("apps.systems.account_reset_dispatch.direct_reset_client", return_value=remote),
+        ):
+            created = self.client.post(url, body, format="json")
+            self.assertEqual(created.status_code, 201, created.data)
+            self.assertEqual(created.data["remote_status"], "direct_pending")
+            self.assertNotIn(body["new_password"], str(created.data))
+            self.assertEqual(self.client.post(url, body, format="json").status_code, 200)
+        job = AdminResetDispatch.objects.get()
+        remote.set_password.assert_called_once_with(job.request_id, "admin", body["new_password"])
+        for receipt in (None, "password_changed"):
+            AdminResetDispatch.objects.update(next_attempt_at=timezone.now() - timedelta(seconds=1))
+            remote.get_receipt.return_value = receipt
+            self.assertTrue(run_one_reset(scope, remote))
+        remote.submit.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.remote_status, "password_changed")
+        self.assertIsNone(job.next_attempt_at)
+
     def test_dispatch_reconciles_lost_response_without_resending(self):
         operation = self.approved_operation()
         client = Mock(installation="first-pos")

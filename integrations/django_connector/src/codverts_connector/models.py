@@ -11,6 +11,8 @@ class AdminResetOperation(models.Model):
         QUEUED = "queued", "Queued"
         PROCESSING = "processing", "Processing"
         LINK_SENT = "link_sent", "Link accepted by mail backend"
+        PASSWORD_CHANGED = "password_changed", "Password changed"
+        PASSWORD_REJECTED = "password_rejected", "Password rejected by policy"
         TARGET_INELIGIBLE = "target_ineligible", "Target ineligible"
         EXPIRED = "expired", "Expired"
         NEEDS_REVIEW = "needs_review", "Needs review"

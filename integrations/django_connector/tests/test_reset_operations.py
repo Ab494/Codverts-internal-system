@@ -52,6 +52,39 @@ class ResetOperationTests(TestCase):
         path = f"{ENDPOINT}/{operation_id}"
         return self.client.get(path, headers=self.headers(path, "GET"), secure=True)
 
+    def set_password(self, operation_id, account, password):
+        body = json.dumps({
+            "id": str(operation_id), "account_id": str(account.pk),
+            "action": "set_admin_password", "password": password,
+        }).encode()
+        return self.client.post(
+            ENDPOINT, body, content_type="application/json", secure=True,
+            headers=self.headers(ENDPOINT, "POST", body=body),
+        )
+
+    def test_direct_password_change_requires_opt_in(self):
+        self.assertEqual(self.set_password(uuid4(), self.admin, "fixture-new-password").status_code, 401)
+        self.assertFalse(AdminResetOperation.objects.exists())
+
+    @override_settings(
+        CODVERTS_CONNECTOR={**RESET_CONFIG, "enable_direct_password_reset": True, "enable_reset_operations": False},
+        AUTH_PASSWORD_VALIDATORS=[{"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"}],
+    )
+    def test_direct_reset_validates_changes_once_and_sends_no_email(self):
+        operation_id = uuid4()
+        self.assertEqual(self.set_password(uuid4(), self.admin, "short").json()["status"], "password_rejected")
+        self.assertEqual(
+            self.set_password(uuid4(), self.protected, "fixture-new-password").json()["status"],
+            "target_ineligible",
+        )
+        self.assertEqual(self.set_password(operation_id, self.admin, "fixture-new-password").json()["status"], "password_changed")
+        self.assertEqual(self.set_password(operation_id, self.admin, "different-new-password").json()["status"], "password_changed")
+        self.assertEqual(self.lookup(operation_id).json()["status"], "password_changed")
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.check_password("fixture-new-password"))
+        self.assertFalse(self.admin.check_password("fixture-password"))
+        self.assertEqual(mail.outbox, [])
+
     def test_idempotency_and_worker_send_at_most_once(self):
         operation_id = uuid4()
         self.assertEqual(self.submit(operation_id, self.admin).status_code, 202)

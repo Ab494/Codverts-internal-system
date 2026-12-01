@@ -1,16 +1,21 @@
 import json
+import os
 from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
+from rest_framework.exceptions import ValidationError
 
 from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management import operator_deployments, verify_target
 from .account_management_models import (
     AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState,
 )
+from .account_reset_queue import StagingResetScope
 
-TERMINAL = {"link_sent", "target_ineligible", "expired"}
+DIRECT_RESULTS = {"password_changed", "password_rejected", "target_ineligible"}
+TERMINAL = DIRECT_RESULTS | {"link_sent", "expired"}
 REMOTE_STATES = TERMINAL | {"queued", "processing", "needs_review"}
 NO_RESUBMIT = {"queued", "processing", "needs_review", "blocked"}
 
@@ -43,6 +48,42 @@ class ResetConnectorClient(DiscoveryClient):
         if value.get("id") != str(operation_id) or not isinstance(state, str) or state not in REMOTE_STATES:
             raise DiscoveryError("The connector returned an invalid operation receipt.")
         return state
+
+    @sensitive_variables("password", "body")
+    def set_password(self, operation_id, remote_id, password):
+        body = json.dumps({
+            "id": str(operation_id), "action": "set_admin_password", "account_id": remote_id, "password": password,
+        }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        _, value = self.request("POST", "/v1/operations", body=body, accepted_statuses=(200,))
+        state = self.validate_receipt(operation_id, value)
+        if state not in DIRECT_RESULTS:
+            raise DiscoveryError("The connector returned an unexpected password change receipt.")
+        return state
+
+
+def direct_reset_client(deployment):
+    scope = StagingResetScope.configured()
+    key_id = os.environ.get("CODVERTS_RESET_DIRECT_KEY_ID", "")
+    if not key_id or not scope.matches(deployment.pk, deployment.environment_url, scope.installation_id):
+        return None
+    return ResetConnectorClient(
+        scope.environment_url, os.environ.get("CODVERTS_RESET_DIRECT_MOUNT", "/connect"), scope.installation_id,
+        key_id, os.environ.get("CODVERTS_RESET_STAGING_SECRET", ""),
+    )
+
+
+@sensitive_variables("password")
+def apply_direct_reset(dispatch, client, password):
+    try:
+        prepared = prepare_dispatch(dispatch.request_id)
+        verify_dispatch_authorization(prepared.request)
+        state = client.set_password(prepared.request_id, prepared.remote_id, password)
+    except (DispatchBlocked, ValidationError):
+        state = "blocked"
+    except DiscoveryError:
+        # The caller can inspect the receipt later. Never replay a password.
+        return
+    record_receipt(dispatch, state)
 
 
 @transaction.atomic
@@ -114,6 +155,9 @@ def dispatch_reset(operation_id, client, *, before_submit=None):
         raise DiscoveryError("The connector installation does not match the approved deployment.")
     if dispatch.remote_status in TERMINAL or dispatch.remote_status == "blocked":
         return dispatch.remote_status
+    if dispatch.remote_status == "direct_pending":
+        state = client.get_receipt(operation_id)
+        return record_receipt(dispatch, state) if state in DIRECT_RESULTS else dispatch.remote_status
     try:
         state = client.get_receipt(operation_id)
     except DiscoveryError:
