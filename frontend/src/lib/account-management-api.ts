@@ -18,7 +18,7 @@ export type ManagedAccount = {
   verified_at: string;
   readiness: "ready" | "protected" | "unavailable" | "not_eligible" | "stale";
 };
-export type RequestStatus = "awaiting_approval" | "approved" | "rejected";
+export type RequestStatus = "authorized" | "awaiting_approval" | "approved" | "rejected";
 export type ResetRequest = {
   id: string;
   deployment: number;
@@ -64,11 +64,7 @@ export async function fetchResetRequests(deployment: number, page: number, statu
 }
 
 export async function requestReset(account: number, reason: string, key: string, password: string) {
-  await apiClient.post("/admin-reset-requests/", {
+  return (await apiClient.post<ResetRequest>("/admin-reset-requests/", {
     account, reason, idempotency_key: key, current_password: password,
-  });
-}
-
-export async function decideReset(request: string, status: "approved" | "rejected", password: string) {
-  await apiClient.post(`/admin-reset-requests/${request}/decision/`, { status, current_password: password });
+  })).data;
 }

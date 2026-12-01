@@ -28,13 +28,13 @@ A tracked snapshot of Murife `f8c98f5` ran on Python 3.10 with Django 5.2.19 and
 
 Murife's Admins register uses its `is_staff` flag. The pilot targets active `is_staff` accounts in the configured company, with an existing usable password and an email address. Configured recovery accounts and Django superusers remain protected. The isolated confirmation flow uses a Django reset token dedicated to administrator resets and rechecks eligibility at confirmation.
 
-The POS reset operation is opt-in for staging. Codverts Ops rechecks deployment scope and independent approval before first submission, then reconciles by the same operation ID. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
+The POS reset operation is opt-in for staging. Codverts Ops rechecks the initiating operator's deployment grant and target eligibility before first submission, then reconciles by the same operation ID. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
 
-## Codverts Ops approval workflow
+## Codverts Ops reset authorization
 
-The `admin-reset-requests` API records local requests and independent decisions. Explicit grants are per operator and deployment, with separate request and approve flags. Requesters can read their own requests, and approvers can read requests for deployments they may approve. Each decision records the actor and timestamp. The initiating operator and approver confirm their current Codverts Ops password for the specific action, with a database-backed attempt limit.
+The `admin-reset-requests` API authorizes a reset when the operator holds the deployment's reset grant (`can_request`) and confirms their current Codverts Ops password. The password confirmation has a database-backed attempt limit. Each authorization records the actor, reason and timestamp. Legacy requests retain their original status, independent decisions and audit history.
 
-The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected or stale targets cannot be requested or approved. Approval records a decision only. Account discovery ingestion is implemented. A staging-only dispatch command and the POS worker now cover issuance and reconciliation after their migrations are applied. Migration `systems.0005_admin_reset_approvals` was applied locally after verifying the backup at `/tmp/codverts-pre-systems0005-yRuVcXHn.dump`. Django checks passed, no migrations remained pending, and Murife deployment 2 was preserved. The API required authentication and returned no requests to an operator without a deployment grant. Account snapshots and operator grants are still empty.
+The workflow uses trusted account snapshots. An account must be an eligible, enabled administrator on an active deployment, refreshed within the last hour. Protected and stale accounts are ineligible. Authorization queues the reset automatically for the configured staging deployment. Account discovery ingestion is implemented. A staging-only dispatch command and the POS worker now cover issuance and reconciliation after their migrations are applied. Migration `systems.0005_admin_reset_approvals` was applied locally after verifying the backup at `/tmp/codverts-pre-systems0005-yRuVcXHn.dump`. Django checks passed, no migrations remained pending, and Murife deployment 2 was preserved. The API required authentication and returned no requests to an operator without a deployment grant. Account snapshots and operator grants are still empty.
 
 ## Importing trusted account snapshots
 
@@ -55,7 +55,7 @@ That initial local bridge replaced the HTTPS transport and handed off to the res
 
 ## Account Management workspace
 
-The Delivery menu shows Account Management to operators with an explicit deployment grant. The workspace lists only deployments the operator can access and shows the last verified discovery time. Operators can search deployment accounts, request an administrator reset, and review a deployment's reset history. Approvers can approve or reject another operator's request with fresh password confirmation. The workflow shows approval separately from remote execution. A staging grant and a verified account snapshot are needed to exercise the workspace with real accounts.
+The Delivery menu shows Account Management to operators with an explicit deployment grant. The workspace lists only deployments the operator can access and shows the last verified discovery time. Operators can search deployment accounts, start an administrator reset, and review a deployment's reset history. The workspace shows authorization and remote execution status separately. A staging grant and a verified account snapshot are needed to exercise the workspace with real accounts.
 
 ## Staging dispatch and reconciliation
 
@@ -93,7 +93,7 @@ The POS persists operation identity and result. Repeated requests with the same 
 1. Confirm discovery returns only accounts belonging to the configured test company. Verify protected and privileged account handling against the actual POS role policy.
 2. Send and complete a real reset for a disposable test account through the controlled mailbox. Confirm the old password is rejected and the new password works through the POS login flow.
 3. Repeat the operation ID and simulate a lost response after acceptance. Check that the connector can reconcile the request without issuing a second reset.
-4. Verify denial for an unauthorized Codverts Ops actor, an actor scoped to another deployment, and direct connector requests that target a protected account. Verify step-up, privileged approval and audit history.
+4. Verify denial for an unauthorized Codverts Ops actor, an actor scoped to another deployment, and direct connector requests that target a protected account. Verify password confirmation, the reset grant and audit history.
 5. Confirm that telemetry and audit history contain safe operation IDs and outcome codes. Exercise credential rotation, pausing the connector, and recovery using the POS's local emergency procedure.
 
 ## Automatic staging dispatch
@@ -113,12 +113,12 @@ uses a custom mount, or `--once` to process at most one due reset and exit. Cont
 to schedule Murife's `process_admin_resets` on the POS side. The Ops worker tracks
 receipts while Murife handles mail delivery.
 
-Only approvals created with the staging configuration queue automatically.
-Existing approvals still require a fresh request for the automatic pilot. The
+New authorizations created with the staging configuration queue automatically.
+Existing unqueued records require a fresh reset for the automatic pilot. The
 queue uses a two-minute database lease and polls active operations every 30
-seconds. A fresh submission requires approval less than one hour old and current
+seconds. A fresh submission requires authorization less than one hour old and current
 deployment grants and eligibility. Receipt reconciliation can continue for up to
-two hours from approval. Unresolved outcomes then show **Needs review**. Check the
+two hours from authorization. Unresolved outcomes then show **Needs review**. Check the
 original operation and the connector mail records before requesting another reset.
 Supervisor restarts recover expired claims and use the original operation ID.
 

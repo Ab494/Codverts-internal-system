@@ -155,12 +155,17 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             verify_target(account)
             reset, created = AdminResetRequest.objects.get_or_create(
                 requester=request.user, idempotency_key=values["idempotency_key"],
-                defaults={"account": account, "reason": values["reason"]},
+                defaults={
+                    "account": account, "reason": values["reason"],
+                    "status": AdminResetRequest.Status.AUTHORIZED,
+                    "decided_by": request.user, "decided_at": timezone.now(),
+                },
             )
             if not created and (reset.account_id != account.pk or reset.reason != values["reason"]):
                 raise RequestConflict()
             if created:
-                AdminResetEvent.objects.create(request=reset, actor=request.user, action="requested")
+                AdminResetEvent.objects.create(request=reset, actor=request.user, action="authorized")
+                enqueue_staging_reset(reset, account)
         return Response(self.get_serializer(reset).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
     @action(detail=True, methods=["post"])

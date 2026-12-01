@@ -11,7 +11,7 @@ from ...account_reset_worker import run_one_reset
 
 
 class Command(BaseCommand):
-    help = "Process the approved administrator reset queue for one verified staging deployment."
+    help = "Process the authorized administrator reset queue for one verified staging deployment."
 
     def add_arguments(self, parser):
         parser.add_argument("--key-id", required=True)

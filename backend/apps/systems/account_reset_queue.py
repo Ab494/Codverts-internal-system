@@ -29,7 +29,7 @@ class StagingResetScope:
 
 
 def enqueue_staging_reset(reset, account):
-    # Called inside the approval transaction.
+    # Called inside the authorization or legacy approval transaction.
     scope = StagingResetScope.configured()
     if scope.deployment_id != str(account.deployment_id):
         return

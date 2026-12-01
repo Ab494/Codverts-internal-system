@@ -8,8 +8,9 @@ import { Card } from "@/components/ui/card";
 import { Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
+import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { decideReset, fetchManagedAccounts, fetchResetRequests, requestReset, type DeploymentAccess, type ManagedAccount, type RequestStatus, type ResetRequest } from "@/lib/account-management-api";
+import { fetchManagedAccounts, fetchResetRequests, requestReset, type DeploymentAccess, type ManagedAccount, type RequestStatus, type ResetRequest } from "@/lib/account-management-api";
 import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
@@ -18,7 +19,8 @@ type Dialog =
   | { type: "review"; request: ResetRequest };
 
 const statusLabels: Record<RequestStatus, string> = {
-  awaiting_approval: "Awaiting approval",
+  authorized: "Authorized",
+  awaiting_approval: "Pending (legacy)",
   approved: "Approved",
   rejected: "Rejected",
 };
@@ -110,8 +112,8 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
                     <td className="whitespace-nowrap p-3">{formatDateTime(account.verified_at)}</td>
                     <td className="whitespace-nowrap p-3">
                       {deployment.can_request && account.readiness === "ready" ? <Button size="sm" variant="secondary"
-                        aria-label={`Request reset for ${account.display_name}`}
-                        onClick={() => setDialog({ type: "request", account, key: crypto.randomUUID() })}>Request reset</Button> : <span className="text-muted">–</span>}
+                        aria-label={`Reset password for ${account.display_name}`}
+                        onClick={() => setDialog({ type: "request", account, key: crypto.randomUUID() })}>Reset password</Button> : <span className="text-muted">–</span>}
                     </td>
                   </tr>)}
                   {!accounts.data.results.length && <tr><td colSpan={4} className="p-4 text-center text-muted">{query ? "No accounts match your search." : "No verified accounts are available for this deployment."}</td></tr>}
@@ -145,7 +147,7 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
                     <td className="p-3">{request.requester_name || `Operator #${request.requester}`}</td>
                     <td className="whitespace-nowrap p-3">{formatDateTime(request.created_at)}</td>
                     <td className="p-3">
-                      <StatusBadge status={request.status} className="whitespace-nowrap" />
+                      <ResetStatus status={request.status} />
                       {executionLabels[request.remote_status] && <p className="mt-1 text-xs text-muted">{executionLabels[request.remote_status]}</p>}
                     </td>
                     <td className="p-3"><Button size="sm" variant="secondary" onClick={() => setDialog({ type: "review", request })}>View request</Button></td>
@@ -160,43 +162,41 @@ export function DeploymentWorkspace({ deployment, operatorId }: { deployment: De
         </Card>
       )}
       {dialog && <ResetDialog dialog={currentRequest ? { type: "review", request: currentRequest } : dialog}
-        deployment={deployment} operatorId={operatorId}
+        deployment={deployment}
         onClose={() => setDialog(undefined)} onSaved={saved} />}
     </div>
   );
 }
 
-function ResetDialog({ dialog, deployment, operatorId, onClose, onSaved }: {
-  dialog: Dialog; deployment: DeploymentAccess; operatorId: number;
+function ResetStatus({ status }: { status: RequestStatus }) {
+  return status === "awaiting_approval"
+    ? <Badge solid tone="neutral">Pending (legacy)</Badge>
+    : <StatusBadge status={status} className="whitespace-nowrap" />;
+}
+
+function ResetDialog({ dialog, deployment, onClose, onSaved }: {
+  dialog: Dialog; deployment: DeploymentAccess;
   onClose: () => void; onSaved: (message: string) => void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
   const request = dialog.type === "review" ? dialog.request : undefined;
-  const canDecide = !!request && request.status === "awaiting_approval" && deployment.can_approve && request.requester !== operatorId;
   const name = dialog.type === "request" ? dialog.account.display_name : dialog.request.account_name;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || dialog.type !== "request") return;
     const form = event.currentTarget;
     const password = form.elements.namedItem("password");
     if (!(password instanceof HTMLInputElement)) return;
     const value = password.value;
     password.value = "";
-    const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    const decision = submitter instanceof HTMLButtonElement && submitter.value === "rejected" ? "rejected" : "approved";
     setPending(true);
     setError("");
     try {
-      if (dialog.type === "request") {
-        await requestReset(dialog.account.id, reason.trim(), dialog.key, value);
-        onSaved("Request submitted for independent approval.");
-      } else if (canDecide) {
-        await decideReset(dialog.request.id, decision, value);
-        onSaved(decision === "approved" ? "Approval recorded." : "Request rejected.");
-      }
+      const reset = await requestReset(dialog.account.id, reason.trim(), dialog.key, value);
+      onSaved(executionLabels[reset.remote_status] || "Reset authorized. Waiting for dispatch.");
     } catch (failure) {
       setError(firstError(failure));
     } finally {
@@ -205,17 +205,17 @@ function ResetDialog({ dialog, deployment, operatorId, onClose, onSaved }: {
   }
 
   return (
-    <Modal title={dialog.type === "request" ? "Request administrator reset" : "Administrator reset request"}
+    <Modal title={dialog.type === "request" ? "Reset administrator password" : "Administrator reset details"}
       onClose={() => { if (!pending) onClose(); }}>
       <div className="space-y-4">
         <div className="rounded-control border border-line p-3 text-sm">
           <p className="font-semibold">{name}</p><p className="break-all text-muted">{deployment.name} · {deployment.environment_url}</p>
         </div>
-        {dialog.type === "request" && <p className="text-sm text-muted">Another authorized operator must approve this request.</p>}
+        {dialog.type === "request" && <p className="text-sm text-muted">The deployment sends a password reset link to the administrator’s registered email address.</p>}
         {request && <>
-          <div><StatusBadge status={request.status} /><p className="mt-2 break-words whitespace-pre-wrap text-sm">{request.reason}</p></div>
-          {request.status === "approved" && <p className="text-sm text-muted">
-            {executionLabels[request.remote_status] || "Approval recorded. Waiting for staging dispatch."}
+          <div><ResetStatus status={request.status} /><p className="mt-2 break-words whitespace-pre-wrap text-sm">{request.reason}</p></div>
+          {(request.status === "authorized" || request.status === "approved") && <p className="text-sm text-muted">
+            {executionLabels[request.remote_status] || "Waiting for dispatch."}
           </p>}
           <div><h3 className="font-semibold">History</h3><ul className="mt-1 divide-y divide-line">
             {request.events.map((event) => <li key={event.id} className="py-2 text-sm">
@@ -224,19 +224,16 @@ function ResetDialog({ dialog, deployment, operatorId, onClose, onSaved }: {
             </li>)}
           </ul></div>
         </>}
-        {(dialog.type === "request" || canDecide) && <form className="space-y-3" onSubmit={submit}>
-          {dialog.type === "request" && <label className="block text-sm">Reason
+        {dialog.type === "request" && <form className="space-y-3" onSubmit={submit}>
+          <label className="block text-sm">Reason
             <Textarea required maxLength={500} value={reason} disabled={pending} onChange={(event) => setReason(event.target.value)} />
-          </label>}
+          </label>
           <label className="block text-sm">Your Codverts Ops password
             <Input name="password" type="password" autoComplete="current-password" required maxLength={1024} disabled={pending} />
           </label>
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex flex-wrap gap-2">
-            {dialog.type === "request" ? <Button type="submit" disabled={pending || !reason.trim()}>{pending ? "Submitting…" : "Submit request"}</Button> : <>
-              <Button type="submit" value="approved" disabled={pending}>Approve</Button>
-              <Button type="submit" value="rejected" variant="secondary" disabled={pending}>Reject</Button>
-            </>}
+            <Button type="submit" disabled={pending || !reason.trim()}>{pending ? "Submitting…" : "Start reset"}</Button>
           </div>
         </form>}
       </div>

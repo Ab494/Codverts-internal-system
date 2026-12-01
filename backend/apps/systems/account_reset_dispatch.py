@@ -50,8 +50,13 @@ def prepare_dispatch(operation_id):
     reset = AdminResetRequest.objects.select_for_update().select_related(
         "account__deployment", "requester",
     ).get(pk=operation_id)
-    if reset.status != AdminResetRequest.Status.APPROVED or not reset.decided_by_id or reset.decided_by_id == reset.requester_id:
-        raise DiscoveryError("The operation requires independent approval.")
+    direct = reset.status == AdminResetRequest.Status.AUTHORIZED and reset.decided_by_id == reset.requester_id
+    legacy = (
+        reset.status == AdminResetRequest.Status.APPROVED
+        and reset.decided_by_id and reset.decided_by_id != reset.requester_id
+    )
+    if not (direct or legacy):
+        raise DiscoveryError("The operation requires recorded authorization.")
     account = reset.account
     binding = DeploymentAccountDiscoveryState.objects.filter(deployment_id=account.deployment_id).first()
     if binding is None or binding.environment_url != account.deployment.environment_url:
@@ -72,13 +77,15 @@ def prepare_dispatch(operation_id):
 
 def verify_dispatch_authorization(reset):
     if not reset.decided_at or reset.decided_at < timezone.now() - timedelta(hours=1):
-        raise ApprovalExpired("The reset approval expired before execution.")
+        raise ApprovalExpired("The reset authorization expired before execution.")
     account = reset.account
     verify_target(account)
     grants = DeploymentAccountGrant.objects.filter(deployment_id=account.deployment_id, user__is_active=True)
     if not grants.filter(user_id=reset.requester_id, can_request=True).exists():
         raise DispatchBlocked("The requester no longer has access to this deployment.")
-    if not grants.filter(user_id=reset.decided_by_id, can_approve=True).exists():
+    if reset.status == AdminResetRequest.Status.APPROVED and not grants.filter(
+        user_id=reset.decided_by_id, can_approve=True,
+    ).exists():
         raise DispatchBlocked("The approver no longer has access to this deployment.")
 
 

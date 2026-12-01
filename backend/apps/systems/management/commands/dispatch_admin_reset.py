@@ -10,7 +10,7 @@ from ...account_reset_dispatch import ResetConnectorClient, dispatch_reset
 
 
 class Command(BaseCommand):
-    help = "Dispatch or reconcile an independently approved staging administrator reset."
+    help = "Dispatch or reconcile an authorized staging administrator reset."
 
     def add_arguments(self, parser):
         parser.add_argument("operation", type=UUID)

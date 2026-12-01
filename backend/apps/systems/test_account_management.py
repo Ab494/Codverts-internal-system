@@ -44,20 +44,23 @@ class AdminResetWorkflowTests(APITestCase):
             deployment=other, display_name="Other admin", remote_id="admin",
             enabled=True, eligible_admin=True, protected=False, verified_at=timezone.now(),
         )
-        DeploymentAccountGrant.objects.create(deployment=cls.deployment, user=cls.requester, can_request=True, can_approve=True)
+        DeploymentAccountGrant.objects.create(deployment=cls.deployment, user=cls.requester, can_request=True)
         DeploymentAccountGrant.objects.create(deployment=cls.deployment, user=cls.approver, can_approve=True)
 
     def request_body(self, **overrides):
         return {"account": self.account.pk, "reason": "Administrator requested recovery",
                 "idempotency_key": str(uuid4()), "current_password": "fixture-request-password", **overrides}
 
-    def test_request_approval_and_idempotency_stay_deployment_scoped(self):
+    def test_direct_authorization_and_idempotency_stay_deployment_scoped(self):
         url = reverse("admin-reset-request-list")
         self.client.force_authenticate(self.requester)
         self.assertEqual(self.client.post(url, self.request_body(account=self.other_account.pk), format="json").status_code, 404)
         body = self.request_body()
         created = self.client.post(url, body, format="json")
         self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data["status"], "authorized")
+        self.assertEqual(created.data["decided_by"], self.requester.pk)
+        self.assertNotIn("current_password", created.data)
         self.assertEqual(self.client.post(url, body, format="json").status_code, 200)
         self.assertEqual(self.client.post(url, {**body, "reason": "Changed"}, format="json").status_code, 409)
         decision = reverse("admin-reset-request-decision", args=[created.data["id"]])
@@ -66,13 +69,12 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.get(url).data["count"], 0)
         self.assertEqual(self.client.post(decision, {"status": "approved", "current_password": "fixture-outside-password"}, format="json").status_code, 404)
         self.client.force_authenticate(self.approver)
-        approved = self.client.post(decision, {"status": "approved", "current_password": "fixture-approval-password"}, format="json")
-        self.assertEqual(approved.status_code, 200, approved.data)
-        self.assertEqual(approved.data["status"], "approved")
-        self.assertEqual([event["action"] for event in approved.data["events"]], ["requested", "approved"])
-        self.assertNotIn("current_password", approved.data)
+        self.assertEqual(self.client.post(url, self.request_body(), format="json").status_code, 404)
+        self.assertEqual(self.client.post(
+            decision, {"status": "approved", "current_password": "fixture-approval-password"}, format="json",
+        ).status_code, 409)
         self.assertEqual(AdminResetRequest.objects.count(), 1)
-        self.assertEqual(AdminResetEvent.objects.count(), 2)
+        self.assertEqual(list(AdminResetEvent.objects.values_list("action", flat=True)), ["authorized"])
 
     def test_password_confirmation_throttles_repeated_failures(self):
         self.client.force_authenticate(self.requester)
@@ -91,12 +93,13 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.post(url, self.request_body(), format="json").status_code, 400)
         self.account.protected = False
         self.account.save(update_fields=["protected"])
-        created = self.client.post(url, self.request_body(), format="json")
-        self.assertEqual(created.status_code, 201, created.data)
+        legacy = AdminResetRequest.objects.create(
+            account=self.account, requester=self.requester, idempotency_key=uuid4(), reason="Legacy fixture",
+        )
         self.account.protected = True
         self.account.save(update_fields=["protected"])
         self.client.force_authenticate(self.approver)
-        decision = reverse("admin-reset-request-decision", args=[created.data["id"]])
+        decision = reverse("admin-reset-request-decision", args=[legacy.pk])
         self.assertEqual(self.client.post(decision, {"status": "approved", "current_password": "fixture-approval-password"},
                                           format="json").status_code, 400)
         self.assertEqual(AdminResetRequest.objects.get().status, "awaiting_approval")
@@ -136,18 +139,15 @@ class AdminResetWorkflowTests(APITestCase):
         historical = self.approved_operation()
         scope = StagingResetScope(str(self.deployment.pk), self.deployment.environment_url, "first-pos")
         self.client.force_authenticate(self.requester)
-        created = self.client.post(reverse("admin-reset-request-list"), self.request_body(), format="json")
-        self.assertEqual(created.status_code, 201, created.data)
-        self.client.force_authenticate(self.approver)
         with patch(
             "apps.systems.account_reset_queue.StagingResetScope.configured", return_value=scope,
         ):
-            decision = reverse("admin-reset-request-decision", args=[created.data["id"]])
-            body = {"status": "approved", "current_password": "fixture-approval-password"}
-            response = self.client.post(decision, body, format="json")
-            self.assertEqual(response.status_code, 200, response.data)
+            url = reverse("admin-reset-request-list")
+            body = self.request_body()
+            response = self.client.post(url, body, format="json")
+            self.assertEqual(response.status_code, 201, response.data)
             self.assertEqual(response.data["remote_status"], "scheduled")
-            self.assertEqual(self.client.post(decision, body, format="json").status_code, 200)
+            self.assertEqual(self.client.post(url, body, format="json").status_code, 200)
         self.assertEqual(AdminResetDispatch.objects.count(), 1)
         self.assertFalse(AdminResetDispatch.objects.filter(request=historical).exists())
         return scope, AdminResetDispatch.objects.get()
@@ -176,20 +176,20 @@ class AdminResetWorkflowTests(APITestCase):
         remote.submit.assert_called_once_with(job.request_id, "admin")
         self.assertFalse(run_one_reset(scope, remote))
 
-    def test_worker_isolates_deployments_and_blocks_revoked_approval(self):
+    def test_worker_isolates_deployments_and_blocks_revoked_reset_access(self):
         scope, job = self.queue_reset()
         remote = Mock(installation="first-pos")
         remote.get_receipt.return_value = None
         self.assertFalse(run_one_reset(StagingResetScope("9999", scope.environment_url, "first-pos"), remote))
         remote.get_receipt.assert_not_called()
-        DeploymentAccountGrant.objects.filter(user=self.approver, deployment=self.deployment).update(can_approve=False)
+        DeploymentAccountGrant.objects.filter(user=self.requester, deployment=self.deployment).update(can_request=False)
         self.assertTrue(run_one_reset(scope, remote))
         remote.submit.assert_not_called()
         job.refresh_from_db()
         self.assertEqual(job.remote_status, "blocked")
         self.assertIsNone(job.next_attempt_at)
 
-    def test_worker_expires_an_approval_before_any_new_submission(self):
+    def test_worker_expires_authorization_before_any_new_submission(self):
         scope, job = self.queue_reset()
         AdminResetRequest.objects.filter(pk=job.request_id).update(decided_at=timezone.now() - timedelta(minutes=61))
         remote = Mock(installation="first-pos")

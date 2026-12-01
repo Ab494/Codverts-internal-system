@@ -29,6 +29,7 @@ class ManagedDeploymentAccount(models.Model):
 
 class AdminResetRequest(models.Model):
     class Status(models.TextChoices):
+        AUTHORIZED = "authorized", "Authorized"
         AWAITING_APPROVAL = "awaiting_approval", "Awaiting approval"
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
