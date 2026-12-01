@@ -19,10 +19,14 @@ class Command(BaseCommand):
         parser.add_argument("--installation")
         parser.add_argument("--key-id")
         parser.add_argument("--mount")
-        parser.add_argument("--check-only", action="store_true", help="Verify discovery without saving account records.")
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument("--check-only", action="store_true", help="Verify discovery without saving account records.")
+        mode.add_argument("--validate-config", action="store_true", help="Check configured deployment inputs without contacting the connector.")
         parser.add_argument("--reset-key-id", help="Also require direct password reset support and verify the write credential.")
 
     def handle(self, *args, **options):
+        if options["validate_config"] and not options["configured"]:
+            raise CommandError("--validate-config requires --configured.")
         deployment = Deployment.objects.filter(pk=options["deployment"], status=Deployment.Status.ACTIVE).first()
         if deployment is None:
             raise CommandError("Choose an active deployment.")
@@ -30,7 +34,9 @@ class Command(BaseCommand):
             count = self.enroll(deployment, options)
         except DiscoveryError as error:
             raise CommandError(str(error)) from None
-        if options["check_only"]:
+        if options["validate_config"]:
+            self.stdout.write(self.style.SUCCESS("Enrollment configuration validated."))
+        elif options["check_only"]:
             self.stdout.write(self.style.SUCCESS(f"Verified {count} account records. No enrollment changes saved."))
         else:
             self.stdout.write(self.style.SUCCESS(f"Verified {count} account records."))
@@ -50,7 +56,7 @@ class Command(BaseCommand):
                 deployment, installation=target.scope.installation_id, key_id=target.discovery_key_id, mount=target.mount,
                 secret=os.environ.get(target.discovery_secret_env, ""),
                 reset_key_id=target.key_id, reset_secret=os.environ.get(target.secret_env),
-                check_only=options["check_only"],
+                check_only=options["check_only"], validate_only=options["validate_config"],
             )
 
         if not all(options[field] for field in ("origin", "installation", "key_id")):

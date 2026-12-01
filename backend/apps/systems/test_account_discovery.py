@@ -91,9 +91,13 @@ class SnapshotTests(TestCase):
                     "CODVERTS_RESET_DEPLOYMENTS_FILE": str(path),
                     "CODVERTS_DISCOVERY_SECRET_SECOND": "ab" * 32, "CODVERTS_RESET_SECRET_SECOND": "cd" * 32,
                 }),
-                patch.object(DiscoveryClient, "get", autospec=True, side_effect=get),
+                patch.object(DiscoveryClient, "get", autospec=True, side_effect=get) as discovery,
                 patch("apps.systems.account_reset_dispatch.ResetConnectorClient.get_receipt", autospec=True, return_value=None) as receipt,
             ):
+                call_command("sync_managed_accounts", second.pk, configured=True, validate_config=True, stdout=StringIO())
+                discovery.assert_not_called()
+                receipt.assert_not_called()
+                self.assertFalse(DeploymentAccountDiscoveryState.objects.exists())
                 call_command("sync_managed_accounts", second.pk, configured=True, check_only=True, stdout=StringIO())
                 self.assertFalse(DeploymentAccountDiscoveryState.objects.exists())
                 call_command("sync_managed_accounts", second.pk, configured=True, stdout=StringIO())

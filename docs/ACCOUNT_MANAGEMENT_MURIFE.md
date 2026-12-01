@@ -73,6 +73,21 @@ deployment. A failed run preserves the last verified snapshot. The manual
 command still accepts the explicit connector options for discovery-only
 deployments and other one-off checks.
 
+For a runner that installs the connector, applies its migrations and starts
+the application, use the Ops release wrapper:
+
+```sh
+python3 scripts/release_with_account_enrollment.py --apply "$DEPLOYMENT_ID" -- ./release-app
+```
+
+Replace `./release-app` with the existing release command and its arguments.
+The wrapper checks the enrollment configuration before starting the release,
+withholds the Ops connector secrets from the release command's environment,
+and enrolls only after the release command succeeds. A copy-only command,
+such as the current Murife rsync script, needs its restart step included in
+the supplied release command. If enrollment fails after release, rerun
+`sync_managed_accounts "$DEPLOYMENT_ID" --configured` after fixing the issue.
+
 Platform administrators can open **Delivery → Account Management → Integration
 settings** and select **Connect system** on an existing deployment. Enter the installation ID,
 mount path and discovery credentials. Add the reset credentials to verify
