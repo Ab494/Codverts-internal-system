@@ -223,10 +223,12 @@ class AdminResetWorkflowTests(APITestCase):
 
     def test_staff_access_rechecks_a_lost_receipt_without_repeating_the_change(self):
         url = reverse("account-management-staff-access", args=[self.deployment.pk])
+        history_url = reverse("account-management-staff-access-history")
         body = {"account": self.account.pk, "operation_id": str(uuid4()), "enabled": False,
                 "reason": "Offboarding fixture", "current_password": "fixture-outside-password"}
         self.client.force_authenticate(self.requester)
         self.assertEqual(self.client.post(url, body, format="json").status_code, 403)
+        self.assertEqual(self.client.get(history_url).status_code, 403)
         role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
         self.outsider.roles.add(role)
         self.client.force_authenticate(self.outsider)
@@ -244,6 +246,8 @@ class AdminResetWorkflowTests(APITestCase):
             result = self.client.post(url, body, format="json")
             self.assertEqual(result.status_code, 200, result.data)
             self.assertEqual(result.data["outcome"], "pending")
+            pending = self.client.get(history_url, {"outcome": "pending"}).data["results"][0]
+            self.assertIsNone(pending["completed_at"])
             result = self.client.post(url, {**body, "operation_id": str(uuid4())}, format="json")
             self.assertEqual(result.data["outcome"], "access_suspended")
             connector.set_staff_access.assert_called_once()
@@ -252,6 +256,14 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertFalse(self.account.enabled)
         self.assertEqual(StaffAccessOperation.objects.count(), 1)
         self.assertEqual(AuditLog.objects.filter(model_label="systems.StaffAccessOperation").count(), 2)
+        history = self.client.get(history_url, {"search": "one.example.test", "outcome": "access_suspended"})
+        self.assertEqual(history.status_code, 200, history.data)
+        row = history.data["results"][0]
+        self.assertEqual(row["requester"], self.outsider.pk)
+        self.assertEqual(row["reason"], body["reason"])
+        self.assertFalse(row["enabled"])
+        self.assertIsNotNone(row["completed_at"])
+        self.assertEqual(self.client.get(history_url, {"outcome": "pending"}).data["count"], 0)
 
     def test_enrollment_requires_platform_admin_and_saves_audited_snapshot_only_after_preflight(self):
         deployment = self.other_account.deployment

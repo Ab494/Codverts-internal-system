@@ -2,7 +2,8 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, Exists, F, Max, OuterRef, Prefetch, Q, Subquery, Value
+from django.db.models import CharField, Count, Exists, F, Max, OuterRef, Prefetch, Q, Subquery, Value
+from django.db.models.functions import Cast
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -15,6 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.permissions import FULL_ACCESS_ROLES, user_role_slugs
+from apps.audit.models import AuditLog
 
 from .account_discovery import DiscoveryError
 from .account_management_models import (
@@ -353,6 +355,30 @@ class StaffAccessChange(PasswordConfirmation):
     reason = serializers.CharField(max_length=500, default="")
 
 
+class StaffAccessHistoryFilter(AccountSearch):
+    outcome = serializers.ChoiceField(choices=[
+        "pending", "access_suspended", "access_restored", "suspend_ineligible",
+        "restore_ineligible", "access_rejected",
+    ], required=False)
+
+
+class StaffAccessHistorySerializer(serializers.ModelSerializer):
+    deployment_name = serializers.SerializerMethodField()
+    account_name = serializers.CharField(source="account.display_name")
+    requester_name = serializers.CharField(source="actor.full_name")
+    requester = serializers.IntegerField(source="actor_id")
+    completed_at = serializers.DateTimeField()
+
+    class Meta:
+        model = StaffAccessOperation
+        fields = ["id", "deployment_name", "environment_url", "account_name", "requester_name", "requester",
+                  "enabled", "reason", "outcome", "created_at", "completed_at"]
+
+    def get_deployment_name(self, operation):
+        deployment = operation.account.deployment
+        return (deployment.project or deployment.system or deployment.client).name
+
+
 def operator_deployments(user):
     deployments = Deployment.objects.all()
     if not user.is_active:
@@ -423,6 +449,32 @@ def shared_rotation_details(deployments, cutoff):
 class AccountManagementViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     lookup_value_regex = r"[0-9]+"
+
+    @action(detail=False, url_path="staff-access-history")
+    def staff_access_history(self, request):
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can view staff access history.")
+        filters = StaffAccessHistoryFilter(data=request.query_params)
+        filters.is_valid(raise_exception=True)
+        values = filters.validated_data
+        completed = AuditLog.objects.filter(
+            model_label="systems.StaffAccessOperation", object_id=Cast(OuterRef("pk"), CharField()),
+            action=AuditLog.Action.UPDATE,
+        ).order_by("-created_at").values("created_at")[:1]
+        operations = StaffAccessOperation.objects.select_related(
+            "account__deployment__project", "account__deployment__system", "account__deployment__client", "actor",
+        ).annotate(completed_at=Subquery(completed)).order_by("-created_at", "-pk")
+        if outcome := values.get("outcome"):
+            operations = operations.filter(outcome=outcome)
+        if search := values.get("search"):
+            operations = operations.filter(
+                Q(account__display_name__icontains=search) | Q(environment_url__icontains=search)
+                | Q(account__deployment__project__name__icontains=search)
+                | Q(account__deployment__system__name__icontains=search)
+                | Q(account__deployment__client__name__icontains=search)
+            )
+        page = self.paginate_queryset(operations)
+        return self.get_paginated_response(StaffAccessHistorySerializer(page, many=True).data)
 
     @action(detail=False)
     def context(self, request):

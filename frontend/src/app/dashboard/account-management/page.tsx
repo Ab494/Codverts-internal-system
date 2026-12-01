@@ -91,9 +91,9 @@ export default function AccountManagementPage() {
             <Button size="sm" variant={view === "all" ? "primary" : "secondary"} aria-current={view === "all" ? "page" : undefined}
               onClick={() => { setView("all"); setPage(1); }}>All deployments</Button>
             <Button size="sm" variant={showHistory ? "primary" : "secondary"} aria-current={showHistory ? "page" : undefined}
-              onClick={() => { setView("history"); setNotice(""); }}>Reset history</Button>
+              onClick={() => { setView("history"); setNotice(""); }}>History</Button>
           </nav>}
-          {showHistory && me ? <ResetHistory operatorId={me.id} /> : <>
+          {showHistory && me ? <ResetHistory operatorId={me.id} canManageConnectors={!!access.data?.can_manage_connectors} /> : <>
           {!sharedView && overview.data && <div className="grid gap-2 sm:grid-cols-3">
             {([["Deployments", overview.data.total], ["Recently verified", overview.data.verified],
               ["Require verification", overview.data.needs_verification]] as const).map(([label, count]) => (

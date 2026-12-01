@@ -45,6 +45,19 @@ export type ResetRequest = {
   remote_status: string;
   events: { id: number; actor: number | null; actor_name: string; action: string; created_at: string }[];
 };
+export type StaffAccessHistoryEntry = {
+  id: string;
+  deployment_name: string;
+  environment_url: string;
+  account_name: string;
+  requester_name: string;
+  requester: number;
+  enabled: boolean;
+  outcome: string;
+  reason: string;
+  created_at: string;
+  completed_at: string | null;
+};
 
 export const operatorAccessKey = (userId: number | undefined) => ["account-management", "access", userId];
 
@@ -87,6 +100,12 @@ export async function fetchResetRequests(deployment: number, page: number, statu
 
 export async function fetchResetHistory(page: number, search: string, outcome: string, signal?: AbortSignal) {
   return (await apiClient.get<PaginatedResponse<ResetRequest>>("/admin-reset-requests/", {
+    signal, params: { page, search: search || undefined, outcome: outcome || undefined },
+  })).data;
+}
+
+export async function fetchStaffAccessHistory(page: number, search: string, outcome: string, signal?: AbortSignal) {
+  return (await apiClient.get<PaginatedResponse<StaffAccessHistoryEntry>>("/account-management/staff-access-history/", {
     signal, params: { page, search: search || undefined, outcome: outcome || undefined },
   })).data;
 }

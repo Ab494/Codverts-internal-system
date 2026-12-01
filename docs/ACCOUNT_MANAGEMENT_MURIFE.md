@@ -48,7 +48,7 @@ Ops, and a shortcut to change that account's password. Apply Ops migration
 and refresh discovery. The view relies on the connector's explicit designation.
 Existing snapshots stay unverified for shared-account rotation until refreshed.
 
-Use **Reset history** to review operations across deployments you can access.
+Use **History → Password resets** to review operations across deployments you can access.
 Search by system, host or account and filter by outcome. Open an operation to
 see its confirmed status and audit trail.
 
@@ -66,6 +66,8 @@ After applying Ops migration `systems.0011`, a platform administrator can use
 a reason and current password confirmation. The connector invalidates the
 targeted user's database sessions. If the reply is interrupted, **Check access
 change** reads the same receipt without repeating the operation.
+Platform administrators can review the operator, reason, outcome and completion
+time in **History → Staff access**.
 
 The POS reset operation is opt-in for staging. Codverts Ops rechecks the initiating operator's deployment grant and target eligibility before first submission, then reconciles by the same operation ID. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
 
