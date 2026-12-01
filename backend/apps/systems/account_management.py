@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q, Value
+from django.db.models import Count, Exists, F, Max, OuterRef, Prefetch, Q, Value
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -13,12 +13,15 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, PermissionDenied, Throttled, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
 from apps.accounts.permissions import FULL_ACCESS_ROLES, user_role_slugs
 
+from .account_discovery import DiscoveryError
 from .account_management_models import (
     AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest,
     DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
 )
+from .account_reset_config import configured_reset_deployments
 from .account_reset_queue import StagingResetScope, enqueue_staging_reset
 from .models import Deployment
 
@@ -42,6 +45,7 @@ class CreateResetRequest(PasswordConfirmation):
     reason = serializers.CharField(max_length=500)
     idempotency_key = serializers.UUIDField()
     new_password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=256, required=False)
+    rotation_only = serializers.BooleanField(default=False)
 
     @sensitive_variables("value")
     def validate_new_password(self, value):
@@ -160,7 +164,6 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     @sensitive_variables("request", "serializer", "values", "password")
     def create(self, request):
-        from .account_discovery import DiscoveryError
         from .account_reset_dispatch import apply_direct_reset, direct_reset_client
 
         serializer = CreateResetRequest(data=request.data)
@@ -178,6 +181,8 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         with transaction.atomic():
             account = ManagedDeploymentAccount.objects.select_for_update().get(pk=account.pk)
             require_grant(request.user, account.deployment_id, "request")
+            if values["rotation_only"] and (password is None or not account.is_rotation_account):
+                raise ValidationError("The account is no longer verified as the shared super-admin.")
             existing = AdminResetRequest.objects.filter(requester=request.user, idempotency_key=values["idempotency_key"]).first()
             if existing is not None:
                 if (existing.account_id != account.pk or existing.reason != values["reason"]
@@ -278,6 +283,10 @@ class AccountSearch(serializers.Serializer):
     search = serializers.CharField(max_length=150, allow_blank=True, required=False)
 
 
+class DeploymentSearch(AccountSearch):
+    shared_admin = serializers.BooleanField(default=False)
+
+
 class ConnectorEnrollment(PasswordConfirmation):
     installation = serializers.CharField(max_length=80)
     mount = serializers.CharField(max_length=120, default="/connect")
@@ -306,6 +315,59 @@ def operator_deployments(user):
     ).filter(Q(can_request=True) | Q(can_approve=True))
 
 
+def shared_rotation_details(deployments, cutoff):
+    from .account_reset_dispatch import direct_reset_client
+
+    accounts = {}
+    for account in ManagedDeploymentAccount.objects.filter(
+        deployment_id__in=[deployment.pk for deployment in deployments], is_rotation_account=True,
+    ):
+        accounts[account.deployment_id] = None if account.deployment_id in accounts else account
+    successful_changes = {
+        row["request__account_id"]: row["last_change"]
+        for row in AdminResetEvent.objects.filter(
+            action="password_changed",
+            request__account_id__in=[account.pk for account in accounts.values() if account],
+            request__dispatch__environment_url=F("request__account__deployment__environment_url"),
+            request__dispatch__installation_id=F("request__account__deployment__deploymentaccountdiscoverystate__installation_id"),
+        ).order_by().values("request__account_id").annotate(last_change=Max("created_at"))
+    }
+    try:
+        targets = configured_reset_deployments()
+    except DiscoveryError:
+        targets = {}
+
+    result = {}
+    for deployment in deployments:
+        binding = getattr(deployment, "deploymentaccountdiscoverystate", None)
+        account = accounts.get(deployment.pk) if binding and binding.environment_url == deployment.environment_url else None
+        account_data = ManagedAccountSerializer(account, context={"stale_before": cutoff}).data if account else None
+        status = account_data["readiness"] if account_data else "unverified"
+        if deployment.status != Deployment.Status.ACTIVE:
+            status = "unavailable"
+        elif status == "ready" and not deployment.can_request:
+            status = "permission_required"
+        elif status == "ready":
+            if targets is None:
+                try:
+                    client = direct_reset_client(deployment)
+                except DiscoveryError:
+                    client = None
+                configured = client is not None and client.installation == binding.installation_id
+            else:
+                target = targets.get(deployment.pk)
+                configured = target is not None and target.scope.matches(
+                    deployment.pk, deployment.environment_url, binding.installation_id,
+                )
+            if not configured:
+                status = "not_configured"
+        result[deployment.pk] = {
+            "account": account_data, "status": status,
+            "last_password_change": successful_changes.get(account.pk) if account else None,
+        }
+    return result
+
+
 @method_decorator(never_cache, name="dispatch")
 class AccountManagementViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
@@ -331,7 +393,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         return Response({**counts, "needs_verification": counts["total"] - counts["verified"]})
 
     def list(self, request):
-        serializer = AccountSearch(data=request.query_params)
+        serializer = DeploymentSearch(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         deployments = operator_deployments(request.user).select_related(
             "project", "system", "client", "deploymentaccountdiscoverystate",
@@ -345,6 +407,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         page = self.paginate_queryset(deployments)
         cutoff = timezone.now() - timedelta(hours=1)
         can_manage_connector = has_full_account_access(request.user)
+        rotations = shared_rotation_details(page, cutoff) if serializer.validated_data["shared_admin"] else {}
         results = []
         for deployment in page:
             binding = getattr(deployment, "deploymentaccountdiscoverystate", None)
@@ -363,6 +426,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "can_request": deployment.can_request, "can_approve": deployment.can_approve,
                 "can_enroll": can_manage_connector and deployment.status == Deployment.Status.ACTIVE and bool(deployment.environment_url),
                 "installation_id": binding.installation_id if can_manage_connector and last_verified else None,
+                "shared_admin": rotations.get(deployment.pk),
             })
         return self.get_paginated_response(results)
 

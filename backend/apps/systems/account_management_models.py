@@ -21,6 +21,7 @@ class ManagedDeploymentAccount(models.Model):
     enabled = models.BooleanField(default=False)
     eligible_admin = models.BooleanField(default=False)
     protected = models.BooleanField(default=True)
+    is_rotation_account = models.BooleanField(db_default=False)
     verified_at = models.DateTimeField()
 
     class Meta:

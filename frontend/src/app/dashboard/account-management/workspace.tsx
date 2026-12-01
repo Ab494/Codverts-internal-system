@@ -16,7 +16,7 @@ import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
 type Dialog =
-  | { type: "request"; account: ManagedAccount; key: string }
+  | { type: "request"; account: ManagedAccount; key: string; rotationOnly?: boolean }
   | { type: "review"; request: ResetRequest };
 
 const statusLabels: Record<RequestStatus, string> = {
@@ -221,7 +221,7 @@ function PasswordField({ label, name, autoComplete, maxLength, disabled }: {
   );
 }
 
-function ResetDialog({ dialog, deployment, onClose, onSaved }: {
+export function ResetDialog({ dialog, deployment, onClose, onSaved }: {
   dialog: Dialog; deployment: DeploymentAccess;
   onClose: () => void; onSaved: (message: string) => void;
 }) {
@@ -230,7 +230,9 @@ function ResetDialog({ dialog, deployment, onClose, onSaved }: {
   const [reason, setReason] = useState("");
   const [operationKey, setOperationKey] = useState(dialog.type === "request" ? dialog.key : "");
   const request = dialog.type === "review" ? dialog.request : undefined;
-  const name = dialog.type === "request" ? dialog.account.display_name : dialog.request.account_name;
+  const name = dialog.type === "request"
+    ? (dialog.rotationOnly ? "codverts@gmail.com" : dialog.account.display_name)
+    : dialog.request.account_name;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -253,7 +255,7 @@ function ResetDialog({ dialog, deployment, onClose, onSaved }: {
     setPending(true);
     setError("");
     try {
-      const reset = await requestReset(dialog.account.id, reason.trim(), operationKey, value, replacement);
+      const reset = await requestReset(dialog.account.id, reason.trim(), operationKey, value, replacement, dialog.rotationOnly);
       if (reset.remote_status === "password_rejected") {
         setError(executionLabels.password_rejected);
         setOperationKey(crypto.randomUUID());

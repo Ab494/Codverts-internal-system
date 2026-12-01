@@ -24,6 +24,22 @@ def account(identifier):
 
 
 class ConnectionSecurityTests(SimpleTestCase):
+    def test_shared_admin_requires_a_unique_designation_and_expected_login(self):
+        remote = connector()
+        health = {"installation_id": "test-pos", "version": 1,
+                  "capabilities": ["discover_accounts", "admin_reset_eligibility"]}
+        shared = {**account("1"), "is_rotation_account": True, "login": "Codverts@gmail.com"}
+        old = {**account("2"), "login": "codverts@gmail.com"}
+        remote.get = Mock(side_effect=[health, {"results": [shared, old], "next_cursor": None}])
+        snapshot = remote.snapshots()
+        self.assertTrue(snapshot["1"]["is_rotation_account"])
+        self.assertFalse(snapshot["2"]["is_rotation_account"])
+        self.assertNotIn("login", snapshot["1"])
+        for records in ([{**shared, "login": "other@example.test"}], [shared, {**shared, "id": "2"}]):
+            remote.get = Mock(side_effect=[health, {"results": records, "next_cursor": None}])
+            with self.assertRaisesMessage(DiscoveryError, "invalid shared super-admin designation"):
+                remote.snapshots()
+
     def test_rejects_unsafe_origins_and_mixed_dns_answers(self):
         for url in ("http://pos.example.test", "https://test@pos.example.test", "https://pos.example.test:8080",
                     "https://pos.example.test/?redirect=test"):

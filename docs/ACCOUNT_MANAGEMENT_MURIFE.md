@@ -41,6 +41,13 @@ lose access on their next authenticated request after a password change. API
 tokens or sessions from other authentication providers require their own
 revocation mechanism.
 
+In **Account Management → Shared super-admin**, each visible deployment shows
+whether rotation is ready, its last confirmed password change through Codverts
+Ops, and a shortcut to change that account's password. Apply Ops migration
+`systems.0010`, deploy connector version 0.1.2 or later with the updated adapter,
+and refresh discovery. The view relies on the connector's explicit designation.
+Existing snapshots stay unverified for shared-account rotation until refreshed.
+
 The POS reset operation is opt-in for staging. Codverts Ops rechecks the initiating operator's deployment grant and target eligibility before first submission, then reconciles by the same operation ID. The hosted staging rollout also needs controlled mail delivery and reset URL token redaction in proxy and application logs.
 
 ## Codverts Ops reset authorization

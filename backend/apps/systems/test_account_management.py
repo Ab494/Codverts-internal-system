@@ -163,6 +163,42 @@ class AdminResetWorkflowTests(APITestCase):
                 self.assertEqual(dispatch_reset(created.data["id"], client), "queued")
                 client.submit.assert_called_once()
 
+    def test_shared_admin_view_uses_designation_scope_config_and_confirmed_receipt(self):
+        self.client.force_authenticate(self.requester)
+        listing = reverse("account-management-list")
+        self.account.display_name = "codverts@gmail.com"
+        self.account.save(update_fields=["display_name"])
+        initial = self.client.get(listing, {"shared_admin": True}).data["results"][0]["shared_admin"]
+        self.assertEqual(initial["status"], "unverified")
+        self.assertIsNone(initial["account"])
+        with patch("apps.systems.account_reset_dispatch.direct_reset_client") as dispatch:
+            rejected = self.client.post(reverse("admin-reset-request-list"), self.request_body(
+                rotation_only=True, new_password="disposable-replacement",
+            ), format="json")
+            self.assertEqual(rejected.status_code, 400)
+            dispatch.assert_not_called()
+        self.account.is_rotation_account = True
+        self.account.save(update_fields=["is_rotation_account"])
+        operation = self.approved_operation()
+        AdminResetDispatch.objects.create(
+            request=operation, installation_id="first-pos", environment_url=self.deployment.environment_url,
+            remote_id=self.account.remote_id, remote_status="password_changed",
+        )
+        event = AdminResetEvent.objects.create(request=operation, action="password_changed")
+        with (
+            patch("apps.systems.account_management.configured_reset_deployments", return_value=None),
+            patch("apps.systems.account_reset_dispatch.direct_reset_client", return_value=Mock(installation="first-pos")),
+        ):
+            rows = self.client.get(listing, {"shared_admin": True}).data["results"]
+            self.assertEqual(len(rows), 1)
+            rotation = rows[0]["shared_admin"]
+            self.assertEqual(rotation["status"], "ready")
+            self.assertEqual(rotation["account"]["id"], self.account.pk)
+            self.assertEqual(rotation["last_password_change"], event.created_at)
+        with patch("apps.systems.account_management.configured_reset_deployments", return_value={}):
+            rotation = self.client.get(listing, {"shared_admin": True}).data["results"][0]["shared_admin"]
+            self.assertEqual(rotation["status"], "not_configured")
+
     def test_enrollment_requires_platform_admin_and_saves_audited_snapshot_only_after_preflight(self):
         deployment = self.other_account.deployment
         url = reverse("account-management-enroll", args=[deployment.pk])

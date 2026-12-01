@@ -158,6 +158,7 @@ class DiscoveryClient:
         self.capabilities()
         accounts = {}
         cursors = set()
+        rotation_seen = False
         query = {"limit": 100}
         for _ in range(MAX_PAGES):
             page = self.get("/v1/accounts", **query)
@@ -169,19 +170,26 @@ class DiscoveryClient:
                     raise DiscoveryError("Invalid connector account.")
                 remote_id = record.get("id")
                 display_name = record.get("display_name")
+                rotation_account = record.get("is_rotation_account", False)
                 flags = ("eligible_admin", "protected")
                 if (
                     not isinstance(remote_id, str) or not 1 <= len(remote_id) <= 255
                     or remote_id in accounts or not isinstance(display_name, str) or len(display_name) > 255
                     or record.get("status") not in ("active", "suspended")
                     or any(type(record.get(flag)) is not bool for flag in flags)
+                    or type(rotation_account) is not bool
                     or any(ord(character) < 32 for character in remote_id + display_name)
                 ):
                     raise DiscoveryError("Invalid or duplicate connector account.")
+                if rotation_account:
+                    if rotation_seen or not isinstance(record.get("login"), str) or record["login"].lower() != "codverts@gmail.com":
+                        raise DiscoveryError("The connector returned an invalid shared super-admin designation.")
+                    rotation_seen = True
                 accounts[remote_id] = {
                     "display_name": display_name or remote_id,
                     "enabled": record["status"] == "active",
                     "eligible_admin": record["eligible_admin"], "protected": record["protected"],
+                    "is_rotation_account": rotation_account,
                 }
             cursor = page["next_cursor"]
             if cursor is None:
@@ -219,10 +227,11 @@ def sync_accounts(deployment, connector, *, check_only=False, actor=None):
         existing = ManagedDeploymentAccount.objects.filter(deployment=current)
         for remote_id, fields in observed.items():
             ManagedDeploymentAccount.objects.update_or_create(
-                deployment=current, remote_id=remote_id, defaults={**fields, "verified_at": started_at},
+                deployment=current, remote_id=remote_id,
+                defaults={"is_rotation_account": False, **fields, "verified_at": started_at},
             )
         existing.exclude(remote_id__in=observed).update(
-            enabled=False, eligible_admin=False, protected=True, verified_at=started_at,
+            enabled=False, eligible_admin=False, protected=True, is_rotation_account=False, verified_at=started_at,
         )
         if actor is not None:
             AuditLog.objects.create(

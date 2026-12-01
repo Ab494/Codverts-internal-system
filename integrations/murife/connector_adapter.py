@@ -80,14 +80,14 @@ class MurifeAccountAdapter:
             or user.user_permissions.exists()
         )
 
-    def is_protected(self, user):
-        if user.pk in self.protected_ids:
-            return True
-        if not user.is_superuser:
-            return False
-        return not (
+    def is_rotation_account(self, user):
+        return (
             user.pk == self.rotation_user_id
             and user.company_id == self.company_id
             and user.is_staff
+            and user.is_superuser
             and (user.email or "").lower() == ROTATION_EMAIL
         )
+
+    def is_protected(self, user):
+        return user.pk in self.protected_ids or (user.is_superuser and not self.is_rotation_account(user))

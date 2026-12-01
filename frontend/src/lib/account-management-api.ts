@@ -12,6 +12,11 @@ export type DeploymentAccess = {
   can_approve: boolean;
   can_enroll: boolean;
   installation_id: string | null;
+  shared_admin: {
+    account: ManagedAccount | null;
+    status: ManagedAccount["readiness"] | "unverified" | "permission_required" | "not_configured";
+    last_password_change: string | null;
+  } | null;
 };
 export type EnrollmentResult = { verified_accounts: number; reset_verified: boolean; enrolled: boolean };
 export type ManagedAccount = {
@@ -50,9 +55,9 @@ export async function fetchVerificationOverview(signal?: AbortSignal) {
   )).data;
 }
 
-export async function fetchManagedDeployments(page: number, search: string, signal?: AbortSignal) {
+export async function fetchManagedDeployments(page: number, search: string, signal?: AbortSignal, sharedAdmin = false) {
   return (await apiClient.get<PaginatedResponse<DeploymentAccess>>("/account-management/", {
-    signal, params: { page, search: search || undefined },
+    signal, params: { page, search: search || undefined, shared_admin: sharedAdmin || undefined },
   })).data;
 }
 
@@ -75,8 +80,8 @@ export async function fetchResetRequests(deployment: number, page: number, statu
   })).data;
 }
 
-export async function requestReset(account: number, reason: string, key: string, password: string, newPassword: string) {
+export async function requestReset(account: number, reason: string, key: string, password: string, newPassword: string, rotationOnly = false) {
   return (await apiClient.post<ResetRequest>("/admin-reset-requests/", {
-    account, reason, idempotency_key: key, current_password: password, new_password: newPassword,
+    account, reason, idempotency_key: key, current_password: password, new_password: newPassword, rotation_only: rotationOnly,
   })).data;
 }

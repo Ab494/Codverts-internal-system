@@ -71,8 +71,11 @@ def accounts(request):
             pk__in=[user.pk for user in users[:limit]], is_active=True,
         ).values_list("pk", flat=True))
     results = []
+    rotation_identity = getattr(adapter, "is_rotation_account", None)
+    direct_rotation = config.get("enable_direct_password_reset") is True and operations_enabled(config)
     for user in users[:limit]:
         protected = bool(adapter.is_protected(user))
+        rotation_account = callable(rotation_identity) and bool(rotation_identity(user))
         results.append({
             "id": str(user.pk),
             "display_name": adapter.display_name(user),
@@ -80,8 +83,10 @@ def accounts(request):
             "status": adapter.status(user),
             "privileged": bool(adapter.is_privileged(user)),
             "protected": protected,
+            "is_rotation_account": rotation_account,
             "eligible_admin": (
                 not protected and user.pk in eligible_ids and bool(user.email) and user.has_usable_password()
+                and (not rotation_account or direct_rotation)
             ),
         })
     next_cursor = None

@@ -14,7 +14,7 @@ import { fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview
 import { fetchMe } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 
-import { DeploymentWorkspace } from "./workspace";
+import { DeploymentWorkspace, ResetDialog } from "./workspace";
 import { EnrollmentDialog } from "./enrollment-dialog";
 
 export default function AccountManagementPage() {
@@ -27,22 +27,26 @@ export default function AccountManagementPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DeploymentAccess>();
+  const [rotation, setRotation] = useState<{ deployment: DeploymentAccess; key: string }>();
   const [connecting, setConnecting] = useState<DeploymentAccess>();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [view, setView] = useState<"shared" | "all">("shared");
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
   const inSettings = settingsOpen && !!access.data?.can_manage_connectors;
+  const sharedView = !inSettings && view === "shared";
   const deployments = useQuery({
-    queryKey: ["account-management", "deployments", me?.id, page, query],
-    queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal),
+    queryKey: ["account-management", "deployments", me?.id, page, query, sharedView],
+    queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView),
     enabled: !!access.data?.has_access && !selected,
+    refetchInterval: sharedView ? 15000 : false,
   });
 
   const overview = useQuery({
     queryKey: ["account-management", "overview", me?.id],
     queryFn: ({ signal }) => fetchVerificationOverview(signal),
-    enabled: !!access.data?.has_access && !selected,
+    enabled: !!access.data?.has_access && !selected && !sharedView,
   });
 
   function showSettings(open: boolean) {
@@ -79,7 +83,13 @@ export default function AccountManagementPage() {
         </>
       ) : (
         <>
-          {overview.data && <div className="grid gap-2 sm:grid-cols-3">
+          {!inSettings && <nav aria-label="Account Management views" className="flex gap-2">
+            <Button size="sm" variant={sharedView ? "primary" : "secondary"} aria-current={sharedView ? "page" : undefined}
+              onClick={() => { setView("shared"); setPage(1); }}>Shared super-admin</Button>
+            <Button size="sm" variant={!sharedView ? "primary" : "secondary"} aria-current={!sharedView ? "page" : undefined}
+              onClick={() => { setView("all"); setPage(1); }}>All deployments</Button>
+          </nav>}
+          {!sharedView && overview.data && <div className="grid gap-2 sm:grid-cols-3">
             {([["Deployments", overview.data.total], ["Recently verified", overview.data.verified],
               ["Require verification", overview.data.needs_verification]] as const).map(([label, count]) => (
               <Card key={label} className="p-3"><p className="text-sm text-muted">{label}</p><p className="text-xl font-bold">{count}</p></Card>
@@ -87,7 +97,7 @@ export default function AccountManagementPage() {
           </div>}
         <Card className="min-w-0 space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold">Deployments</h2>
+            <h2 className="font-semibold">{sharedView ? "codverts@gmail.com" : "Deployments"}</h2>
             <Input type="search" aria-label="Search deployments" placeholder="Search deployments…" maxLength={150}
               className="max-w-xs" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
           </div>
@@ -98,14 +108,17 @@ export default function AccountManagementPage() {
               <div className="overflow-x-auto rounded-card border border-line" role="region" aria-label="Deployments" tabIndex={0}>
                 <table className="w-full min-w-[700px] text-left text-sm">
                   <thead className="bg-gray-100 text-xs"><tr>
-                    {["System / client", "Environment", "Discovery", "Last verified", "Action"].map((column) => <th key={column} scope="col" className="p-3">{column}</th>)}
+                    {["System / client", "Environment", sharedView ? "Reset readiness" : "Discovery",
+                      sharedView ? "Last password change" : "Last verified", "Action"].map((column) => <th key={column} scope="col" className="p-3">{column}</th>)}
                   </tr></thead>
                   <tbody className="divide-y divide-line">
                     {deployments.data.results.map((deployment) => <tr key={deployment.id}>
                       <td className="p-3"><p className="font-semibold">{deployment.name}</p><p className="text-xs text-muted">{deployment.client}</p></td>
                       <td className="max-w-52 break-all p-3">{deployment.environment_url || "Unconfigured"}</td>
-                      <td className="p-3"><StatusBadge status={deployment.verification} /></td>
-                      <td className="whitespace-nowrap p-3">{formatDateTime(deployment.last_verified_at)}</td>
+                      <td className="p-3"><StatusBadge status={sharedView ? deployment.shared_admin?.status ?? "unverified" : deployment.verification} /></td>
+                      <td className="whitespace-nowrap p-3">
+                        {sharedView ? formatDateTime(deployment.shared_admin?.last_password_change) : formatDateTime(deployment.last_verified_at)}
+                      </td>
                       <td className="p-3">
                         {inSettings ? (
                           deployment.can_enroll ? (
@@ -114,6 +127,12 @@ export default function AccountManagementPage() {
                               {deployment.installation_id ? "Verify connection" : "Connect system"}
                             </Button>
                           ) : <span className="text-muted">Unavailable</span>
+                        ) : sharedView ? (
+                          <Button size="sm" variant="secondary" disabled={deployment.shared_admin?.status !== "ready"}
+                            aria-label={`Change shared super-admin password for ${deployment.name}`}
+                            onClick={() => setRotation({ deployment, key: crypto.randomUUID() })}>
+                            Change password
+                          </Button>
                         ) : (
                           <Button size="sm" variant={deployment.last_verified_at ? "primary" : "secondary"}
                             aria-label={`Open accounts for ${deployment.name}`} onClick={() => setSelected(deployment)}>
@@ -138,6 +157,14 @@ export default function AccountManagementPage() {
           setNotice(`${connecting.name} connected. ${result.verified_accounts} accounts verified.`);
           setConnecting(undefined);
           void cache.invalidateQueries({ queryKey: ["account-management"] });
+        }} />}
+      {rotation?.deployment.shared_admin?.account && <ResetDialog
+        dialog={{ type: "request", account: rotation.deployment.shared_admin.account, key: rotation.key, rotationOnly: true }}
+        deployment={rotation.deployment} onClose={() => setRotation(undefined)}
+        onSaved={(message) => {
+          setNotice(message);
+          setRotation(undefined);
+          void cache.invalidateQueries({ queryKey: ["account-management", "deployments"] });
         }} />}
     </div>
   );
