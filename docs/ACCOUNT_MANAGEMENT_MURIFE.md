@@ -69,6 +69,15 @@ operation is created and no enrollment changes are saved in Codverts Ops. Drop
 command updates its verified snapshot. Omit `--reset-key-id` to enroll a
 discovery-only connector.
 
+Platform administrators can also open **Delivery → Account Management** and
+select **Connect system** on an existing deployment. Enter the installation ID,
+mount path and discovery credentials. Add the reset credentials to verify
+password-reset access as well. **Check connection** verifies the deployment
+without saving a binding or importing accounts. **Save connection** repeats
+verification, then stores the account snapshot and records an audit entry.
+The browser flow does not retain the connector secrets. Configure the runtime
+reset service separately when enabling password changes for a deployment.
+
 ## Local cross-application verification
 
 An isolated Django 5.2 Murife checkout with a disposable SQLite database and in-memory email was tested together with the local Codverts Ops approval API. Codverts Ops generated real signed discovery requests, and a test bridge delivered them to Murife's Django request handler. Company scope and recovery-account protection passed. A requester could not approve their own request, and an independent operator approved it with current-password confirmation. The test then passed the approved account ID directly to Murife's local reset service. The synthetic administrator could log in with the new password, the old password was rejected, and the reset link could not be reused. Codverts Ops fixture records were rolled back.

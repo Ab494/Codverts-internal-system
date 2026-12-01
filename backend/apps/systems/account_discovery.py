@@ -14,6 +14,8 @@ from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
+from apps.audit.models import AuditLog
+
 from .account_management_models import DeploymentAccountDiscoveryState, ManagedDeploymentAccount
 from .models import Deployment
 
@@ -86,6 +88,7 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 
 class DiscoveryClient:
+    @sensitive_variables("secret")
     def __init__(self, origin, mount, installation, key_id, secret):
         self.host = parse_origin(origin)
         if not MOUNT.fullmatch(mount) or not IDENTIFIER.fullmatch(installation) or not IDENTIFIER.fullmatch(key_id):
@@ -119,6 +122,10 @@ class DiscoveryClient:
         try:
             connection.request(method, target, body=body, headers=headers)
             response = connection.getresponse()
+            if response.status in (401, 403):
+                raise DiscoveryError("The connector rejected the credential. Check the key ID and secret.")
+            if response.status == 404 and 404 not in accepted_statuses:
+                raise DiscoveryError("The connector route was not found. Check its installation and mount path.")
             if response.status not in accepted_statuses or response.headers.get_content_type() != "application/json":
                 raise DiscoveryError(f"The connector returned an unexpected response ({response.status}).")
             status = response.status
@@ -186,7 +193,7 @@ class DiscoveryClient:
         raise DiscoveryError("The connector exceeded the page limit.")
 
 
-def sync_accounts(deployment, connector, *, check_only=False):
+def sync_accounts(deployment, connector, *, check_only=False, actor=None):
     started_at = timezone.now()
     binding = DeploymentAccountDiscoveryState.objects.filter(deployment=deployment).first()
     if binding and (binding.environment_url != deployment.environment_url or binding.installation_id != connector.installation):
@@ -217,4 +224,12 @@ def sync_accounts(deployment, connector, *, check_only=False):
         existing.exclude(remote_id__in=observed).update(
             enabled=False, eligible_admin=False, protected=True, verified_at=started_at,
         )
+        if actor is not None:
+            AuditLog.objects.create(
+                actor=actor, action=AuditLog.Action.CREATE if created else AuditLog.Action.UPDATE,
+                model_label="systems.DeploymentAccountDiscoveryState", object_id=str(state.pk),
+                object_repr=f"Account connector for deployment #{current.pk}",
+                changes={"deployment_id": current.pk, "installation_id": connector.installation,
+                         "verified_accounts": len(observed)},
+            )
     return len(observed)

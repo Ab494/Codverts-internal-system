@@ -1,7 +1,7 @@
 "use client";
 
 import { useDeferredValue, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { fetchMe } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 
 import { DeploymentWorkspace } from "./workspace";
+import { EnrollmentDialog } from "./enrollment-dialog";
 
 export default function AccountManagementPage() {
   const { data: me, isError: sessionError } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -26,6 +27,9 @@ export default function AccountManagementPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DeploymentAccess>();
+  const [connecting, setConnecting] = useState<DeploymentAccess>();
+  const [notice, setNotice] = useState("");
+  const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
   const deployments = useQuery({
     queryKey: ["account-management", "deployments", me?.id, page, query],
@@ -42,6 +46,7 @@ export default function AccountManagementPage() {
   return (
     <div className="min-w-0 space-y-4">
       <PageHeader title="Account Management" description="Manage administrator reset requests for deployments you can access." />
+      {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
       {sessionError && <p role="alert">Couldn’t load your session. Sign in again to continue.</p>}
       {!sessionError && access.isPending && <p role="status">Checking deployment access…</p>}
       {access.isError && <p role="alert">Couldn’t check access. <Button size="sm" onClick={() => void access.refetch()}>Retry</Button></p>}
@@ -80,8 +85,16 @@ export default function AccountManagementPage() {
                       <td className="max-w-52 break-all p-3">{deployment.environment_url || "Unconfigured"}</td>
                       <td className="p-3"><StatusBadge status={deployment.verification} /></td>
                       <td className="whitespace-nowrap p-3">{formatDateTime(deployment.last_verified_at)}</td>
-                      <td className="p-3"><Button size="sm" variant="secondary" aria-label={`Open ${deployment.name}`}
-                        onClick={() => setSelected(deployment)}>Open</Button></td>
+                      <td className="p-3">
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" variant="secondary" aria-label={`Open ${deployment.name}`}
+                            onClick={() => setSelected(deployment)}>Open</Button>
+                          {deployment.can_enroll && <Button size="sm" variant="secondary"
+                            onClick={() => { setNotice(""); setConnecting(deployment); }}>
+                            {deployment.installation_id ? "Verify connection" : "Connect system"}
+                          </Button>}
+                        </div>
+                      </td>
                     </tr>)}
                     {deployments.data.results.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-muted">No deployments match your search.</td></tr>}
                   </tbody>
@@ -94,6 +107,12 @@ export default function AccountManagementPage() {
         </Card>
         </>
       ))}
+      {connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}
+        onEnrolled={(result) => {
+          setNotice(`${connecting.name} connected. ${result.verified_accounts} accounts verified.`);
+          setConnecting(undefined);
+          void cache.invalidateQueries({ queryKey: ["account-management"] });
+        }} />}
     </div>
   );
 }

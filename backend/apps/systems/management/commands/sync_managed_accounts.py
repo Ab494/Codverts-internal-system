@@ -1,10 +1,9 @@
 import os
-from uuid import uuid4
 
 from django.core.management.base import BaseCommand, CommandError
 
-from ...account_discovery import DiscoveryClient, DiscoveryError, parse_origin, sync_accounts
-from ...account_reset_dispatch import ResetConnectorClient
+from ...account_discovery import DiscoveryError, parse_origin
+from ...account_enrollment import enroll_deployment
 from ...models import Deployment
 
 
@@ -27,22 +26,12 @@ class Command(BaseCommand):
         try:
             if parse_origin(options["origin"]) != parse_origin(deployment.environment_url):
                 raise DiscoveryError("The approved connector origin differs from the deployment record.")
-            client = DiscoveryClient(
-                deployment.environment_url, options["mount"], options["installation"], options["key_id"],
-                os.environ.get("CODVERTS_DISCOVERY_SECRET", ""),
+            count = enroll_deployment(
+                deployment, installation=options["installation"], key_id=options["key_id"], mount=options["mount"],
+                secret=os.environ.get("CODVERTS_DISCOVERY_SECRET", ""),
+                reset_key_id=options["reset_key_id"], reset_secret=os.environ.get("CODVERTS_ENROLLMENT_RESET_SECRET"),
+                check_only=options["check_only"],
             )
-            if options["reset_key_id"]:
-                if "set_admin_password" not in client.capabilities():
-                    raise DiscoveryError("The connector does not advertise direct password resets.")
-                writer = ResetConnectorClient(
-                    deployment.environment_url, options["mount"], options["installation"], options["reset_key_id"],
-                    os.environ.get("CODVERTS_ENROLLMENT_RESET_SECRET", ""),
-                )
-                if client.key_id == writer.key_id or client.secret == writer.secret:
-                    raise DiscoveryError("Use distinct discovery and reset credentials.")
-                if writer.get_receipt(uuid4()) is not None:
-                    raise DiscoveryError("The connector returned a receipt for an unused verification operation ID.")
-            count = sync_accounts(deployment, client, check_only=options["check_only"])
         except DiscoveryError as error:
             raise CommandError(str(error)) from None
         if options["check_only"]:

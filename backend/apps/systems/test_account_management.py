@@ -11,9 +11,10 @@ from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import Role
+from apps.audit.models import AuditLog
 from apps.clients.models import Client
 
-from .account_discovery import DiscoveryError
+from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management_models import (
     AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
 )
@@ -155,6 +156,44 @@ class AdminResetWorkflowTests(APITestCase):
                 client.submit.return_value = "queued"
                 self.assertEqual(dispatch_reset(created.data["id"], client), "queued")
                 client.submit.assert_called_once()
+
+    def test_enrollment_requires_platform_admin_and_saves_audited_snapshot_only_after_preflight(self):
+        deployment = self.other_account.deployment
+        url = reverse("account-management-enroll", args=[deployment.pk])
+        fields = {
+            "installation": "other-pos", "key_id": "read", "secret": "ab" * 32,
+            "reset_key_id": "write", "reset_secret": "cd" * 32,
+            "current_password": "fixture-outside-password", "check_only": True,
+        }
+        self.client.force_authenticate(self.requester)
+        self.assertEqual(self.client.post(url, fields, format="json").status_code, 403)
+        role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
+        self.outsider.roles.add(role)
+        self.client.force_authenticate(self.outsider)
+        audit = AuditLog.objects.filter(model_label="systems.DeploymentAccountDiscoveryState")
+        snapshot = {"admin": {"display_name": "Fresh admin", "enabled": True, "eligible_admin": True, "protected": False}}
+        with (
+            patch.object(DiscoveryClient, "snapshots", return_value=snapshot) as discover,
+            patch.object(DiscoveryClient, "capabilities", return_value=["set_admin_password"]),
+            patch("apps.systems.account_reset_dispatch.ResetConnectorClient.get_receipt", return_value=None),
+        ):
+            rejected = self.client.post(url, {**fields, "current_password": "wrong"}, format="json")
+            self.assertEqual(rejected.status_code, 403)
+            discover.assert_not_called()
+            preflight = self.client.post(url, fields, format="json")
+            self.assertEqual(preflight.status_code, 200, preflight.data)
+            self.assertEqual(preflight.data, {"verified_accounts": 1, "reset_verified": True, "enrolled": False})
+            self.assertFalse(DeploymentAccountDiscoveryState.objects.filter(deployment=deployment).exists())
+            self.assertFalse(audit.exists())
+            saved = self.client.post(url, {**fields, "check_only": False}, format="json")
+            self.assertEqual(saved.status_code, 200, saved.data)
+            self.assertTrue(saved.data["enrolled"])
+            binding = DeploymentAccountDiscoveryState.objects.get(deployment=deployment)
+            self.assertEqual(binding.installation_id, "other-pos")
+            self.assertEqual(audit.get().actor, self.outsider)
+            self.assertEqual(audit.get().changes, {
+                "deployment_id": deployment.pk, "installation_id": "other-pos", "verified_accounts": 1,
+            })
 
     def approved_operation(self):
         return AdminResetRequest.objects.create(

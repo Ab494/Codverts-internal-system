@@ -10,7 +10,10 @@ export type DeploymentAccess = {
   last_verified_at: string | null;
   can_request: boolean;
   can_approve: boolean;
+  can_enroll: boolean;
+  installation_id: string | null;
 };
+export type EnrollmentResult = { verified_accounts: number; reset_verified: boolean; enrolled: boolean };
 export type ManagedAccount = {
   id: number;
   display_name: string;
@@ -54,6 +57,13 @@ export async function fetchManagedDeployments(page: number, search: string, sign
 export async function fetchManagedAccounts(deployment: number, page: number, search: string, signal?: AbortSignal) {
   return (await apiClient.get<PaginatedResponse<ManagedAccount>>(`/account-management/${deployment}/accounts/`, {
     signal, params: { page, search: search || undefined },
+  })).data;
+}
+
+export async function enrollManagedDeployment(deployment: number, fields: FormData, checkOnly: boolean) {
+  return (await apiClient.post<EnrollmentResult>(`/account-management/${deployment}/enroll/`, {
+    ...Object.fromEntries(fields),
+    check_only: checkOnly,
   })).data;
 }
 

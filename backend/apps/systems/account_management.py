@@ -275,6 +275,21 @@ class AccountSearch(serializers.Serializer):
     search = serializers.CharField(max_length=150, allow_blank=True, required=False)
 
 
+class ConnectorEnrollment(PasswordConfirmation):
+    installation = serializers.CharField(max_length=80)
+    mount = serializers.CharField(max_length=120, default="/connect")
+    key_id = serializers.CharField(max_length=80)
+    secret = serializers.RegexField(r"\A[0-9a-f]{64}\Z", write_only=True)
+    reset_key_id = serializers.CharField(max_length=80, required=False)
+    reset_secret = serializers.RegexField(r"\A[0-9a-f]{64}\Z", write_only=True, required=False)
+    check_only = serializers.BooleanField()
+
+    def validate(self, attrs):
+        if bool(attrs.get("reset_key_id")) != bool(attrs.get("reset_secret")):
+            raise serializers.ValidationError("Enter both the reset key ID and reset secret to verify password resets.")
+        return attrs
+
+
 def operator_deployments(user):
     deployments = Deployment.objects.all()
     if not user.is_active:
@@ -322,6 +337,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             )
         page = self.paginate_queryset(deployments)
         cutoff = timezone.now() - timedelta(hours=1)
+        can_manage_connector = has_full_account_access(request.user)
         results = []
         for deployment in page:
             binding = getattr(deployment, "deploymentaccountdiscoverystate", None)
@@ -338,8 +354,33 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "client": deployment.client.name, "environment_url": deployment.environment_url,
                 "verification": state, "last_verified_at": last_verified,
                 "can_request": deployment.can_request, "can_approve": deployment.can_approve,
+                "can_enroll": can_manage_connector and deployment.status == Deployment.Status.ACTIVE and bool(deployment.environment_url),
+                "installation_id": binding.installation_id if can_manage_connector and last_verified else None,
             })
         return self.get_paginated_response(results)
+
+    @action(detail=True, methods=["post"])
+    @sensitive_variables("request", "serializer", "values")
+    def enroll(self, request, pk=None):
+        from .account_discovery import DiscoveryError
+        from .account_enrollment import enroll_deployment
+
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can connect a deployment.")
+        deployment = get_object_or_404(Deployment, pk=pk, status=Deployment.Status.ACTIVE)
+        serializer = ConnectorEnrollment(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        confirm_password(request.user, values.pop("current_password"))
+        try:
+            count = enroll_deployment(deployment, actor=request.user, **values)
+        except DiscoveryError as error:
+            raise ValidationError({"detail": str(error)}) from None
+        return Response({
+            "verified_accounts": count,
+            "reset_verified": bool(values.get("reset_key_id")),
+            "enrolled": not values["check_only"],
+        })
 
     @action(detail=True)
     def accounts(self, request, pk=None):

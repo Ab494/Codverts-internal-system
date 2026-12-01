@@ -1,0 +1,96 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+import { enrollManagedDeployment, type DeploymentAccess, type EnrollmentResult } from "@/lib/account-management-api";
+import { firstError } from "@/lib/errors";
+
+export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
+  deployment: DeploymentAccess;
+  onClose: () => void;
+  onEnrolled: (result: EnrollmentResult) => void;
+}) {
+  const [verifyReset, setVerifyReset] = useState(false);
+  const [pending, setPending] = useState<"check" | "save">();
+  const [preflight, setPreflight] = useState<EnrollmentResult>();
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const button = (event.nativeEvent as SubmitEvent).submitter;
+    const save = button instanceof HTMLButtonElement && button.value === "save";
+    if (save && !preflight) return;
+    const fields = new FormData(event.currentTarget);
+    setPending(save ? "save" : "check");
+    setError("");
+    setPreflight(undefined);
+    try {
+      const result = await enrollManagedDeployment(deployment.id, fields, !save);
+      if (result.enrolled) onEnrolled(result);
+      else setPreflight(result);
+    } catch (failure) {
+      setError(firstError(failure));
+    } finally {
+      setPending(undefined);
+    }
+  }
+
+  return (
+    <Modal title="Connect system" onClose={() => { if (!pending) onClose(); }}>
+      <form className="space-y-4" onSubmit={submit} onInput={() => setPreflight(undefined)}>
+        <div className="rounded-control border border-line p-3 text-sm">
+          <p className="font-semibold">{deployment.name}</p>
+          <p className="break-all text-muted">{deployment.environment_url}</p>
+        </div>
+        <fieldset disabled={!!pending} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm">Installation ID
+              <Input name="installation" defaultValue={deployment.installation_id ?? ""} required maxLength={80} autoComplete="off" />
+            </label>
+            <label className="block text-sm">Connector path
+              <Input name="mount" defaultValue="/connect" required maxLength={120} autoComplete="off" />
+            </label>
+          </div>
+          <label className="block text-sm">Discovery key ID
+            <Input name="key_id" required maxLength={80} autoComplete="off" />
+          </label>
+          <label className="block text-sm">Discovery secret
+            <Input name="secret" required type="password" minLength={64} maxLength={64} autoComplete="off" />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={verifyReset} onChange={(event) => setVerifyReset(event.target.checked)} />
+            Also verify password-reset access
+          </label>
+          {verifyReset && <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm">Reset key ID
+              <Input name="reset_key_id" required maxLength={80} autoComplete="off" />
+            </label>
+            <label className="block text-sm">Reset secret
+              <Input name="reset_secret" required type="password" minLength={64} maxLength={64} autoComplete="off" />
+            </label>
+          </div>}
+          <label className="block text-sm">Your Codverts Ops password
+            <Input name="current_password" required type="password" autoComplete="current-password" maxLength={1024} />
+          </label>
+        </fieldset>
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        {preflight && <p role="status" className="text-sm text-green-700">
+          Connection verified. Found {preflight.verified_accounts} accounts.
+          {preflight.reset_verified && " Password-reset access verified."}
+        </p>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" value="check" variant="secondary" disabled={!!pending}>
+            {pending === "check" ? "Checking…" : "Check connection"}
+          </Button>
+          <Button type="submit" value="save" disabled={!!pending || !preflight}>
+            {pending === "save" ? "Connecting…" : "Save connection"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
