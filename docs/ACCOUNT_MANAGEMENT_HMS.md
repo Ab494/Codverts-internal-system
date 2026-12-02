@@ -1,0 +1,58 @@
+# HMS Account Management pilot
+
+On 2 December 2026, Codverts Ops rotated the HMS super-admin password for
+`codverts@gmail.com` (HMS account ID 3). The signed HMS receipt and the Ops
+audit history both recorded `password_changed`. A fresh HMS login with the
+new password opened the dashboard. HMS rejected the previous password.
+
+The disposable pilot account (ID 241) was deactivated and its password made
+unusable. HMS was suspended again after the production test. Verified HTTPS
+then failed hostname validation, so connector access is currently unavailable.
+
+## Reactivation and connector verification
+
+1. Coordinate an HMS test window with the site owner. After reactivation,
+   verify that HTTPS presents a certificate valid for `hms.hatua.shop`.
+2. Verify that the HMS WSGI worker on the HMS socket runs as the HMS site
+   account. Keep the connector configuration readable only by that account.
+   If worker recycling is necessary, identify the current PIDs from the HMS
+   socket and recycle only those WSGI workers.
+3. Keep Django debug mode disabled and explicitly allow `hms.hatua.shop`.
+   Serve `/static/` through LiteSpeed from Django's configured static root.
+4. Limit connector access to the approved Ops egress IP over verified HTTPS.
+   The tested OpenLiteSpeed configuration also needed its internal WSGI
+   rewrite target in the allowlist. Confirm the public routes match the
+   site's intended maintenance state.
+5. Verify that unsigned and malformed operation requests return JSON
+   `401`. Check signed health, verify the reset credential with a signed
+   lookup for an unused operation ID, and confirm discovery returns exactly
+   the intended active super-admin. Keep the discovery and reset keys separate.
+
+## Run and verify a rotation
+
+In Codverts Ops, go to **Account Management → All deployments → HMS Pilot →
+Open**. The legacy HMS connector does not populate **Shared super-admin**.
+Confirm the hostname and account ID before selecting **Reset password**.
+Enter credentials only in the password dialog.
+
+Verify the Ops audit outcome against the signed HMS receipt. Test the new
+password and rejection of the previous one in fresh browser sessions. Before
+repeating the workflow on another deployment, also verify that an existing
+authenticated session opened before the reset loses access afterward. That
+session check was not performed on hosted HMS.
+
+## Recovery
+
+If the new credential fails, a server administrator with authorized HMS
+shell access can use Django's interactive management command from the HMS
+application directory:
+
+```sh
+../bin/python manage.py changepassword <verified-django-username>
+```
+
+Verify the Django username for the intended account before running the
+command. Django prompts for the replacement password and handles hashing.
+Record the recovery in the operational incident or change record. After any
+temporary login window, remove the exception and verify the public site is
+back in its intended state.
