@@ -6,10 +6,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+from cryptography.fernet import Fernet
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import connections, transaction
-from django.test import TransactionTestCase, skipUnlessDBFeature
+from django.test import TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -20,10 +21,10 @@ from apps.clients.models import Client
 
 from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management_models import (
-    AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
+    AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
-from .account_reset_dispatch import ResetConnectorClient, dispatch_reset
+from .account_reset_dispatch import ResetConnectorClient, direct_reset_client, dispatch_reset
 from .account_reset_queue import StagingResetScope
 from .account_reset_worker import claim_reset, finish_attempt, run_one_reset
 from .models import Deployment
@@ -265,6 +266,7 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertIsNotNone(row["completed_at"])
         self.assertEqual(self.client.get(history_url, {"outcome": "pending"}).data["count"], 0)
 
+    @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
     def test_enrollment_requires_platform_admin_and_saves_audited_snapshot_only_after_preflight(self):
         deployment = self.other_account.deployment
         url = reverse("account-management-enroll", args=[deployment.pk])
@@ -293,15 +295,54 @@ class AdminResetWorkflowTests(APITestCase):
             self.assertEqual(preflight.data, {"verified_accounts": 1, "reset_verified": True, "enrolled": False})
             self.assertFalse(DeploymentAccountDiscoveryState.objects.filter(deployment=deployment).exists())
             self.assertFalse(audit.exists())
+            self.assertFalse(DeploymentConnectorCredentials.objects.filter(deployment=deployment).exists())
             saved = self.client.post(url, {**fields, "check_only": False}, format="json")
             self.assertEqual(saved.status_code, 200, saved.data)
             self.assertTrue(saved.data["enrolled"])
+            stored = DeploymentConnectorCredentials.objects.get(deployment=deployment)
+            self.assertNotIn(fields["secret"], stored.encrypted_credentials)
+            self.assertNotIn(fields["reset_secret"], stored.encrypted_credentials)
+            self.assertEqual(direct_reset_client(deployment).secret, bytes.fromhex(fields["reset_secret"]))
+            self.assertRaises(DiscoveryError, direct_reset_client, Deployment(
+                pk=deployment.pk, environment_url="https://changed.example.test",
+            ))
             binding = DeploymentAccountDiscoveryState.objects.get(deployment=deployment)
             self.assertEqual(binding.installation_id, "other-pos")
             self.assertEqual(audit.get().actor, self.outsider)
             self.assertEqual(audit.get().changes, {
                 "deployment_id": deployment.pk, "installation_id": "other-pos", "verified_accounts": 1,
             })
+
+            account = ManagedDeploymentAccount.objects.get(deployment=deployment, remote_id="admin")
+            body = {
+                "account": account.pk, "reason": "Test browser enrollment", "idempotency_key": str(uuid4()),
+                "current_password": fields["current_password"], "new_password": "disposable-new-password",
+            }
+            with patch.object(ResetConnectorClient, "set_password", side_effect=DiscoveryError("Connection lost")) as reset:
+                response = self.client.post(reverse("admin-reset-request-list"), body, format="json")
+            self.assertEqual(response.status_code, 201, response.data)
+            dispatch = AdminResetDispatch.objects.get(request__account=account)
+            reset.assert_called_once_with(dispatch.request_id, "admin", body["new_password"])
+            self.assertEqual(dispatch.remote_status, "direct_pending")
+
+            AdminResetDispatch.objects.filter(pk=dispatch.pk).update(next_attempt_at=timezone.now())
+            with (
+                patch("apps.systems.management.commands.run_admin_reset_worker.close_old_connections"),
+                patch.object(ResetConnectorClient, "get_receipt", return_value="password_changed"),
+            ):
+                call_command("run_admin_reset_worker", saved_connections=True, once=True)
+            dispatch.refresh_from_db()
+            self.assertEqual(dispatch.remote_status, "password_changed")
+
+            read_only = {key: value for key, value in fields.items() if not key.startswith("reset_")}
+            response = self.client.post(url, {**read_only, "check_only": False}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertIsNone(direct_reset_client(deployment))
+            refresh = reverse("account-management-refresh-connection", args=[deployment.pk])
+            refreshed = self.client.post(refresh, {"current_password": fields["current_password"]}, format="json")
+            self.assertEqual(refreshed.status_code, 200, refreshed.data)
+            self.assertEqual(refreshed.data, {"verified_accounts": 1, "reset_verified": False, "enrolled": True})
+            self.assertNotIn(fields["secret"], str(refreshed.data))
 
     def approved_operation(self):
         return AdminResetRequest.objects.create(

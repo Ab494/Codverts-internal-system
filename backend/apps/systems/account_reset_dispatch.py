@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 from rest_framework.exceptions import ValidationError
 
+from .account_connector_credentials import saved_connector_credentials
 from .account_discovery import DiscoveryClient, DiscoveryError, parse_origin
 from .account_management import operator_deployments, verify_target
 from .account_management_models import (
@@ -73,7 +74,16 @@ class ResetConnectorClient(DiscoveryClient):
         return state
 
 
+@sensitive_variables()
 def direct_reset_client(deployment):
+    saved = saved_connector_credentials(deployment)
+    if saved is not None:
+        if not saved["reset_key_id"]:
+            return None
+        return ResetConnectorClient(
+            deployment.environment_url, saved["mount"], saved["installation"],
+            saved["reset_key_id"], saved["reset_secret"],
+        )
     targets = configured_reset_deployments()
     if targets is not None:
         target = targets.get(deployment.pk)

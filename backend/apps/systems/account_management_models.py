@@ -74,6 +74,11 @@ class DeploymentAccountDiscoveryState(models.Model):
     last_started_at = models.DateTimeField()
 
 
+class DeploymentConnectorCredentials(models.Model):
+    deployment = models.OneToOneField("systems.Deployment", on_delete=models.CASCADE)
+    encrypted_credentials = models.TextField(editable=False)
+
+
 class AdminResetDispatch(models.Model):
     request = models.OneToOneField(AdminResetRequest, on_delete=models.PROTECT, related_name="dispatch")
     installation_id = models.CharField(max_length=80)

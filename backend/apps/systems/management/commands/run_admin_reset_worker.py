@@ -8,9 +8,10 @@ from django.utils import timezone
 from ...account_discovery import DiscoveryError
 from ...account_management_models import AdminResetDispatch
 from ...account_reset_config import configured_reset_deployments
-from ...account_reset_dispatch import ResetConnectorClient
+from ...account_reset_dispatch import ResetConnectorClient, direct_reset_client
 from ...account_reset_queue import StagingResetScope
 from ...account_reset_worker import run_one_reset
+from ...models import Deployment
 
 
 class Command(BaseCommand):
@@ -19,9 +20,15 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--key-id", help="Write key ID for the legacy single-deployment configuration.")
         parser.add_argument("--mount", help="Connector path for the legacy single-deployment configuration.")
+        parser.add_argument("--saved-connections", action="store_true", help="Reconcile browser-enrolled connections.")
         parser.add_argument("--once", action="store_true", help="Process at most one due reset and exit.")
 
     def handle(self, *args, **options):
+        if options["saved_connections"]:
+            if options["key_id"] or options["mount"]:
+                raise CommandError("Saved connections provide their own credentials and connector paths.")
+            return self.poll(self.reconcile_saved, options["once"])
+
         try:
             targets = configured_reset_deployments()
             if targets is None:
@@ -47,19 +54,48 @@ class Command(BaseCommand):
                 }
         except DiscoveryError as error:
             raise CommandError(str(error)) from None
+        reconcile = (lambda once: run_one_reset(scope, client)) if targets is None else (
+            lambda once: self.reconcile_due(clients, once)
+        )
+        return self.poll(reconcile, options["once"])
+
+    def poll(self, reconcile, once):
         while True:
             close_old_connections()
-            worked = run_one_reset(scope, client) if targets is None else self.reconcile_due(clients, options["once"])
-            if options["once"]:
+            worked = reconcile(once)
+            if once:
                 self.stdout.write("Checked one reset." if worked else "No resets due.")
                 return
             if not worked:
                 time.sleep(5)
 
+    def reconcile_saved(self, once):
+        due = AdminResetDispatch.objects.filter(
+            remote_status="direct_pending", next_attempt_at__lte=timezone.now(),
+        ).values("request__account__deployment_id")
+        deployments = Deployment.objects.filter(
+            pk__in=due, deploymentconnectorcredentials__isnull=False,
+        ).order_by("pk")
+        worked = False
+        for deployment in deployments:
+            try:
+                client = direct_reset_client(deployment)
+            except DiscoveryError:
+                continue
+            if client is None:
+                continue
+            scope = StagingResetScope(str(deployment.pk), deployment.environment_url, client.installation)
+            if run_one_reset(scope, client, direct_only=True):
+                worked = True
+                if once:
+                    break
+        return worked
+
     def reconcile_due(self, clients, once):
         due = set(AdminResetDispatch.objects.filter(
             remote_status="direct_pending", next_attempt_at__lte=timezone.now(),
             request__account__deployment_id__in=clients,
+            request__account__deployment__deploymentconnectorcredentials__isnull=True,
         ).order_by().values_list("request__account__deployment_id", flat=True).distinct())
         worked = False
         for deployment_id in due:

@@ -1,8 +1,11 @@
 from uuid import uuid4
 
+from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
 
+from .account_connector_credentials import encrypt_enrollment
 from .account_discovery import DiscoveryClient, DiscoveryError, sync_accounts
+from .account_management_models import DeploymentConnectorCredentials
 from .account_reset_dispatch import ResetConnectorClient
 
 
@@ -25,3 +28,17 @@ def enroll_deployment(
         if writer.get_receipt(uuid4()) is not None:
             raise DiscoveryError("The connector returned a receipt for an unused verification operation ID.")
     return sync_accounts(deployment, client, check_only=check_only, actor=actor)
+
+
+@sensitive_variables()
+def save_deployment_enrollment(deployment, *, actor, **values):
+    if values["check_only"]:
+        return enroll_deployment(deployment, actor=actor, **values)
+
+    encrypted_credentials = encrypt_enrollment(deployment, values)
+    with transaction.atomic():
+        count = enroll_deployment(deployment, actor=actor, **values)
+        DeploymentConnectorCredentials.objects.update_or_create(
+            deployment=deployment, defaults={"encrypted_credentials": encrypted_credentials},
+        )
+    return count

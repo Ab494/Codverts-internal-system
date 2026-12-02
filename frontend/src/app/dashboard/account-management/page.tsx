@@ -129,7 +129,7 @@ export default function AccountManagementPage() {
                           deployment.can_enroll ? (
                             <Button size="sm" variant="secondary"
                               onClick={() => { setNotice(""); setConnecting(deployment); }}>
-                              {deployment.installation_id ? "Verify connection" : "Connect system"}
+                              {deployment.installation_id ? "Connection settings" : "Connect system"}
                             </Button>
                           ) : <span className="text-muted">Unavailable</span>
                         ) : sharedView ? (
@@ -160,7 +160,8 @@ export default function AccountManagementPage() {
       ))}
       {inSettings && connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}
         onEnrolled={(result) => {
-          setNotice(`${connecting.name} connected. ${result.verified_accounts} accounts verified.`);
+          const access = result.reset_verified ? "Password resets enabled." : "Discovery only.";
+          setNotice(`${connecting.name} connected. ${result.verified_accounts} accounts verified. ${access}`);
           setConnecting(undefined);
           void cache.invalidateQueries({ queryKey: ["account-management"] });
         }} />}

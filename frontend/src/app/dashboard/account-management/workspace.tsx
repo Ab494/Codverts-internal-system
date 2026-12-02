@@ -48,6 +48,7 @@ const resetUnavailable: Record<ManagedAccount["readiness"], string> = {
   unavailable: "This account is inactive.",
   not_eligible: "This account is ineligible for an administrator reset.",
   stale: "Refresh the account from the connected system first.",
+  not_configured: "Enable password resets in Integration settings first.",
 };
 
 export function DeploymentWorkspace({ deployment, operatorId }: { deployment: DeploymentAccess; operatorId: number }) {

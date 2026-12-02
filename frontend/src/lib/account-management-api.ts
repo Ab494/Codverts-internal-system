@@ -12,9 +12,10 @@ export type DeploymentAccess = {
   can_approve: boolean;
   can_enroll: boolean;
   installation_id: string | null;
+  has_saved_connector: boolean;
   shared_admin: {
     account: ManagedAccount | null;
-    status: ManagedAccount["readiness"] | "unverified" | "permission_required" | "not_configured";
+    status: ManagedAccount["readiness"] | "unverified" | "permission_required";
     last_password_change: string | null;
   } | null;
 };
@@ -24,7 +25,7 @@ export type ManagedAccount = {
   display_name: string;
   remote_id: string;
   verified_at: string;
-  readiness: "ready" | "protected" | "unavailable" | "not_eligible" | "stale";
+  readiness: "ready" | "protected" | "unavailable" | "not_eligible" | "stale" | "not_configured";
   enabled: boolean;
   can_manage_access: boolean;
   pending_access_enabled: boolean | null;
@@ -89,6 +90,12 @@ export async function enrollManagedDeployment(deployment: number, fields: FormDa
   return (await apiClient.post<EnrollmentResult>(`/account-management/${deployment}/enroll/`, {
     ...Object.fromEntries(fields),
     check_only: checkOnly,
+  })).data;
+}
+
+export async function refreshManagedDeployment(deployment: number, currentPassword: string) {
+  return (await apiClient.post<EnrollmentResult>(`/account-management/${deployment}/refresh-connection/`, {
+    current_password: currentPassword,
   })).data;
 }
 

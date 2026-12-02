@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
-import { enrollManagedDeployment, type DeploymentAccess, type EnrollmentResult } from "@/lib/account-management-api";
+import { enrollManagedDeployment, refreshManagedDeployment, type DeploymentAccess, type EnrollmentResult } from "@/lib/account-management-api";
 import { firstError } from "@/lib/errors";
 
 export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
@@ -13,6 +13,7 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
   onClose: () => void;
   onEnrolled: (result: EnrollmentResult) => void;
 }) {
+  const [editCredentials, setEditCredentials] = useState(!deployment.has_saved_connector);
   const [verifyReset, setVerifyReset] = useState(false);
   const [pending, setPending] = useState<"check" | "save">();
   const [preflight, setPreflight] = useState<EnrollmentResult>();
@@ -24,11 +25,13 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
     const button = (event.nativeEvent as SubmitEvent).submitter;
     const save = button instanceof HTMLButtonElement && button.value === "save";
     const fields = new FormData(event.currentTarget);
-    setPending(save ? "save" : "check");
+    setPending(save || !editCredentials ? "save" : "check");
     setError("");
     setPreflight(undefined);
     try {
-      const result = await enrollManagedDeployment(deployment.id, fields, !save);
+      const result = editCredentials
+        ? await enrollManagedDeployment(deployment.id, fields, !save)
+        : await refreshManagedDeployment(deployment.id, String(fields.get("current_password") ?? ""));
       if (result.enrolled) onEnrolled(result);
       else setPreflight(result);
     } catch (failure) {
@@ -46,40 +49,45 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
           <p className="break-all text-muted">{deployment.environment_url}</p>
         </div>
         <fieldset disabled={!!pending} className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm">Installation ID
-              <Input name="installation" defaultValue={deployment.installation_id ?? ""} required maxLength={80} autoComplete="off" />
+          {editCredentials && <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm">Installation ID
+                <Input name="installation" defaultValue={deployment.installation_id ?? ""} required maxLength={80} autoComplete="off" />
+              </label>
+              <label className="block text-sm">Connector path
+                <Input name="mount" defaultValue="/connect" required maxLength={120} autoComplete="off" />
+              </label>
+            </div>
+            <label className="block text-sm">Discovery key ID
+              <Input name="key_id" required maxLength={80} autoComplete="off" />
             </label>
-            <label className="block text-sm">Connector path
-              <Input name="mount" defaultValue="/connect" required maxLength={120} autoComplete="off" />
-            </label>
-          </div>
-          <label className="block text-sm">Discovery key ID
-            <Input name="key_id" required maxLength={80} autoComplete="off" />
-          </label>
-          <label className="block text-sm">Discovery secret
-            <Input name="secret" required type="password" pattern="[0-9a-f]{64}" maxLength={64} autoComplete="off"
-              aria-describedby="enrollment-discovery-secret-help" />
-            <span id="enrollment-discovery-secret-help" className="mt-1 block text-xs text-muted">
-              Paste the full 64-character secret from the connector setup.
-            </span>
-          </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={verifyReset} onChange={(event) => setVerifyReset(event.target.checked)} />
-            Also verify password-reset access
-          </label>
-          {verifyReset && <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm">Reset key ID
-              <Input name="reset_key_id" required maxLength={80} autoComplete="off" />
-            </label>
-            <label className="block text-sm">Reset secret
-              <Input name="reset_secret" required type="password" pattern="[0-9a-f]{64}" maxLength={64} autoComplete="off"
-                aria-describedby="enrollment-reset-secret-help" />
-              <span id="enrollment-reset-secret-help" className="mt-1 block text-xs text-muted">
-                Use the separate 64-character reset secret.
+            <label className="block text-sm">Discovery secret
+              <Input name="secret" required type="password" pattern="[0-9a-f]{64}" maxLength={64} autoComplete="off"
+                aria-describedby="enrollment-discovery-secret-help" />
+              <span id="enrollment-discovery-secret-help" className="mt-1 block text-xs text-muted">
+                Paste the full 64-character secret from the connector setup.
               </span>
             </label>
-          </div>}
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={verifyReset} onChange={(event) => setVerifyReset(event.target.checked)} />
+              Enable password resets
+            </label>
+            <p className="text-xs text-muted">
+              Saving replaces the connection credentials. Leave password resets unchecked to save discovery-only access.
+            </p>
+            {verifyReset && <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm">Reset key ID
+                <Input name="reset_key_id" required maxLength={80} autoComplete="off" />
+              </label>
+              <label className="block text-sm">Reset secret
+                <Input name="reset_secret" required type="password" pattern="[0-9a-f]{64}" maxLength={64} autoComplete="off"
+                  aria-describedby="enrollment-reset-secret-help" />
+                <span id="enrollment-reset-secret-help" className="mt-1 block text-xs text-muted">
+                  Use the separate 64-character reset secret.
+                </span>
+              </label>
+            </div>}
+          </>}
           <label className="block text-sm">Your Codverts Ops password
             <Input name="current_password" required type="password" autoComplete="current-password" maxLength={1024} />
           </label>
@@ -90,12 +98,22 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
           {preflight.reset_verified && " Password-reset access verified."}
         </p>}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" value="check" variant="secondary" disabled={!!pending}>
-            {pending === "check" ? "Checking…" : "Check connection"}
-          </Button>
-          <Button type="submit" value="save" disabled={!!pending}>
-            {pending === "save" ? "Connecting…" : "Save connection"}
-          </Button>
+          {editCredentials ? <>
+            <Button type="submit" value="check" variant="secondary" disabled={!!pending}>
+              {pending === "check" ? "Checking…" : "Check connection"}
+            </Button>
+            <Button type="submit" value="save" disabled={!!pending}>
+              {pending === "save" ? "Connecting…" : "Save connection"}
+            </Button>
+          </> : <>
+            <Button type="submit" disabled={!!pending}>
+              {pending ? "Refreshing…" : "Refresh accounts"}
+            </Button>
+            <Button type="button" variant="secondary" disabled={!!pending} onClick={() => {
+              setError("");
+              setEditCredentials(true);
+            }}>Replace credentials</Button>
+          </>}
         </div>
       </form>
     </Modal>

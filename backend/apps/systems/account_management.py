@@ -21,7 +21,7 @@ from apps.audit.models import AuditLog
 from .account_discovery import DiscoveryError
 from .account_management_models import (
     AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest,
-    DeploymentAccountDiscoveryState, DeploymentAccountGrant, ManagedDeploymentAccount,
+    DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
 from .account_reset_config import configured_reset_deployments
@@ -312,7 +312,7 @@ class ManagedAccountSerializer(serializers.ModelSerializer):
             return "not_eligible"
         if account.verified_at < self.context["stale_before"]:
             return "stale"
-        return "ready"
+        return "ready" if self.context.get("reset_configured", True) else "not_configured"
 
 
 class ResetRequestFilters(serializers.Serializer):
@@ -425,7 +425,7 @@ def shared_rotation_details(deployments, cutoff):
         elif status == "ready" and not deployment.can_request:
             status = "permission_required"
         elif status == "ready":
-            if targets is None:
+            if deployment.has_saved_connector or targets is None:
                 try:
                     client = direct_reset_client(deployment)
                 except DiscoveryError:
@@ -500,7 +500,9 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         serializer.is_valid(raise_exception=True)
         deployments = operator_deployments(request.user).select_related(
             "project", "system", "client", "deploymentaccountdiscoverystate",
-        ).order_by("client__name", "pk")
+        ).annotate(has_saved_connector=Exists(
+            DeploymentConnectorCredentials.objects.filter(deployment_id=OuterRef("pk")),
+        )).order_by("client__name", "pk")
         search = serializer.validated_data.get("search")
         if search:
             deployments = deployments.filter(
@@ -529,6 +531,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "can_request": deployment.can_request, "can_approve": deployment.can_approve,
                 "can_enroll": can_manage_connector and deployment.status == Deployment.Status.ACTIVE and bool(deployment.environment_url),
                 "installation_id": binding.installation_id if can_manage_connector and last_verified else None,
+                "has_saved_connector": can_manage_connector and deployment.has_saved_connector,
                 "shared_admin": rotations.get(deployment.pk),
             })
         return self.get_paginated_response(results)
@@ -537,7 +540,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @sensitive_variables("request", "serializer", "values")
     def enroll(self, request, pk=None):
         from .account_discovery import DiscoveryError
-        from .account_enrollment import enroll_deployment
+        from .account_enrollment import save_deployment_enrollment
 
         if not has_full_account_access(request.user):
             raise PermissionDenied("Only platform administrators can connect a deployment.")
@@ -547,7 +550,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         values = serializer.validated_data
         confirm_password(request.user, values.pop("current_password"))
         try:
-            count = enroll_deployment(deployment, actor=request.user, **values)
+            count = save_deployment_enrollment(deployment, actor=request.user, **values)
         except DiscoveryError as error:
             raise ValidationError({"detail": str(error)}) from None
         return Response({
@@ -556,8 +559,39 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             "enrolled": not values["check_only"],
         })
 
+    @action(detail=True, methods=["post"], url_path="refresh-connection")
+    @sensitive_variables()
+    def refresh_connection(self, request, pk=None):
+        from .account_connector_credentials import saved_connector_credentials
+        from .account_enrollment import enroll_deployment
+
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can refresh a connection.")
+        deployment = get_object_or_404(Deployment, pk=pk, status=Deployment.Status.ACTIVE)
+        serializer = PasswordConfirmation(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        confirm_password(request.user, serializer.validated_data["current_password"])
+        try:
+            saved = saved_connector_credentials(deployment)
+            if saved is None:
+                raise DiscoveryError("Save a connection before refreshing it.")
+            count = enroll_deployment(
+                deployment, actor=request.user,
+                installation=saved["installation"], mount=saved["mount"],
+                key_id=saved["key_id"], secret=saved["secret"],
+                reset_key_id=saved["reset_key_id"], reset_secret=saved["reset_secret"],
+            )
+        except DiscoveryError as error:
+            raise ValidationError({"detail": str(error)}) from None
+        return Response({
+            "verified_accounts": count, "reset_verified": bool(saved["reset_key_id"]), "enrolled": True,
+        })
+
     @action(detail=True)
+    @sensitive_variables("saved")
     def accounts(self, request, pk=None):
+        from .account_connector_credentials import saved_connector_credentials
+
         deployment = get_object_or_404(operator_deployments(request.user), pk=pk)
         serializer = AccountSearch(data=request.query_params)
         serializer.is_valid(raise_exception=True)
@@ -574,10 +608,16 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         if search:
             queryset = queryset.filter(Q(display_name__icontains=search) | Q(remote_id__icontains=search))
         page = self.paginate_queryset(queryset)
+        try:
+            saved = saved_connector_credentials(deployment)
+            reset_configured = saved is None or bool(saved["reset_key_id"])
+        except DiscoveryError:
+            reset_configured = False
         return self.get_paginated_response(ManagedAccountSerializer(
             page, many=True, context={
                 "stale_before": timezone.now() - timedelta(hours=1),
                 "manage_access": manage_access,
+                "reset_configured": reset_configured,
             },
         ).data)
 

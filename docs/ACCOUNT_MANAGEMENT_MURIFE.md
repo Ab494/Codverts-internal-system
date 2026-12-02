@@ -134,11 +134,17 @@ settings** and select **Connect system** on an existing deployment. Enter the in
 mount path and discovery credentials. Add the reset credentials to verify
 password-reset access as well. **Check connection** is an optional preview
 that saves no binding or accounts. **Save connection** verifies the deployment,
-then stores the account snapshot and records an audit entry.
-The browser flow does not retain the connector secrets. Configure the runtime
-reset service separately when enabling password changes for a deployment.
-After enrollment, use **Open accounts** for day-to-day resets. Platform
-administrators can reverify the deployment from **Integration settings**.
+then saves the encrypted connector credentials, stores the account snapshot,
+and records an audit entry. The Ops server needs its existing
+`SECRETS_ENCRYPTION_KEY` configured. Store a recovery copy of this key
+separately from the database backup.
+
+After enrollment, use **Open accounts** for day-to-day resets. Open
+**Connection settings** to refresh accounts with the saved credentials or
+replace the deployment's keys. Saving with **Enable password resets** unchecked switches the
+connection to discovery-only access. Run
+`manage.py run_admin_reset_worker --saved-connections` to reconcile
+uncertain reset outcomes for browser-enrolled deployments.
 
 ## Local cross-application verification
 
