@@ -133,7 +133,7 @@ export async function changeStaffAccess(deployment: number, account: number, ope
 
 
 export async function saveBulkRotationRequest(deployments: number[], reason: string, currentPassword: string, key: string) {
-  return (await apiClient.post<{ id: string; target_count: number; requires_approval: boolean }>(
+  return (await apiClient.post<{ id: string; target_count: number }>(
     "/account-management/bulk-rotation-requests/",
     { deployments, reason, current_password: currentPassword, idempotency_key: key },
   )).data;

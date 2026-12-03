@@ -588,26 +588,22 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "origin": deployment.environment_url,
                 "installation": deployment.deploymentaccountdiscoverystate.installation_id,
             } for deployment in deployments]
-            requires_approval = any(
-                deployment.environment not in {Deployment.Environment.DEMO, Deployment.Environment.STAGING}
-                for deployment in deployments
-            )
             with transaction.atomic():
                 operation, created = BulkRotationRequest.objects.get_or_create(
                     requester=request.user, idempotency_key=key,
-                    defaults={"reason": reason, "targets": targets, "requires_approval": requires_approval},
+                    defaults={"reason": reason, "targets": targets, "requires_approval": False},
                 )
                 if created:
                     AuditLog.objects.create(
                         actor=request.user, action=AuditLog.Action.CREATE,
                         model_label="systems.BulkRotationRequest", object_id=str(operation.pk),
                         object_repr="Bulk password rotation request",
-                        changes={"deployment_ids": ids, "requires_approval": requires_approval},
+                        changes={"deployment_ids": ids, "requires_approval": False},
                     )
         if operation.reason != reason or [target["deployment"] for target in operation.targets] != ids:
             raise RequestConflict()
         return Response(
-            {"id": operation.pk, "target_count": len(operation.targets), "requires_approval": operation.requires_approval},
+            {"id": operation.pk, "target_count": len(operation.targets), "requires_approval": False},
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 

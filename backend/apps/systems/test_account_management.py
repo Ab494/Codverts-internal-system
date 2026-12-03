@@ -214,13 +214,14 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.post(url, payload, format="json").status_code, 409)
         self.account.is_rotation_account = True
         self.account.save(update_fields=["is_rotation_account"])
+        Deployment.objects.filter(pk=self.deployment.pk).update(environment=Deployment.Environment.PRODUCTION)
         with (
             patch("apps.systems.account_management.configured_reset_deployments", return_value=None),
             patch("apps.systems.account_reset_dispatch.direct_reset_client", return_value=Mock(installation="first-pos")),
         ):
             created = self.client.post(url, payload, format="json")
             self.assertEqual(created.status_code, 201, created.data)
-            self.assertTrue(created.data["requires_approval"])
+            self.assertFalse(created.data["requires_approval"])
             retried = self.client.post(url, payload, format="json")
             self.assertEqual(retried.status_code, 200, retried.data)
             self.assertEqual(retried.data, created.data)
@@ -229,6 +230,8 @@ class AdminResetWorkflowTests(APITestCase):
         saved = BulkRotationRequest.objects.get()
         self.assertEqual(saved.targets[0]["account"], self.account.pk)
         self.assertEqual(saved.targets[0]["installation"], "first-pos")
+        self.assertEqual(saved.targets[0]["environment"], "production")
+        self.assertFalse(saved.requires_approval)
         self.assertFalse(AdminResetDispatch.objects.exists())
         self.assertEqual(AuditLog.objects.filter(model_label="systems.BulkRotationRequest").count(), 1)
 

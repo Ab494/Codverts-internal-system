@@ -292,7 +292,7 @@ export default function AccountManagementPage() {
               );
               setReviewKey(undefined);
               setSelection(new Set());
-              setNotice(`Request ${result.id} saved for ${result.target_count} systems.${result.requires_approval ? " Approval required." : ""}`);
+              setNotice(`Request ${result.id} saved for ${result.target_count} systems.`);
             } catch (error) {
               setReviewError(firstError(error));
               void shared.refetch();
