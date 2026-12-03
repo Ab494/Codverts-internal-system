@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, type DeploymentAccess } from "@/lib/account-management-api";
+import { deploymentEnvironments } from "@/lib/systems-api";
 import { fetchMe } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 
@@ -55,6 +56,7 @@ export default function AccountManagementPage() {
     enabled: !!me,
   });
   const [search, setSearch] = useState("");
+  const [environmentFilter, setEnvironmentFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("");
   const [selection, setSelection] = useState<Set<number>>(() => new Set());
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -83,7 +85,8 @@ export default function AccountManagementPage() {
     refetchInterval: 60000,
   });
   const matching = (shared.data ?? []).filter((row) =>
-    !statusFilter || readiness(row) === statusFilter);
+    (!statusFilter || readiness(row) === statusFilter)
+    && (environmentFilter === "all" || row.environment === environmentFilter));
   const sharedPage = Math.min(page, Math.max(1, Math.ceil(matching.length / pageSize)));
   const current = sharedView ? shared : deployments;
   const rows = sharedView ? matching.slice((sharedPage - 1) * pageSize, sharedPage * pageSize) : deployments.data?.results ?? [];
@@ -155,6 +158,13 @@ export default function AccountManagementPage() {
               className="max-w-xs" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); setSelection(new Set()); }} />
           </div>
           {sharedView && <div className="flex flex-wrap items-center gap-2">
+            <Select className="max-w-xs" aria-label="Environment" value={environmentFilter} onChange={(event) => {
+              setEnvironmentFilter(event.target.value); setPage(1); setSelection(new Set());
+            }}>
+              <option value="all">All environments</option>
+              {Object.entries(deploymentEnvironments).map(([value, label]) =>
+                <option key={value} value={value}>{label}</option>)}
+            </Select>
             <Select className="max-w-xs" aria-label="Reset readiness" value={statusFilter} onChange={(event) => {
               setStatusFilter(event.target.value); setPage(1); setSelection(new Set());
             }}>
@@ -197,7 +207,10 @@ export default function AccountManagementPage() {
                           });
                         }} /></td>}
                       <td className="p-3"><p className="font-semibold">{deployment.name}</p><p className="text-xs text-muted">{deployment.client}</p></td>
-                      <td className="max-w-52 break-all p-3">{deployment.environment_url || "Unconfigured"}</td>
+                      <td className="max-w-52 p-3">
+                        <Badge>{deploymentEnvironments[deployment.environment ?? ""]}</Badge>
+                        <p className="mt-1 break-all text-xs text-muted">{deployment.environment_url || "Unconfigured"}</p>
+                      </td>
                       <td className="p-3">{sharedView
                         ? <Badge tone={deployment.shared_admin?.status === "ready" ? "success" : "neutral"}>
                             {readiness(deployment)}
@@ -251,13 +264,13 @@ export default function AccountManagementPage() {
           <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-control border border-line">
             {selectedRows.map((row) => <li key={row.id} className="p-3 text-sm">
               <p className="font-medium">{row.name}</p>
-              <p className="break-all text-muted">{row.environment_url} · {readiness(row)}</p>
+              <p className="break-all text-muted">{deploymentEnvironments[row.environment ?? ""]} · {row.environment_url} · {readiness(row)}</p>
             </li>)}
           </ul>
           {!!unavailable.length && <details className="text-sm">
             <summary>{unavailable.length} matching systems unavailable</summary>
             <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
-              {unavailable.map((row) => <li key={row.id}>{row.name} · {row.environment_url} · {readiness(row)}</li>)}
+              {unavailable.map((row) => <li key={row.id}>{row.name} · {deploymentEnvironments[row.environment ?? ""]} · {row.environment_url} · {readiness(row)}</li>)}
             </ul>
           </details>}
           <Button onClick={() => setReviewOpen(false)}>Done</Button>

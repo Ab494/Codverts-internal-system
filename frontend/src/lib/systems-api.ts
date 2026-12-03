@@ -19,7 +19,17 @@ export async function updateModule(id: number, payload: Partial<ModulePayload>) 
   return data;
 }
 
+export const deploymentEnvironments = {
+  "": "Unspecified",
+  production: "Production",
+  staging: "Staging",
+  demo: "Demo",
+} as const;
+
+export type DeploymentEnvironment = keyof typeof deploymentEnvironments;
+
 export interface DeploymentPayload {
+  environment?: DeploymentEnvironment;
   system: number;
   client: number;
   status: Deployment["status"];

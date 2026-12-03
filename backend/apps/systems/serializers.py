@@ -76,7 +76,7 @@ class DeploymentSerializer(serializers.ModelSerializer):
         model = Deployment
         fields = [
             "id", "project", "project_name", "system", "system_name", "client", "client_name", "status",
-            "environment_url", "host", "started_on", "plan", "monthly_price", "notes", "created_at", "updated_at",
+            "environment", "environment_url", "host", "started_on", "plan", "monthly_price", "notes", "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
 

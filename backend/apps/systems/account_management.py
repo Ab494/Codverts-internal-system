@@ -527,6 +527,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "id": deployment.pk,
                 "name": deployment.project.name if deployment.project else deployment.system.name if deployment.system else deployment.client.name,
                 "client": deployment.client.name, "environment_url": deployment.environment_url,
+                "environment": deployment.environment,
                 "verification": state, "last_verified_at": last_verified,
                 "can_request": deployment.can_request, "can_approve": deployment.can_approve,
                 "can_enroll": can_manage_connector and deployment.status == Deployment.Status.ACTIVE and bool(deployment.environment_url),

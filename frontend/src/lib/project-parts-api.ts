@@ -30,6 +30,7 @@ export interface ModuleInput {
 }
 
 export interface ProjectDeployment {
+  environment?: import("./systems-api").DeploymentEnvironment;
   id: number;
   project: number;
   project_name: string;
@@ -45,6 +46,7 @@ export interface ProjectDeployment {
 }
 
 export interface DeploymentInput {
+  environment?: import("./systems-api").DeploymentEnvironment;
   project: number;
   client: number;
   status: ProjectDeployment["status"];

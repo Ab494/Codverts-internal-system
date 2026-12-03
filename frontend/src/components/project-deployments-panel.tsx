@@ -12,6 +12,7 @@ import {
   type DeploymentInput,
   type ProjectDeployment,
 } from "@/lib/project-parts-api";
+import { deploymentEnvironments, type DeploymentEnvironment } from "@/lib/systems-api";
 import { firstError } from "@/lib/errors";
 import { formatDate, formatMoney } from "@/lib/format";
 import { ClientSelect } from "@/components/client-select";
@@ -41,6 +42,7 @@ function DeploymentForm({
   const isEdit = !!item;
   const [clientId, setClientId] = useState(item ? String(item.client) : "");
   const [status, setStatus] = useState<ProjectDeployment["status"]>(item?.status ?? "active");
+  const [environment, setEnvironment] = useState<DeploymentEnvironment>(item?.environment ?? "");
   const [url, setUrl] = useState(item?.environment_url ?? "");
   const [host, setHost] = useState(item?.host ?? "");
   const [startedOn, setStartedOn] = useState(item?.started_on ?? "");
@@ -55,6 +57,7 @@ function DeploymentForm({
         project: projectId,
         client: Number(clientId),
         status,
+        environment,
         environment_url: url,
         host,
         started_on: startedOn || null,
@@ -109,6 +112,12 @@ function DeploymentForm({
           </Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Environment">
+            <Select value={environment} onChange={(event) => setEnvironment(event.target.value as DeploymentEnvironment)}>
+              {Object.entries(deploymentEnvironments).map(([value, label]) =>
+                <option key={value} value={value}>{label}</option>)}
+            </Select>
+          </Field>
           <Field label="Address (URL)">
             <Input type="url" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
           </Field>

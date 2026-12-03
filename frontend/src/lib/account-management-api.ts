@@ -5,6 +5,7 @@ export type DeploymentAccess = {
   id: number;
   name: string;
   client: string;
+  environment: import("./systems-api").DeploymentEnvironment;
   environment_url: string;
   verification: "verified" | "stale" | "unverified" | "unavailable";
   last_verified_at: string | null;

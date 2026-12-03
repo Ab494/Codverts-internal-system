@@ -80,6 +80,13 @@ class Deployment(models.Model):
     )
     client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="deployments")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
+    class Environment(models.TextChoices):
+        UNSPECIFIED = "", "Unspecified"
+        PRODUCTION = "production", "Production"
+        STAGING = "staging", "Staging"
+        DEMO = "demo", "Demo"
+
+    environment = models.CharField(max_length=10, choices=Environment.choices, blank=True, default="", db_default="")
     environment_url = models.URLField(blank=True, help_text="Where this client reaches the system.")
     host = models.CharField(max_length=200, blank=True, help_text="Server or hosting, e.g. VPS or cPanel account.")
     started_on = models.DateField(null=True, blank=True)

@@ -201,6 +201,38 @@ class AdminResetWorkflowTests(APITestCase):
             rotation = self.client.get(listing, {"shared_admin": True}).data["results"][0]["shared_admin"]
             self.assertEqual(rotation["status"], "not_configured")
 
+    def test_shared_deployment_pages_include_environment_for_granted_deployments(self):
+        environments = list(Deployment.Environment.values)
+        deployments = Deployment.objects.bulk_create([
+            Deployment(
+                client=self.deployment.client, environment=environments[index % len(environments)],
+                environment_url=f"https://fleet-{index}.example.test",
+            )
+            for index in range(104)
+        ])
+        hidden = deployments[-1]
+        allowed = deployments[:-1]
+        DeploymentAccountGrant.objects.bulk_create([
+            DeploymentAccountGrant(user=self.requester, deployment=deployment, can_request=True)
+            for deployment in allowed
+        ])
+        self.client.force_authenticate(self.requester)
+        url = reverse("account-management-list")
+        observed = {}
+        page = 1
+        while True:
+            response = self.client.get(url, {"shared_admin": True, "search": "fleet-", "page": page})
+            self.assertEqual(response.status_code, 200)
+            for row in response.data["results"]:
+                self.assertNotIn(row["id"], observed)
+                observed[row["id"]] = row["environment"]
+            if not response.data["next"]:
+                break
+            page += 1
+        self.assertGreater(page, 1)
+        self.assertEqual(observed, {deployment.pk: deployment.environment for deployment in allowed})
+        self.assertNotIn(hidden.pk, observed)
+
     def test_cross_deployment_history_filters_outcomes_without_widening_access(self):
         for account, receipt in ((self.account, "password_changed"), (self.other_account, "needs_review")):
             reset = AdminResetRequest.objects.create(
