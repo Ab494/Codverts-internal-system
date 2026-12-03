@@ -265,6 +265,96 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertIn("no-store", reveal["Cache-Control"])
         self.assertTrue(AuditLog.objects.filter(object_repr="Bulk rotation password retrieved").exists())
 
+    @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
+    def test_bulk_worker_keeps_104_deployments_isolated_across_mixed_outcomes(self):
+        from .bulk_rotation import process_next_target
+
+        now = timezone.now()
+        deployments = Deployment.objects.bulk_create([
+            Deployment(client=self.deployment.client, environment=Deployment.Environment.DEMO,
+                       environment_url=f"https://rotation-{index}.example.test")
+            for index in range(104)
+        ])
+        DeploymentAccountGrant.objects.bulk_create([
+            DeploymentAccountGrant(user=self.requester, deployment=deployment, can_request=True)
+            for deployment in deployments
+        ])
+        DeploymentAccountDiscoveryState.objects.bulk_create([
+            DeploymentAccountDiscoveryState(deployment=deployment, environment_url=deployment.environment_url,
+                                            installation_id=f"fixture-{index}", last_started_at=now)
+            for index, deployment in enumerate(deployments)
+        ])
+        ManagedDeploymentAccount.objects.bulk_create([
+            ManagedDeploymentAccount(
+                deployment=deployment, remote_id=f"admin-{index}", enabled=True, eligible_admin=True,
+                protected=False, is_rotation_account=True, verified_at=now,
+            )
+            for index, deployment in enumerate(deployments)
+        ])
+        connectors = {
+            deployment.pk: Mock(
+                installation=f"fixture-{index}", **{"set_password.return_value": "password_changed"},
+            )
+            for index, deployment in enumerate(deployments)
+        }
+        rejected, recovered, uncertain, unavailable = [item.pk for item in deployments[-4:]]
+        connectors[rejected].set_password.return_value = "password_rejected"
+        for deployment_id in (recovered, uncertain):
+            connectors[deployment_id].set_password.side_effect = DiscoveryError("Response lost")
+        connectors[recovered].get_receipt.return_value = "password_changed"
+        connectors[uncertain].get_receipt.return_value = None
+
+        self.client.force_authenticate(self.requester)
+        payload = {
+            "deployments": [item.pk for item in deployments], "reason": "Disposable fleet test",
+            "idempotency_key": str(uuid4()), "current_password": "fixture-request-password",
+        }
+        with (
+            patch("apps.systems.account_management.configured_reset_deployments", return_value=None),
+            patch("apps.systems.account_reset_dispatch.direct_reset_client",
+                  side_effect=lambda deployment: connectors[deployment.pk]),
+        ):
+            response = self.client.post(reverse("account-management-bulk-rotation-requests"), payload, format="json")
+            self.assertEqual(response.status_code, 201, response.data)
+            operation = BulkRotationRequest.objects.get(pk=response.data["id"])
+            DeploymentAccountGrant.objects.filter(user=self.requester, deployment_id=unavailable).delete()
+            for _ in deployments:
+                self.assertTrue(process_next_target())
+            self.assertFalse(process_next_target())
+            self.assertEqual(operation.jobs.filter(state=BulkRotationTarget.State.CHECKING).count(), 2)
+            BulkRotationRequest.objects.filter(pk=operation.pk).update(created_at=now - timedelta(hours=2))
+            operation.jobs.filter(state=BulkRotationTarget.State.CHECKING).update(next_attempt_at=timezone.now())
+            self.assertTrue(process_next_target())
+            self.assertTrue(process_next_target())
+            self.assertFalse(process_next_target())
+
+        jobs = {job.account.deployment_id: job for job in operation.jobs.select_related("account")}
+        self.assertEqual(len(jobs), 104)
+        self.assertEqual(jobs[rejected].state, BulkRotationTarget.State.FAILED)
+        self.assertEqual(jobs[recovered].state, BulkRotationTarget.State.CHANGED)
+        self.assertEqual(jobs[uncertain].state, BulkRotationTarget.State.UNCERTAIN)
+        self.assertEqual(jobs[unavailable].state, BulkRotationTarget.State.UNAVAILABLE)
+        self.assertEqual(operation.jobs.filter(state=BulkRotationTarget.State.CHANGED).count(), 101)
+        self.assertEqual(AuditLog.objects.filter(
+            model_label="systems.BulkRotationTarget", changes__operation_id=str(operation.pk),
+        ).count(), 104)
+        self.assertEqual(jobs[rejected].encrypted_password, "")
+        self.assertEqual(jobs[unavailable].encrypted_password, "")
+        connectors[unavailable].set_password.assert_not_called()
+        passwords = set()
+        for deployment_id, connector in connectors.items():
+            if deployment_id == unavailable:
+                continue
+            connector.set_password.assert_called_once()
+            operation_id, account_id, password = connector.set_password.call_args.args
+            self.assertEqual(operation_id, jobs[deployment_id].pk)
+            self.assertEqual(account_id, jobs[deployment_id].account.remote_id)
+            self.assertNotIn(password, jobs[deployment_id].encrypted_password)
+            passwords.add(password)
+        self.assertEqual(len(passwords), 103)
+        connectors[recovered].get_receipt.assert_called_once_with(jobs[recovered].pk)
+        connectors[uncertain].get_receipt.assert_called_once_with(jobs[uncertain].pk)
+
     def test_shared_deployment_pages_include_environment_for_granted_deployments(self):
         environments = list(Deployment.Environment.values)
         deployments = Deployment.objects.bulk_create([
