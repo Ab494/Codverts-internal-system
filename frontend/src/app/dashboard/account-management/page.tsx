@@ -4,9 +4,11 @@ import { useDeferredValue, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Settings } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/field";
+import { Input, Select } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -18,6 +20,33 @@ import { DeploymentWorkspace, ResetDialog } from "./workspace";
 import { EnrollmentDialog } from "./enrollment-dialog";
 import { ResetHistory } from "./reset-history";
 
+const readinessLabels: Record<NonNullable<DeploymentAccess["shared_admin"]>["status"], string> = {
+  ready: "Ready",
+  unverified: "Needs verification",
+  stale: "Needs verification",
+  unavailable: "Deployment or account inactive",
+  protected: "Protected account",
+  not_eligible: "Account ineligible",
+  not_configured: "Password resets disabled",
+  permission_required: "Reset permission required",
+};
+
+function readiness(deployment: DeploymentAccess) {
+  const status = deployment.shared_admin?.status ?? "unverified";
+  return status === "unverified" && !deployment.last_verified_at ? "Not connected" : readinessLabels[status];
+}
+
+async function fetchSharedDeployments(search: string, signal: AbortSignal) {
+  const rows = new Map<number, DeploymentAccess>();
+  for (let page = 1; ; page++) {
+    const result = await fetchManagedDeployments(page, search, signal, true);
+    for (const row of result.results) rows.set(row.id, row);
+    if (!result.next) return [...rows.values()];
+  }
+}
+
+const pageSize = 20;
+
 export default function AccountManagementPage() {
   const { data: me, isError: sessionError } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const access = useQuery({
@@ -26,6 +55,9 @@ export default function AccountManagementPage() {
     enabled: !!me,
   });
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [selection, setSelection] = useState<Set<number>>(() => new Set());
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DeploymentAccess>();
   const [rotation, setRotation] = useState<{ deployment: DeploymentAccess; key: string }>();
@@ -41,9 +73,24 @@ export default function AccountManagementPage() {
   const deployments = useQuery({
     queryKey: ["account-management", "deployments", me?.id, page, query, sharedView],
     queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView),
-    enabled: !!access.data?.has_access && !selected && !showHistory,
-    refetchInterval: sharedView ? 15000 : false,
+    enabled: !!access.data?.has_access && !selected && !showHistory && !sharedView,
   });
+
+  const shared = useQuery({
+    queryKey: ["account-management", "deployments", me?.id, "shared", query],
+    queryFn: ({ signal }) => fetchSharedDeployments(query, signal),
+    enabled: !!access.data?.has_access && !selected && sharedView,
+    refetchInterval: 60000,
+  });
+  const matching = (shared.data ?? []).filter((row) =>
+    !statusFilter || readiness(row) === statusFilter);
+  const sharedPage = Math.min(page, Math.max(1, Math.ceil(matching.length / pageSize)));
+  const current = sharedView ? shared : deployments;
+  const rows = sharedView ? matching.slice((sharedPage - 1) * pageSize, sharedPage * pageSize) : deployments.data?.results ?? [];
+  const eligible = matching.filter((row) => row.shared_admin?.status === "ready");
+  const selectedRows = matching.filter((row) => selection.has(row.id));
+  const unavailable = matching.filter((row) => row.shared_admin?.status !== "ready");
+  const allSelected = eligible.length > 0 && eligible.every((row) => selection.has(row.id));
 
   const overview = useQuery({
     queryKey: ["account-management", "overview", me?.id],
@@ -54,12 +101,13 @@ export default function AccountManagementPage() {
   function showSettings(open: boolean) {
     setSettingsOpen(open);
     setSearch("");
+    setSelection(new Set());
     setPage(1);
     setNotice("");
   }
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="min-w-0 space-y-4 px-4 py-4 sm:px-6">
       <PageHeader title={inSettings ? "Integration settings" : "Account Management"}
         description={inSettings ? "Connect deployments and verify connector access." : "Find administrator accounts and change their passwords."}
         actions={!selected && access.data?.can_manage_connectors && (
@@ -85,7 +133,7 @@ export default function AccountManagementPage() {
         </>
       ) : (
         <>
-          {!inSettings && <nav aria-label="Account Management views" className="flex gap-2">
+          {!inSettings && <nav aria-label="Account Management views" className="flex flex-wrap gap-2">
             <Button size="sm" variant={sharedView ? "primary" : "secondary"} aria-current={sharedView ? "page" : undefined}
               onClick={() => { setView("shared"); setPage(1); }}>Shared super-admin</Button>
             <Button size="sm" variant={view === "all" ? "primary" : "secondary"} aria-current={view === "all" ? "page" : undefined}
@@ -104,23 +152,57 @@ export default function AccountManagementPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-semibold">{sharedView ? "codverts@gmail.com" : "Deployments"}</h2>
             <Input type="search" aria-label="Search deployments" placeholder="Search deployments…" maxLength={150}
-              className="max-w-xs" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+              className="max-w-xs" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); setSelection(new Set()); }} />
           </div>
-          {deployments.isPending && <p role="status">Loading deployments…</p>}
-          {deployments.isError && <p role="alert">Couldn’t load deployments. <Button size="sm" onClick={() => void deployments.refetch()}>Retry</Button></p>}
-          {deployments.data && (
+          {sharedView && <div className="flex flex-wrap items-center gap-2">
+            <Select className="max-w-xs" aria-label="Reset readiness" value={statusFilter} onChange={(event) => {
+              setStatusFilter(event.target.value); setPage(1); setSelection(new Set());
+            }}>
+              <option value="">All readiness statuses</option>
+              {[...new Set(["Not connected", ...Object.values(readinessLabels)])].map((label) =>
+                <option key={label} value={label}>{label}</option>)}
+            </Select>
+            <Button size="sm" variant="secondary" disabled={!eligible.length} onClick={() =>
+              setSelection(allSelected ? new Set() : new Set(eligible.map((row) => row.id)))
+            }>{allSelected ? "Clear selection" : `Select all eligible (${eligible.length})`}</Button>
+            <Button size="sm" disabled={!selectedRows.length} onClick={() => { setReviewOpen(true); void shared.refetch(); }}>
+              Review selection
+            </Button>
+            <span aria-live="polite" className="text-sm text-muted">{selectedRows.length} selected</span>
+          </div>}
+          {current.isPending && <p role="status">Loading deployments…</p>}
+          {current.isError && <p role="alert">Couldn’t load deployments. <Button size="sm" onClick={() => void current.refetch()}>Retry</Button></p>}
+          {current.data && (
             <>
               <div className="overflow-x-auto rounded-card border border-line" role="region" aria-label="Deployments" tabIndex={0}>
                 <table className="w-full min-w-[700px] text-left text-sm">
                   <thead className="bg-gray-100 text-xs"><tr>
+                    {sharedView && <th scope="col" className="p-3">Select</th>}
                     {["System / client", "Environment", sharedView ? "Reset readiness" : "Discovery",
                       sharedView ? "Last password change" : "Last verified", "Action"].map((column) => <th key={column} scope="col" className="p-3">{column}</th>)}
                   </tr></thead>
                   <tbody className="divide-y divide-line">
-                    {deployments.data.results.map((deployment) => <tr key={deployment.id}>
+                    {rows.map((deployment) => <tr key={deployment.id}>
+                      {sharedView && <td className="p-3"><input type="checkbox"
+                        aria-label={`Select ${deployment.name}, ${deployment.environment_url}`}
+                        checked={selection.has(deployment.id)}
+                        disabled={deployment.shared_admin?.status !== "ready" && !selection.has(deployment.id)}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setSelection((previous) => {
+                            const next = new Set(previous);
+                            if (checked) next.add(deployment.id);
+                            else next.delete(deployment.id);
+                            return next;
+                          });
+                        }} /></td>}
                       <td className="p-3"><p className="font-semibold">{deployment.name}</p><p className="text-xs text-muted">{deployment.client}</p></td>
                       <td className="max-w-52 break-all p-3">{deployment.environment_url || "Unconfigured"}</td>
-                      <td className="p-3"><StatusBadge status={sharedView ? deployment.shared_admin?.status ?? "unverified" : deployment.verification} /></td>
+                      <td className="p-3">{sharedView
+                        ? <Badge tone={deployment.shared_admin?.status === "ready" ? "success" : "neutral"}>
+                            {readiness(deployment)}
+                          </Badge>
+                        : <StatusBadge status={deployment.verification} />}</td>
                       <td className="whitespace-nowrap p-3">
                         {sharedView ? formatDateTime(deployment.shared_admin?.last_password_change) : formatDateTime(deployment.last_verified_at)}
                       </td>
@@ -146,18 +228,41 @@ export default function AccountManagementPage() {
                         )}
                       </td>
                     </tr>)}
-                    {deployments.data.results.length === 0 && <tr><td colSpan={5} className="p-4 text-center text-muted">No deployments match your search.</td></tr>}
+                    {rows.length === 0 && <tr><td colSpan={sharedView ? 6 : 5} className="p-4 text-center text-muted">No deployments match your search.</td></tr>}
                   </tbody>
                 </table>
               </div>
-              <Pagination page={page} count={deployments.data.count} hasPrevious={!!deployments.data.previous}
-                hasNext={!!deployments.data.next} noun="deployments" onPageChange={setPage} />
+              <Pagination page={sharedView ? sharedPage : page} count={sharedView ? matching.length : deployments.data?.count ?? 0}
+                hasPrevious={sharedView ? sharedPage > 1 : !!deployments.data?.previous}
+                hasNext={sharedView ? sharedPage * pageSize < matching.length : !!deployments.data?.next}
+                noun="deployments" onPageChange={setPage} />
             </>
           )}
         </Card>
           </>}
         </>
       ))}
+      {sharedView && reviewOpen && <Modal title="Review selected systems" onClose={() => setReviewOpen(false)}>
+        <div className="space-y-4">
+          <p className="text-sm text-muted">Review eligibility. To change one password, use its row action.</p>
+          {shared.isFetching && <p role="status" className="text-sm text-muted">Checking readiness…</p>}
+          {shared.isError && <p role="alert" className="text-sm">Couldn’t refresh readiness. <Button size="sm" onClick={() => void shared.refetch()}>Retry</Button></p>}
+          {!selectedRows.length && <p className="text-sm">The selected systems are no longer available.</p>}
+          <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-control border border-line">
+            {selectedRows.map((row) => <li key={row.id} className="p-3 text-sm">
+              <p className="font-medium">{row.name}</p>
+              <p className="break-all text-muted">{row.environment_url} · {readiness(row)}</p>
+            </li>)}
+          </ul>
+          {!!unavailable.length && <details className="text-sm">
+            <summary>{unavailable.length} matching systems unavailable</summary>
+            <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
+              {unavailable.map((row) => <li key={row.id}>{row.name} · {row.environment_url} · {readiness(row)}</li>)}
+            </ul>
+          </details>}
+          <Button onClick={() => setReviewOpen(false)}>Done</Button>
+        </div>
+      </Modal>}
       {inSettings && connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}
         onEnrolled={(result) => {
           const access = result.reset_verified ? "Password resets enabled." : "Discovery only.";
