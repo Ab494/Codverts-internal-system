@@ -12,9 +12,10 @@ import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, type DeploymentAccess } from "@/lib/account-management-api";
+import { fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, saveBulkRotationRequest, type DeploymentAccess } from "@/lib/account-management-api";
 import { deploymentEnvironments } from "@/lib/systems-api";
 import { fetchMe } from "@/lib/auth";
+import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
 import { DeploymentWorkspace, ResetDialog } from "./workspace";
@@ -59,7 +60,9 @@ export default function AccountManagementPage() {
   const [environmentFilter, setEnvironmentFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("");
   const [selection, setSelection] = useState<Set<number>>(() => new Set());
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewKey, setReviewKey] = useState<string>();
+  const [savingReview, setSavingReview] = useState(false);
+  const [reviewError, setReviewError] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DeploymentAccess>();
   const [rotation, setRotation] = useState<{ deployment: DeploymentAccess; key: string }>();
@@ -175,7 +178,7 @@ export default function AccountManagementPage() {
             <Button size="sm" variant="secondary" disabled={!eligible.length} onClick={() =>
               setSelection(allSelected ? new Set() : new Set(eligible.map((row) => row.id)))
             }>{allSelected ? "Clear selection" : `Select all eligible (${eligible.length})`}</Button>
-            <Button size="sm" disabled={!selectedRows.length} onClick={() => { setReviewOpen(true); void shared.refetch(); }}>
+            <Button size="sm" disabled={!selectedRows.length} onClick={() => { setReviewError(""); setReviewKey(crypto.randomUUID()); void shared.refetch(); }}>
               Review selection
             </Button>
             <span aria-live="polite" className="text-sm text-muted">{selectedRows.length} selected</span>
@@ -255,12 +258,12 @@ export default function AccountManagementPage() {
           </>}
         </>
       ))}
-      {sharedView && reviewOpen && <Modal title="Review selected systems" onClose={() => setReviewOpen(false)}>
+      {sharedView && reviewKey && <Modal title="Review selected systems" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
         <div className="space-y-4">
-          <p className="text-sm text-muted">Review eligibility. To change one password, use its row action.</p>
+          <p className="text-sm text-muted">Save the reviewed scope for a bulk password change. Saving this request does not change passwords.</p>
           {shared.isFetching && <p role="status" className="text-sm text-muted">Checking readiness…</p>}
           {shared.isError && <p role="alert" className="text-sm">Couldn’t refresh readiness. <Button size="sm" onClick={() => void shared.refetch()}>Retry</Button></p>}
-          {!selectedRows.length && <p className="text-sm">The selected systems are no longer available.</p>}
+          {selectedRows.length !== selection.size && <p role="alert" className="text-sm">Some selected systems are no longer available. Close this review and update your selection.</p>}
           <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-control border border-line">
             {selectedRows.map((row) => <li key={row.id} className="p-3 text-sm">
               <p className="font-medium">{row.name}</p>
@@ -273,7 +276,42 @@ export default function AccountManagementPage() {
               {unavailable.map((row) => <li key={row.id}>{row.name} · {deploymentEnvironments[row.environment ?? ""]} · {row.environment_url} · {readiness(row)}</li>)}
             </ul>
           </details>}
-          <Button onClick={() => setReviewOpen(false)}>Done</Button>
+          <form className="space-y-3" onSubmit={async (event) => {
+            event.preventDefault();
+            if (savingReview || !reviewKey || selectedRows.length !== selection.size) return;
+            const form = event.currentTarget;
+            const values = new FormData(form);
+            const password = String(values.get("current_password") ?? "");
+            const passwordInput = form.elements.namedItem("current_password");
+            if (passwordInput instanceof HTMLInputElement) passwordInput.value = "";
+            setSavingReview(true);
+            setReviewError("");
+            try {
+              const result = await saveBulkRotationRequest(
+                selectedRows.map((row) => row.id), String(values.get("reason") ?? ""), password, reviewKey,
+              );
+              setReviewKey(undefined);
+              setSelection(new Set());
+              setNotice(`Request ${result.id} saved for ${result.target_count} systems.${result.requires_approval ? " Approval required." : ""}`);
+            } catch (error) {
+              setReviewError(firstError(error));
+              void shared.refetch();
+            } finally {
+              setSavingReview(false);
+            }
+          }}>
+            <label className="block text-sm">Reason
+              <Input name="reason" required maxLength={500} disabled={savingReview} />
+            </label>
+            <label className="block text-sm">Your Codverts Ops password
+              <Input name="current_password" required type="password" autoComplete="current-password" maxLength={1024} disabled={savingReview} />
+            </label>
+            {reviewError && <p role="alert" className="text-sm text-red-700">{reviewError}</p>}
+            <Button type="submit" disabled={savingReview || shared.isFetching || shared.isError
+              || !selectedRows.length || selectedRows.length !== selection.size || selectedRows.some((row) => row.shared_admin?.status !== "ready")}>
+              {savingReview ? "Saving…" : "Save rotation request"}
+            </Button>
+          </form>
         </div>
       </Modal>}
       {inSettings && connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}

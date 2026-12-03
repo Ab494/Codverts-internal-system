@@ -21,7 +21,7 @@ from apps.clients.models import Client
 
 from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management_models import (
-    AdminResetDispatch, AdminResetEvent, AdminResetRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
+    AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
 from .account_reset_dispatch import ResetConnectorClient, direct_reset_client, dispatch_reset
@@ -200,6 +200,37 @@ class AdminResetWorkflowTests(APITestCase):
         with patch("apps.systems.account_management.configured_reset_deployments", return_value={}):
             rotation = self.client.get(listing, {"shared_admin": True}).data["results"][0]["shared_admin"]
             self.assertEqual(rotation["status"], "not_configured")
+
+    def test_bulk_request_validates_scope_readiness_and_idempotency_without_dispatch(self):
+        self.client.force_authenticate(self.requester)
+        url = reverse("account-management-bulk-rotation-requests")
+        payload = {
+            "deployments": [self.deployment.pk], "reason": "Staff departure",
+            "idempotency_key": str(uuid4()), "current_password": "fixture-request-password",
+        }
+        self.assertEqual(self.client.post(url, {
+            **payload, "deployments": [self.deployment.pk, self.other_account.deployment_id],
+        }, format="json").status_code, 403)
+        self.assertEqual(self.client.post(url, payload, format="json").status_code, 409)
+        self.account.is_rotation_account = True
+        self.account.save(update_fields=["is_rotation_account"])
+        with (
+            patch("apps.systems.account_management.configured_reset_deployments", return_value=None),
+            patch("apps.systems.account_reset_dispatch.direct_reset_client", return_value=Mock(installation="first-pos")),
+        ):
+            created = self.client.post(url, payload, format="json")
+            self.assertEqual(created.status_code, 201, created.data)
+            self.assertTrue(created.data["requires_approval"])
+            retried = self.client.post(url, payload, format="json")
+            self.assertEqual(retried.status_code, 200, retried.data)
+            self.assertEqual(retried.data, created.data)
+            duplicate = self.client.post(url, {**payload, "reason": "Different"}, format="json")
+            self.assertEqual(duplicate.status_code, 409)
+        saved = BulkRotationRequest.objects.get()
+        self.assertEqual(saved.targets[0]["account"], self.account.pk)
+        self.assertEqual(saved.targets[0]["installation"], "first-pos")
+        self.assertFalse(AdminResetDispatch.objects.exists())
+        self.assertEqual(AuditLog.objects.filter(model_label="systems.BulkRotationRequest").count(), 1)
 
     def test_shared_deployment_pages_include_environment_for_granted_deployments(self):
         environments = list(Deployment.Environment.values)

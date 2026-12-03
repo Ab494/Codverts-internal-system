@@ -20,7 +20,7 @@ from apps.audit.models import AuditLog
 
 from .account_discovery import DiscoveryError
 from .account_management_models import (
-    AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest,
+    AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest, BulkRotationRequest,
     DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
@@ -41,6 +41,19 @@ class DirectResetUnavailable(APIException):
 
 class PasswordConfirmation(serializers.Serializer):
     current_password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=1024)
+
+
+class CreateBulkRotationRequest(PasswordConfirmation):
+    deployments = serializers.ListField(
+        child=serializers.IntegerField(min_value=1, max_value=2**63 - 1), min_length=1, max_length=1000,
+    )
+    reason = serializers.CharField(max_length=500)
+    idempotency_key = serializers.UUIDField()
+
+    def validate_deployments(self, values):
+        if len(values) != len(set(values)):
+            raise serializers.ValidationError("Each deployment can be selected only once.")
+        return sorted(values)
 
 
 class CreateResetRequest(PasswordConfirmation):
@@ -536,6 +549,67 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "shared_admin": rotations.get(deployment.pk),
             })
         return self.get_paginated_response(results)
+
+    @action(detail=False, methods=["post"], url_path="bulk-rotation-requests")
+    @sensitive_variables("request", "serializer", "values")
+    def bulk_rotation_requests(self, request):
+        serializer = CreateBulkRotationRequest(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        confirm_password(request.user, values["current_password"])
+        ids = values["deployments"]
+        deployments = list(operator_deployments(request.user).filter(
+            pk__in=ids, can_request=True,
+        ).select_related("deploymentaccountdiscoverystate").annotate(has_saved_connector=Exists(
+            DeploymentConnectorCredentials.objects.filter(deployment_id=OuterRef("pk")),
+        )).order_by("pk"))
+        if len(deployments) != len(ids):
+            raise PermissionDenied("You do not have reset permission for every selected deployment.")
+
+        key = values["idempotency_key"]
+        reason = values["reason"]
+        operation = BulkRotationRequest.objects.filter(requester=request.user, idempotency_key=key).first()
+        created = False
+        if operation is None:
+            details = shared_rotation_details(deployments, timezone.now() - timedelta(hours=1))
+            unavailable = [
+                {"deployment": deployment.pk, "status": details[deployment.pk]["status"]}
+                for deployment in deployments if details[deployment.pk]["status"] != "ready"
+            ]
+            if unavailable:
+                return Response(
+                    {"detail": "Some selected deployments are no longer ready.", "unavailable": unavailable},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            targets = [{
+                "deployment": deployment.pk,
+                "account": details[deployment.pk]["account"]["id"],
+                "environment": deployment.environment,
+                "origin": deployment.environment_url,
+                "installation": deployment.deploymentaccountdiscoverystate.installation_id,
+            } for deployment in deployments]
+            requires_approval = any(
+                deployment.environment not in {Deployment.Environment.DEMO, Deployment.Environment.STAGING}
+                for deployment in deployments
+            )
+            with transaction.atomic():
+                operation, created = BulkRotationRequest.objects.get_or_create(
+                    requester=request.user, idempotency_key=key,
+                    defaults={"reason": reason, "targets": targets, "requires_approval": requires_approval},
+                )
+                if created:
+                    AuditLog.objects.create(
+                        actor=request.user, action=AuditLog.Action.CREATE,
+                        model_label="systems.BulkRotationRequest", object_id=str(operation.pk),
+                        object_repr="Bulk password rotation request",
+                        changes={"deployment_ids": ids, "requires_approval": requires_approval},
+                    )
+        if operation.reason != reason or [target["deployment"] for target in operation.targets] != ids:
+            raise RequestConflict()
+        return Response(
+            {"id": operation.pk, "target_count": len(operation.targets), "requires_approval": operation.requires_approval},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
     @action(detail=True, methods=["post"])
     @sensitive_variables("request", "serializer", "values")

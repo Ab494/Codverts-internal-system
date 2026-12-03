@@ -102,3 +102,20 @@ class StaffAccessOperation(models.Model):
     remote_id = models.CharField(max_length=255)
     outcome = models.CharField(max_length=24, default="pending")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class BulkRotationRequest(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    idempotency_key = models.UUIDField()
+    reason = models.CharField(max_length=500)
+    targets = models.JSONField()
+    requires_approval = models.BooleanField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requester", "idempotency_key"], name="systems_unique_bulk_rotation_key",
+            ),
+        ]
