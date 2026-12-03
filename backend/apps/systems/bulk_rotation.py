@@ -1,0 +1,111 @@
+import secrets
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
+from rest_framework.exceptions import PermissionDenied, ValidationError
+
+from apps.audit.models import AuditLog
+from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
+
+from .account_discovery import DiscoveryError
+from .account_management_models import AdminResetDispatch, BulkRotationTarget, ManagedDeploymentAccount
+from .models import Deployment
+
+
+@sensitive_variables()
+def queue_targets(operation):
+    now = timezone.now()
+    account_ids = [target["account"] for target in operation.targets]
+    list(ManagedDeploymentAccount.objects.select_for_update().filter(pk__in=account_ids).order_by("pk"))
+    if AdminResetDispatch.objects.filter(
+        request__account_id__in=account_ids,
+        remote_status__in=["direct_pending", "scheduled", "queued", "processing", "receipt_pending"],
+    ).exists():
+        raise ValidationError({"detail": "A selected account already has a password change in progress."})
+    BulkRotationTarget.objects.bulk_create([
+        BulkRotationTarget(
+            operation=operation, account_id=target["account"], origin=target["origin"],
+            installation=target["installation"], next_attempt_at=now,
+            encrypted_password=encrypt("Aa1!" + secrets.token_urlsafe(32)),
+        )
+        for target in operation.targets
+    ])
+
+
+@transaction.atomic
+def claim_target():
+    now = timezone.now()
+    target = BulkRotationTarget.objects.select_for_update(skip_locked=True).filter(
+        state__in=["queued", "checking"], next_attempt_at__lte=now,
+    ).order_by("next_attempt_at", "pk").first()
+    if target is None:
+        return None
+    submit = target.state == "queued"
+    target.state = "checking"
+    target.next_attempt_at = now + timedelta(minutes=2)
+    target.save(update_fields=["state", "next_attempt_at"])
+    return target, submit, target.next_attempt_at
+
+
+@transaction.atomic
+def finish_target(target, lease, state):
+    current = BulkRotationTarget.objects.select_for_update().get(pk=target.pk)
+    if current.state != "checking" or current.next_attempt_at != lease:
+        return
+    current.state = state
+    current.next_attempt_at = timezone.now() + timedelta(seconds=30) if state == "checking" else None
+    if state in {"unavailable", "failed"}:
+        current.encrypted_password = ""
+    current.save(update_fields=["state", "next_attempt_at", "encrypted_password"])
+    if state != "checking":
+        AuditLog.objects.create(
+            actor=target.operation.requester, action=AuditLog.Action.UPDATE,
+            model_label="systems.BulkRotationTarget", object_id=str(target.pk),
+            object_repr="Bulk rotation deployment result",
+            changes={"operation_id": str(target.operation_id), "deployment_id": target.account.deployment_id, "outcome": state},
+        )
+
+
+@sensitive_variables()
+def process_next_target():
+    from .account_management import require_grant, verify_target
+    from .account_reset_dispatch import direct_reset_client
+
+    claim = claim_target()
+    if claim is None:
+        return False
+    target, submit, lease = claim
+    deployment = target.account.deployment
+    expired = timezone.now() >= target.operation.created_at + timedelta(hours=1)
+    outcome = "checking"
+    try:
+        if submit:
+            with transaction.atomic():
+                require_grant(target.operation.requester, deployment.pk, "request")
+                verify_target(target.account)
+                if expired or not target.account.is_rotation_account:
+                    raise ValidationError("The rotation target is no longer eligible.")
+        if deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin:
+            raise ValidationError("The deployment changed.")
+        client = direct_reset_client(deployment)
+        if client is None or client.installation != target.installation:
+            raise ValidationError("The connector identity changed.")
+        receipt = (
+            client.set_password(target.pk, target.account.remote_id, decrypt(target.encrypted_password))
+            if submit else client.get_receipt(target.pk)
+        )
+        if receipt == "password_changed":
+            outcome = "password_changed"
+        elif receipt in {"password_rejected", "target_ineligible"}:
+            outcome = "failed"
+        elif expired:
+            outcome = "needs_review"
+    except (PermissionDenied, ValidationError, SecretsUnavailable):
+        outcome = "unavailable" if submit else "needs_review"
+    except DiscoveryError:
+        if expired:
+            outcome = "needs_review"
+    finish_target(target, lease, outcome)
+    return True

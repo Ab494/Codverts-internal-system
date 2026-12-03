@@ -56,3 +56,20 @@ command. Django prompts for the replacement password and handles hashing.
 Record the recovery in the operational incident or change record. After any
 temporary login window, remove the exception and verify the public site is
 back in its intended state.
+
+## Bulk rotation worker
+
+Bulk execution uses the same verified deployment binding and reset
+permissions as an individual change. Start with disposable deployments.
+After applying systems migration 0015, run the worker as an Ops service:
+
+```sh
+python manage.py run_bulk_rotation_worker
+```
+
+The worker processes one target at a time. It requests the signed receipt
+after a lost response and never resubmits the password. Review uncertain
+results before attempting another change. Operators can reopen **Bulk
+rotation results** in Account Management and retrieve a confirmed password
+after confirming their identity. The existing Ops encryption key protects
+the generated passwords at rest. Keep the key separate from database backups.

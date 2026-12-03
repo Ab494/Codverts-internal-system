@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import CharField, Count, Exists, F, Max, OuterRef, Prefetch, Q, Subquery, Value
 from django.db.models.functions import Cast
 from django.shortcuts import get_object_or_404
@@ -20,7 +20,7 @@ from apps.audit.models import AuditLog
 
 from .account_discovery import DiscoveryError
 from .account_management_models import (
-    AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest, BulkRotationRequest,
+    AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget,
     DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
@@ -229,6 +229,10 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                     raise RequestConflict()
                 return Response(self.get_serializer(existing).data)
             verify_target(account)
+            if BulkRotationTarget.objects.filter(
+                account=account, state__in=["queued", "checking", "needs_review"],
+            ).exists():
+                raise ValidationError("This account already has a bulk password change in progress or needs review.")
             if password is not None:
                 try:
                     client = direct_reset_client(account.deployment)
@@ -550,9 +554,18 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             })
         return self.get_paginated_response(results)
 
-    @action(detail=False, methods=["post"], url_path="bulk-rotation-requests")
+    @action(detail=False, methods=["get", "post"], url_path="bulk-rotation-requests")
     @sensitive_variables("request", "serializer", "values")
     def bulk_rotation_requests(self, request):
+        from .bulk_rotation import queue_targets
+
+        if request.method == "GET":
+            requests = BulkRotationRequest.objects.filter(requester=request.user).order_by("-created_at", "-pk")
+            page = self.paginate_queryset(requests)
+            return self.get_paginated_response([
+                {"id": item.pk, "reason": item.reason, "created_at": item.created_at} for item in page
+            ])
+
         serializer = CreateBulkRotationRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
         values = serializer.validated_data
@@ -588,24 +601,73 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "origin": deployment.environment_url,
                 "installation": deployment.deploymentaccountdiscoverystate.installation_id,
             } for deployment in deployments]
-            with transaction.atomic():
-                operation, created = BulkRotationRequest.objects.get_or_create(
-                    requester=request.user, idempotency_key=key,
-                    defaults={"reason": reason, "targets": targets, "requires_approval": False},
-                )
-                if created:
-                    AuditLog.objects.create(
-                        actor=request.user, action=AuditLog.Action.CREATE,
-                        model_label="systems.BulkRotationRequest", object_id=str(operation.pk),
-                        object_repr="Bulk password rotation request",
-                        changes={"deployment_ids": ids, "requires_approval": False},
+            try:
+                with transaction.atomic():
+                    operation, created = BulkRotationRequest.objects.get_or_create(
+                        requester=request.user, idempotency_key=key,
+                        defaults={"reason": reason, "targets": targets, "requires_approval": False},
                     )
+                    if created:
+                        queue_targets(operation)
+                        AuditLog.objects.create(
+                            actor=request.user, action=AuditLog.Action.CREATE,
+                            model_label="systems.BulkRotationRequest", object_id=str(operation.pk),
+                            object_repr="Bulk password rotation request",
+                            changes={"deployment_ids": ids, "requires_approval": False},
+                        )
+            except IntegrityError as error:
+                if getattr(getattr(error.__cause__, "diag", None), "constraint_name", None) != "systems_unique_active_bulk_target":
+                    raise
+                raise ValidationError({"detail": "A selected account already has a rotation in progress or needs review."}) from None
         if operation.reason != reason or [target["deployment"] for target in operation.targets] != ids:
             raise RequestConflict()
         return Response(
             {"id": operation.pk, "target_count": len(operation.targets), "requires_approval": False},
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
+
+    @action(detail=False, url_path=r"bulk-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+    def bulk_rotation_detail(self, request, operation_id=None):
+        lookup = serializers.UUIDField().run_validation(operation_id)
+        operation = get_object_or_404(BulkRotationRequest, pk=lookup, requester=request.user)
+        deployments = operator_deployments(request.user).filter(can_request=True).values("pk")
+        jobs = operation.jobs.filter(account__deployment_id__in=deployments).select_related(
+            "account__deployment__system", "account__deployment__project", "account__deployment__client",
+        ).order_by("account__deployment_id")
+        return Response({
+            "id": operation.pk,
+            "reason": operation.reason,
+            "results": [{
+                "id": job.pk, "state": job.state, "origin": job.origin,
+                "name": (job.account.deployment.project or job.account.deployment.system or job.account.deployment.client).name,
+            } for job in jobs],
+        })
+
+    @action(detail=False, methods=["post"], url_path=r"bulk-rotation-password/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+    @sensitive_variables()
+    @transaction.atomic
+    def bulk_rotation_password(self, request, target_id=None):
+        from apps.projects.vault import decrypt
+
+        lookup = serializers.UUIDField().run_validation(target_id)
+        serializer = PasswordConfirmation(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        confirm_password(request.user, serializer.validated_data["current_password"])
+        target = get_object_or_404(
+            BulkRotationTarget.objects.select_related("account__deployment"), pk=lookup,
+            operation__requester=request.user, state=BulkRotationTarget.State.CHANGED,
+        )
+        deployment = target.account.deployment
+        require_grant(request.user, deployment.pk, "request")
+        if deployment.environment_url != target.origin:
+            raise PermissionDenied("The deployment address has changed.")
+        password = decrypt(target.encrypted_password)
+        AuditLog.objects.create(
+            actor=request.user, action=AuditLog.Action.UPDATE, model_label="systems.BulkRotationTarget",
+            object_id=str(target.pk), object_repr="Bulk rotation password retrieved",
+            changes={"operation_id": str(target.operation_id), "deployment_id": deployment.pk},
+        )
+        return Response({"password": password})
 
     @action(detail=True, methods=["post"])
     @sensitive_variables("request", "serializer", "values")

@@ -19,6 +19,7 @@ import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
 import { DeploymentWorkspace, ResetDialog } from "./workspace";
+import { BulkRotations } from "./bulk-rotations";
 import { EnrollmentDialog } from "./enrollment-dialog";
 import { ResetHistory } from "./reset-history";
 
@@ -60,6 +61,7 @@ export default function AccountManagementPage() {
   const [environmentFilter, setEnvironmentFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("");
   const [selection, setSelection] = useState<Set<number>>(() => new Set());
+  const [bulkResults, setBulkResults] = useState<{ id?: string }>();
   const [reviewKey, setReviewKey] = useState<string>();
   const [savingReview, setSavingReview] = useState(false);
   const [reviewError, setReviewError] = useState("");
@@ -181,6 +183,7 @@ export default function AccountManagementPage() {
             <Button size="sm" disabled={!selectedRows.length} onClick={() => { setReviewError(""); setReviewKey(crypto.randomUUID()); void shared.refetch(); }}>
               Review selection
             </Button>
+            <Button size="sm" variant="secondary" onClick={() => setBulkResults({})}>Bulk rotation results</Button>
             <span aria-live="polite" className="text-sm text-muted">{selectedRows.length} selected</span>
           </div>}
           {current.isPending && <p role="status">Loading deployments…</p>}
@@ -260,7 +263,7 @@ export default function AccountManagementPage() {
       ))}
       {sharedView && reviewKey && <Modal title="Review selected systems" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
         <div className="space-y-4">
-          <p className="text-sm text-muted">Save the reviewed scope for a bulk password change. Saving this request does not change passwords.</p>
+          <p className="text-sm text-muted">Confirm to queue a unique password change for each selected system. You can return to view the results.</p>
           {shared.isFetching && <p role="status" className="text-sm text-muted">Checking readiness…</p>}
           {shared.isError && <p role="alert" className="text-sm">Couldn’t refresh readiness. <Button size="sm" onClick={() => void shared.refetch()}>Retry</Button></p>}
           {selectedRows.length !== selection.size && <p role="alert" className="text-sm">Some selected systems are no longer available. Close this review and update your selection.</p>}
@@ -292,7 +295,9 @@ export default function AccountManagementPage() {
               );
               setReviewKey(undefined);
               setSelection(new Set());
-              setNotice(`Request ${result.id} saved for ${result.target_count} systems.`);
+              setNotice(`Rotation request accepted for ${result.target_count} systems.`);
+              setBulkResults({ id: result.id });
+              void cache.invalidateQueries({ queryKey: ["account-management", "bulk-requests"] });
             } catch (error) {
               setReviewError(firstError(error));
               void shared.refetch();
@@ -309,11 +314,12 @@ export default function AccountManagementPage() {
             {reviewError && <p role="alert" className="text-sm text-red-700">{reviewError}</p>}
             <Button type="submit" disabled={savingReview || shared.isFetching || shared.isError
               || !selectedRows.length || selectedRows.length !== selection.size || selectedRows.some((row) => row.shared_admin?.status !== "ready")}>
-              {savingReview ? "Saving…" : "Save rotation request"}
+              {savingReview ? "Saving…" : "Queue password changes"}
             </Button>
           </form>
         </div>
       </Modal>}
+      {bulkResults && me && <BulkRotations operatorId={me.id} initialId={bulkResults.id} onClose={() => setBulkResults(undefined)} />}
       {inSettings && connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}
         onEnrolled={(result) => {
           const access = result.reset_verified ? "Password resets enabled." : "Discovery only.";

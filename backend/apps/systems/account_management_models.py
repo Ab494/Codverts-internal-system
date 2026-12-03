@@ -119,3 +119,31 @@ class BulkRotationRequest(models.Model):
                 fields=["requester", "idempotency_key"], name="systems_unique_bulk_rotation_key",
             ),
         ]
+
+
+class BulkRotationTarget(models.Model):
+    class State(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        CHECKING = "checking", "Checking result"
+        CHANGED = "password_changed", "Password changed"
+        FAILED = "failed", "Failed"
+        UNAVAILABLE = "unavailable", "Unavailable"
+        UNCERTAIN = "needs_review", "Needs review"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    operation = models.ForeignKey(BulkRotationRequest, related_name="jobs", on_delete=models.PROTECT)
+    account = models.ForeignKey(ManagedDeploymentAccount, on_delete=models.PROTECT)
+    origin = models.URLField()
+    installation = models.CharField(max_length=80)
+    encrypted_password = models.TextField(editable=False)
+    state = models.CharField(max_length=24, choices=State.choices, default=State.QUEUED)
+    next_attempt_at = models.DateTimeField(null=True, db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["operation", "account"], name="systems_unique_bulk_target"),
+            models.UniqueConstraint(
+                fields=["account"], condition=models.Q(state__in=["queued", "checking", "needs_review"]),
+                name="systems_unique_active_bulk_target",
+            ),
+        ]

@@ -138,3 +138,21 @@ export async function saveBulkRotationRequest(deployments: number[], reason: str
     { deployments, reason, current_password: currentPassword, idempotency_key: key },
   )).data;
 }
+
+export async function fetchBulkRotations(page: number, signal?: AbortSignal) {
+  return (await apiClient.get<PaginatedResponse<{ id: string; reason: string; created_at: string }>>(
+    "/account-management/bulk-rotation-requests/", { params: { page }, signal },
+  )).data;
+}
+
+export async function fetchBulkRotation(id: string, signal?: AbortSignal) {
+  return (await apiClient.get<{ id: string; reason: string; results: {
+    id: string; state: string; origin: string; name: string;
+  }[] }>(`/account-management/bulk-rotation-requests/${id}/`, { signal })).data;
+}
+
+export async function revealBulkPassword(id: string, currentPassword: string) {
+  return (await apiClient.post<{ password: string }>(`/account-management/bulk-rotation-password/${id}/`, {
+    current_password: currentPassword,
+  })).data.password;
+}

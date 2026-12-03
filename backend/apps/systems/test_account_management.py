@@ -21,7 +21,7 @@ from apps.clients.models import Client
 
 from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management_models import (
-    AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
+    AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
 from .account_reset_dispatch import ResetConnectorClient, direct_reset_client, dispatch_reset
@@ -201,7 +201,8 @@ class AdminResetWorkflowTests(APITestCase):
             rotation = self.client.get(listing, {"shared_admin": True}).data["results"][0]["shared_admin"]
             self.assertEqual(rotation["status"], "not_configured")
 
-    def test_bulk_request_validates_scope_readiness_and_idempotency_without_dispatch(self):
+    @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
+    def test_bulk_request_validates_scope_and_reconciles_without_resending(self):
         self.client.force_authenticate(self.requester)
         url = reverse("account-management-bulk-rotation-requests")
         payload = {
@@ -234,6 +235,35 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertFalse(saved.requires_approval)
         self.assertFalse(AdminResetDispatch.objects.exists())
         self.assertEqual(AuditLog.objects.filter(model_label="systems.BulkRotationRequest").count(), 1)
+
+        from .bulk_rotation import process_next_target
+
+        job = saved.jobs.get()
+        connector = Mock(installation="first-pos")
+        connector.set_password.side_effect = DiscoveryError("Lost response")
+        connector.get_receipt.return_value = "password_changed"
+        with patch("apps.systems.account_reset_dispatch.direct_reset_client", return_value=connector):
+            self.assertTrue(process_next_target())
+            job.refresh_from_db()
+            self.assertEqual(job.state, BulkRotationTarget.State.CHECKING)
+            BulkRotationTarget.objects.filter(pk=job.pk).update(next_attempt_at=timezone.now())
+            self.assertTrue(process_next_target())
+        connector.set_password.assert_called_once()
+        connector.get_receipt.assert_called_once_with(job.pk)
+        job.refresh_from_db()
+        self.assertEqual(job.state, BulkRotationTarget.State.CHANGED)
+        self.assertNotIn(connector.set_password.call_args.args[2], job.encrypted_password)
+
+        endpoint = reverse("account-management-bulk-rotation-password", args=[job.pk])
+        payload = {"current_password": "fixture-request-password"}
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.post(endpoint, {"current_password": "fixture-outside-password"}, format="json").status_code, 404)
+        self.client.force_authenticate(self.requester)
+        reveal = self.client.post(endpoint, payload, format="json")
+        self.assertEqual(reveal.status_code, 200, reveal.data)
+        self.assertEqual(reveal.data["password"], connector.set_password.call_args.args[2])
+        self.assertIn("no-store", reveal["Cache-Control"])
+        self.assertTrue(AuditLog.objects.filter(object_repr="Bulk rotation password retrieved").exists())
 
     def test_shared_deployment_pages_include_environment_for_granted_deployments(self):
         environments = list(Deployment.Environment.values)

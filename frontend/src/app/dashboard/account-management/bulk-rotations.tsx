@@ -1,0 +1,110 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+import { Pagination } from "@/components/ui/pagination";
+import { fetchBulkRotation, fetchBulkRotations, revealBulkPassword } from "@/lib/account-management-api";
+import { firstError } from "@/lib/errors";
+import { formatDateTime } from "@/lib/format";
+
+const labels: Record<string, string> = {
+  queued: "Queued",
+  checking: "Checking result",
+  password_changed: "Password changed",
+  failed: "Password change failed",
+  unavailable: "Unavailable",
+  needs_review: "Needs review",
+};
+
+export function BulkRotations({ operatorId, initialId, onClose }: {
+  operatorId: number;
+  initialId?: string;
+  onClose: () => void;
+}) {
+  const [id, setId] = useState(initialId);
+  const [page, setPage] = useState(1);
+  const [revealId, setRevealId] = useState<string>();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [revealing, setRevealing] = useState(false);
+  const list = useQuery({
+    queryKey: ["account-management", "bulk-requests", operatorId, page],
+    queryFn: ({ signal }) => fetchBulkRotations(page, signal),
+    enabled: !id,
+    staleTime: 0,
+  });
+  const detail = useQuery({
+    queryKey: ["account-management", "bulk-request", operatorId, id],
+    queryFn: ({ signal }) => fetchBulkRotation(id!, signal),
+    enabled: !!id,
+    refetchInterval: ({ state }) => state.data?.results.some((row) => ["queued", "checking"].includes(row.state)) ? 3000 : false,
+  });
+  const query = id ? detail : list;
+  const results = detail.data?.results ?? [];
+  const changed = results.filter((row) => row.state === "password_changed").length;
+  const pending = results.filter((row) => ["queued", "checking"].includes(row.state)).length;
+
+  return <Modal title={id ? "Rotation results" : "Bulk rotation requests"} onClose={() => { if (!revealing) onClose(); }}>
+    <div className="space-y-3">
+      {query.isPending && <p role="status">Loading…</p>}
+      {query.isError && <p role="alert">Couldn’t load rotations. <Button size="sm" onClick={() => void query.refetch()}>Retry</Button></p>}
+      {!id && list.data && <>
+        {!list.data.results.length && <p>No bulk rotation requests yet.</p>}
+        <ul className="divide-y divide-line">
+          {list.data.results.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div><p>{row.reason}</p><p className="text-xs text-muted">{formatDateTime(row.created_at)}</p></div>
+            <Button size="sm" variant="secondary" onClick={() => setId(row.id)}>View results</Button>
+          </li>)}
+        </ul>
+        <Pagination page={page} count={list.data.count} hasNext={!!list.data.next} hasPrevious={!!list.data.previous}
+          noun="requests" onPageChange={setPage} />
+      </>}
+      {id && detail.data && <>
+        <Button size="sm" variant="secondary" disabled={revealing} onClick={() => {
+          setId(undefined); setRevealId(undefined); setPassword(""); setError("");
+        }}>Back to requests</Button>
+        <p>{detail.data.reason}</p>
+        <p role="status" className="text-sm text-muted">{changed} changed · {pending} pending · {results.length - changed - pending} with issues</p>
+        {!results.length && <p className="text-sm">No execution results are available for this request.</p>}
+        <ul className="max-h-80 divide-y divide-line overflow-y-auto">
+          {results.map((row) => <li key={row.id} className="space-y-2 py-3 text-sm">
+            <p className="font-medium">{row.name}</p>
+            <p className="break-all text-xs text-muted">{row.origin}</p>
+            <Badge tone={row.state === "password_changed" ? "success" : "neutral"}>{labels[row.state] ?? row.state}</Badge>
+            {row.state === "password_changed" && <Button size="sm" variant="secondary" className="ml-2" disabled={revealing} onClick={() => {
+              setRevealId(revealId === row.id ? undefined : row.id); setPassword(""); setError("");
+            }}>{revealId === row.id ? "Hide password" : "Retrieve password"}</Button>}
+            {revealId === row.id && (password ? <p className="break-all rounded border border-line p-2 font-mono">{password}</p> :
+              <form className="space-y-2" onSubmit={async (event) => {
+                event.preventDefault();
+                if (revealing) return;
+                const form = event.currentTarget;
+                const value = String(new FormData(form).get("current_password") ?? "");
+                form.reset();
+                setRevealing(true);
+                setError("");
+                try {
+                  setPassword(await revealBulkPassword(row.id, value));
+                } catch (failure) {
+                  setError(firstError(failure));
+                } finally {
+                  setRevealing(false);
+                }
+              }}>
+                <label className="block">Your Codverts Ops password
+                  <Input name="current_password" type="password" autoComplete="current-password" required maxLength={1024} />
+                </label>
+                {error && <p role="alert">{error}</p>}
+                <Button size="sm" type="submit" disabled={revealing}>Reveal password</Button>
+              </form>)}
+          </li>)}
+        </ul>
+      </>}
+    </div>
+  </Modal>;
+}
