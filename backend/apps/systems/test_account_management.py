@@ -265,6 +265,21 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertIn("no-store", reveal["Cache-Control"])
         self.assertTrue(AuditLog.objects.filter(object_repr="Bulk rotation password retrieved").exists())
 
+        detail_url = reverse("account-management-bulk-rotation-detail", args=[saved.pk])
+        report = self.client.get(detail_url)
+        self.assertEqual(report.status_code, 200, report.data)
+        self.assertEqual(report.data["reason"], saved.reason)
+        result = report.data["results"][0]
+        self.assertEqual(result["environment"], "production")
+        self.assertEqual(result["state"], BulkRotationTarget.State.CHANGED)
+        self.assertIsNotNone(result["completed_at"])
+        self.assertNotIn("encrypted_password", result)
+        self.assertNotIn(reveal.data["password"], str(report.data))
+        listing = self.client.get(reverse("account-management-list"), {"shared_admin": True})
+        self.assertEqual(listing.data["results"][0]["shared_admin"]["last_password_change"], result["completed_at"])
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+
     @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
     def test_bulk_worker_keeps_104_deployments_isolated_across_mixed_outcomes(self):
         from .bulk_rotation import process_next_target

@@ -146,8 +146,10 @@ export async function fetchBulkRotations(page: number, signal?: AbortSignal) {
 }
 
 export async function fetchBulkRotation(id: string, signal?: AbortSignal) {
-  return (await apiClient.get<{ id: string; reason: string; results: {
+  return (await apiClient.get<{ id: string; reason: string; operator: string; created_at: string; results: {
     id: string; state: string; origin: string; name: string;
+    environment: import("./systems-api").DeploymentEnvironment;
+    completed_at: string | null;
   }[] }>(`/account-management/bulk-rotation-requests/${id}/`, { signal })).data;
 }
 

@@ -9,6 +9,8 @@ import { Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
 import { fetchBulkRotation, fetchBulkRotations, revealBulkPassword } from "@/lib/account-management-api";
+import { downloadCsv } from "@/lib/export";
+import { deploymentEnvironments } from "@/lib/systems-api";
 import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
@@ -20,6 +22,10 @@ const labels: Record<string, string> = {
   unavailable: "Unavailable",
   needs_review: "Needs review",
 };
+
+function spreadsheetText(value: string) {
+  return /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(value) ? "'" + value : value;
+}
 
 export function BulkRotations({ operatorId, initialId, onClose }: {
   operatorId: number;
@@ -69,12 +75,30 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
           setId(undefined); setRevealId(undefined); setPassword(""); setError("");
         }}>Back to requests</Button>
         <p>{detail.data.reason}</p>
+        <p className="text-sm text-muted">{detail.data.operator} · {formatDateTime(detail.data.created_at)}</p>
+        {!!results.length && <Button size="sm" variant="secondary" onClick={() => {
+          const operation = detail.data;
+          if (!operation) return;
+          downloadCsv(`rotation-${operation.id}`, [
+            { header: "Request", value: () => operation.id },
+            { header: "Operator", value: () => spreadsheetText(operation.operator) },
+            { header: "Reason", value: () => spreadsheetText(operation.reason) },
+            { header: "Requested (UTC)", value: () => operation.created_at },
+            { header: "Deployment", value: (row) => spreadsheetText(row.name) },
+            { header: "Environment", value: (row) => deploymentEnvironments[row.environment] },
+            { header: "Address", value: (row) => spreadsheetText(row.origin) },
+            { header: "Outcome", value: (row) => labels[row.state] ?? row.state },
+            { header: "Result recorded (UTC)", value: (row) => row.completed_at ?? "" },
+            { header: "Session invalidation", value: (row) => row.state === "password_changed" ? "Not verified per deployment" : "" },
+          ], results);
+        }}>Download report</Button>}
         <p role="status" className="text-sm text-muted">{changed} changed · {pending} pending · {results.length - changed - pending} with issues</p>
         {!results.length && <p className="text-sm">No execution results are available for this request.</p>}
         <ul className="max-h-80 divide-y divide-line overflow-y-auto">
           {results.map((row) => <li key={row.id} className="space-y-2 py-3 text-sm">
             <p className="font-medium">{row.name}</p>
-            <p className="break-all text-xs text-muted">{row.origin}</p>
+            <p className="break-all text-xs text-muted">{deploymentEnvironments[row.environment]} · {row.origin}</p>
+            {row.completed_at && <p className="text-xs text-muted">{formatDateTime(row.completed_at)}</p>}
             <Badge tone={row.state === "password_changed" ? "success" : "neutral"}>{labels[row.state] ?? row.state}</Badge>
             {row.state === "password_changed" && <Button size="sm" variant="secondary" className="ml-2" disabled={revealing} onClick={() => {
               setRevealId(revealId === row.id ? undefined : row.id); setPassword(""); setError("");

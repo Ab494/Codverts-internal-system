@@ -409,6 +409,12 @@ def operator_deployments(user):
     ).filter(Q(can_request=True) | Q(can_approve=True))
 
 
+def bulk_outcome_times(job_ids):
+    return dict(AuditLog.objects.filter(
+        model_label="systems.BulkRotationTarget", object_id__in=job_ids, changes__has_key="outcome",
+    ).order_by().values("object_id").annotate(last_outcome=Max("created_at")).values_list("object_id", "last_outcome"))
+
+
 def shared_rotation_details(deployments, cutoff):
     from .account_reset_dispatch import direct_reset_client
 
@@ -426,6 +432,18 @@ def shared_rotation_details(deployments, cutoff):
             request__dispatch__installation_id=F("request__account__deployment__deploymentaccountdiscoverystate__installation_id"),
         ).order_by().values("request__account_id").annotate(last_change=Max("created_at"))
     }
+    bulk_jobs = dict(BulkRotationTarget.objects.filter(
+        state=BulkRotationTarget.State.CHANGED,
+        account_id__in=[account.pk for account in accounts.values() if account],
+        origin=F("account__deployment__environment_url"),
+        installation=F("account__deployment__deploymentaccountdiscoverystate__installation_id"),
+    ).annotate(audit_id=Cast("pk", output_field=CharField())).values_list("audit_id", "account_id"))
+    for audit_id, changed_at in bulk_outcome_times(bulk_jobs).items():
+        account_id = bulk_jobs[audit_id]
+        previous = successful_changes.get(account_id)
+        if previous is None or changed_at > previous:
+            successful_changes[account_id] = changed_at
+
     try:
         targets = configured_reset_deployments()
     except DiscoveryError:
@@ -631,14 +649,20 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         lookup = serializers.UUIDField().run_validation(operation_id)
         operation = get_object_or_404(BulkRotationRequest, pk=lookup, requester=request.user)
         deployments = operator_deployments(request.user).filter(can_request=True).values("pk")
-        jobs = operation.jobs.filter(account__deployment_id__in=deployments).select_related(
+        jobs = list(operation.jobs.filter(account__deployment_id__in=deployments).select_related(
             "account__deployment__system", "account__deployment__project", "account__deployment__client",
-        ).order_by("account__deployment_id")
+        ).order_by("account__deployment_id"))
+        outcome_times = bulk_outcome_times([str(job.pk) for job in jobs])
+        environments = {target["deployment"]: target["environment"] for target in operation.targets}
         return Response({
             "id": operation.pk,
             "reason": operation.reason,
+            "operator": operation.requester.full_name,
+            "created_at": operation.created_at,
             "results": [{
                 "id": job.pk, "state": job.state, "origin": job.origin,
+                "environment": environments.get(job.account.deployment_id, ""),
+                "completed_at": outcome_times.get(str(job.pk)),
                 "name": (job.account.deployment.project or job.account.deployment.system or job.account.deployment.client).name,
             } for job in jobs],
         })
