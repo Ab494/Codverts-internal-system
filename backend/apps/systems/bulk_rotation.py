@@ -84,7 +84,7 @@ def process_next_target():
         if submit:
             with transaction.atomic():
                 require_grant(target.operation.requester, deployment.pk, "request")
-                verify_target(target.account)
+                verify_target(target.account, check_connection=True)
                 if expired or not target.account.is_rotation_account:
                     raise ValidationError("The rotation target is no longer eligible.")
         if deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin:

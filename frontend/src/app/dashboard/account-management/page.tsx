@@ -69,6 +69,7 @@ export default function AccountManagementPage() {
   const [selected, setSelected] = useState<DeploymentAccess>();
   const [rotation, setRotation] = useState<{ deployment: DeploymentAccess; key: string }>();
   const [connecting, setConnecting] = useState<DeploymentAccess>();
+  const [needsAttention, setNeedsAttention] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [view, setView] = useState<"shared" | "all" | "history">("shared");
   const [notice, setNotice] = useState("");
@@ -78,8 +79,8 @@ export default function AccountManagementPage() {
   const sharedView = !inSettings && view === "shared";
   const showHistory = !inSettings && view === "history";
   const deployments = useQuery({
-    queryKey: ["account-management", "deployments", me?.id, page, query, sharedView],
-    queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView),
+    queryKey: ["account-management", "deployments", me?.id, page, query, sharedView, inSettings && needsAttention],
+    queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView, inSettings && needsAttention),
     enabled: !!access.data?.has_access && !selected && !showHistory && !sharedView,
   });
 
@@ -108,6 +109,7 @@ export default function AccountManagementPage() {
 
   function showSettings(open: boolean) {
     setSettingsOpen(open);
+    setNeedsAttention(false);
     setSearch("");
     setSelection(new Set());
     setPage(1);
@@ -167,6 +169,12 @@ export default function AccountManagementPage() {
             <Input type="search" aria-label="Search deployments" placeholder="Search deployments…" maxLength={150}
               className="max-w-xs" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); setSelection(new Set()); }} />
           </div>
+          {inSettings && <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={needsAttention} onChange={(event) => {
+              setNeedsAttention(event.target.checked); setPage(1);
+            }} />
+            Needs attention only
+          </label>}
           {sharedView && <div className="flex flex-wrap items-center gap-2">
             <Select className="max-w-xs" aria-label="Environment" value={environmentFilter} onChange={(event) => {
               setEnvironmentFilter(event.target.value); setPage(1); setSelection(new Set());
@@ -226,9 +234,13 @@ export default function AccountManagementPage() {
                         ? <Badge tone={deployment.shared_admin?.status === "ready" ? "success" : "neutral"}>
                             {readiness(deployment)}
                           </Badge>
-                        : <StatusBadge status={deployment.verification} />}</td>
+                        : inSettings && deployment.connection_check_failed
+                          ? <Badge tone="warning">Needs attention</Badge>
+                          : <StatusBadge status={deployment.verification} />}</td>
                       <td className="whitespace-nowrap p-3">
                         {sharedView ? formatDateTime(deployment.shared_admin?.last_password_change) : formatDateTime(deployment.last_verified_at)}
+                        {inSettings && deployment.connection_check_failed && deployment.last_connection_check &&
+                          <p className="text-xs text-muted">Check failed {formatDateTime(deployment.last_connection_check)}</p>}
                       </td>
                       <td className="p-3">
                         {inSettings ? (

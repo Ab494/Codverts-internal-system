@@ -14,6 +14,8 @@ export type DeploymentAccess = {
   can_enroll: boolean;
   installation_id: string | null;
   has_saved_connector: boolean;
+  last_connection_check: string | null;
+  connection_check_failed: boolean;
   shared_admin: {
     account: ManagedAccount | null;
     status: ManagedAccount["readiness"] | "unverified" | "permission_required";
@@ -75,9 +77,9 @@ export async function fetchVerificationOverview(signal?: AbortSignal) {
   )).data;
 }
 
-export async function fetchManagedDeployments(page: number, search: string, signal?: AbortSignal, sharedAdmin = false) {
+export async function fetchManagedDeployments(page: number, search: string, signal?: AbortSignal, sharedAdmin = false, needsAttention = false) {
   return (await apiClient.get<PaginatedResponse<DeploymentAccess>>("/account-management/", {
-    signal, params: { page, search: search || undefined, shared_admin: sharedAdmin || undefined },
+    signal, params: { page, search: search || undefined, shared_admin: sharedAdmin || undefined, needs_attention: needsAttention || undefined },
   })).data;
 }
 

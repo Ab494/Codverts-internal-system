@@ -73,3 +73,18 @@ results before attempting another change. Operators can reopen **Bulk
 rotation results** in Account Management and retrieve a confirmed password
 after confirming their identity. The existing Ops encryption key protects
 the generated passwords at rest. Keep the key separate from database backups.
+
+## Scheduled connection checks
+
+After applying systems migration 0016, schedule the following command every
+five minutes through the Ops scheduler. Run one instance at a time.
+
+```sh
+python manage.py check_account_connections --limit 25 --interval-minutes 20
+```
+
+The command checks the oldest due saved connections first, verifies their
+signed read and reset access, and refreshes eligible accounts. Adjust the
+batch limit and frequency to cover the fleet before discovery becomes stale.
+Technical administrators can filter **Needs attention only** in Integration
+settings and manually refresh a connection after fixing it.

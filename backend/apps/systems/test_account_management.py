@@ -545,6 +545,25 @@ class AdminResetWorkflowTests(APITestCase):
             self.assertEqual(refreshed.data, {"verified_accounts": 1, "reset_verified": False, "enrolled": True})
             self.assertNotIn(fields["secret"], str(refreshed.data))
 
+            DeploymentConnectorCredentials.objects.filter(deployment=deployment).update(last_checked_at=None)
+            discover.side_effect = DiscoveryError("Disposable connector offline")
+            call_command("check_account_connections")
+            connection = DeploymentConnectorCredentials.objects.get(deployment=deployment)
+            self.assertTrue(connection.check_failed)
+            self.assertIsNotNone(connection.last_checked_at)
+            attention = self.client.get(reverse("account-management-list"), {"needs_attention": True})
+            row = next(row for row in attention.data["results"] if row["id"] == deployment.pk)
+            self.assertTrue(row["connection_check_failed"])
+            self.assertNotIn(fields["secret"], str(attention.data))
+            self.client.force_authenticate(self.requester)
+            self.assertEqual(self.client.get(reverse("account-management-list"), {"needs_attention": True}).status_code, 403)
+            self.client.force_authenticate(self.outsider)
+            discover.side_effect = None
+            refreshed = self.client.post(refresh, {"current_password": fields["current_password"]}, format="json")
+            self.assertEqual(refreshed.status_code, 200)
+            connection.refresh_from_db()
+            self.assertFalse(connection.check_failed)
+
     def approved_operation(self):
         return AdminResetRequest.objects.create(
             account=self.account, requester=self.requester, idempotency_key=uuid4(), reason="Fixture",

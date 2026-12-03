@@ -77,6 +77,8 @@ class DeploymentAccountDiscoveryState(models.Model):
 class DeploymentConnectorCredentials(models.Model):
     deployment = models.OneToOneField("systems.Deployment", on_delete=models.CASCADE)
     encrypted_credentials = models.TextField(editable=False)
+    last_checked_at = models.DateTimeField(null=True)
+    check_failed = models.BooleanField(default=False, db_default=False)
 
 
 class AdminResetDispatch(models.Model):

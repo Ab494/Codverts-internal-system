@@ -1,9 +1,11 @@
 from uuid import uuid4
 
 from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
-from .account_connector_credentials import encrypt_enrollment
+from .account_connector_credentials import encrypt_enrollment, saved_connector_credentials
 from .account_discovery import DiscoveryClient, DiscoveryError, sync_accounts
 from .account_management_models import DeploymentConnectorCredentials
 from .account_reset_dispatch import ResetConnectorClient
@@ -39,6 +41,35 @@ def save_deployment_enrollment(deployment, *, actor, **values):
     with transaction.atomic():
         count = enroll_deployment(deployment, actor=actor, **values)
         DeploymentConnectorCredentials.objects.update_or_create(
-            deployment=deployment, defaults={"encrypted_credentials": encrypted_credentials},
+            deployment=deployment, defaults={
+                "encrypted_credentials": encrypted_credentials, "last_checked_at": timezone.now(), "check_failed": False,
+            },
         )
     return count
+
+
+@sensitive_variables()
+def verify_saved_connection(deployment, *, actor=None):
+    started = timezone.now()
+    entries = DeploymentConnectorCredentials.objects.filter(deployment=deployment)
+    token = entries.values_list("encrypted_credentials", flat=True).first()
+    if token is None:
+        raise DiscoveryError("Save a connection before refreshing it.")
+    current = entries.filter(encrypted_credentials=token).filter(
+        Q(last_checked_at__isnull=True) | Q(last_checked_at__lte=started),
+    )
+    try:
+        saved = saved_connector_credentials(deployment)
+        if saved is None:
+            raise DiscoveryError("The saved connection was removed.")
+        count = enroll_deployment(
+            deployment, actor=actor,
+            installation=saved["installation"], mount=saved["mount"],
+            key_id=saved["key_id"], secret=saved["secret"],
+            reset_key_id=saved["reset_key_id"], reset_secret=saved["reset_secret"],
+        )
+    except DiscoveryError:
+        current.update(last_checked_at=started, check_failed=True)
+        raise
+    current.update(last_checked_at=started, check_failed=False)
+    return count, bool(saved["reset_key_id"])
