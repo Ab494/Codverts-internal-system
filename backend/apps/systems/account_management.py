@@ -20,7 +20,7 @@ from apps.audit.models import AuditLog
 
 from .account_discovery import DiscoveryError
 from .account_management_models import (
-    AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget,
+    AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, ConnectionNotification,
     DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
@@ -491,6 +491,37 @@ def shared_rotation_details(deployments, cutoff):
 class AccountManagementViewSet(viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated]
     lookup_value_regex = r"[0-9]+"
+
+    def connection_alerts_for(self, user):
+        if not has_full_account_access(user):
+            raise PermissionDenied("Only platform administrators can view connection alerts.")
+        return ConnectionNotification.objects.filter(user=user)
+
+    @action(detail=False, url_path="connection-notifications")
+    def connection_notifications(self, request):
+        notifications = self.connection_alerts_for(request.user)
+        page = self.paginate_queryset(notifications.order_by("-created_at", "-pk"))
+        return self.get_paginated_response([{
+            "id": item.pk, "message": item.message, "failed": item.failed,
+            "created_at": item.created_at, "is_read": item.read_at is not None,
+        } for item in page])
+
+    @action(detail=False, url_path="connection-notifications/unread-count")
+    def connection_notification_count(self, request):
+        return Response({"count": self.connection_alerts_for(request.user).filter(read_at__isnull=True).count()})
+
+    @action(detail=False, methods=["post"], url_path=r"connection-notifications/(?P<notification_id>[0-9]{1,19})/read")
+    def read_connection_notification(self, request, notification_id=None):
+        if int(notification_id) > 2**63 - 1:
+            raise ValidationError("Invalid notification ID.")
+        item = get_object_or_404(self.connection_alerts_for(request.user), pk=notification_id)
+        ConnectionNotification.objects.filter(pk=item.pk, read_at__isnull=True).update(read_at=timezone.now())
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=["post"], url_path="connection-notifications/mark-all-read")
+    def read_all_connection_notifications(self, request):
+        self.connection_alerts_for(request.user).filter(read_at__isnull=True).update(read_at=timezone.now())
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, url_path="staff-access-history")
     def staff_access_history(self, request):

@@ -167,3 +167,24 @@ export async function revealBulkPassword(id: string, currentPassword: string) {
     current_password: currentPassword,
   })).data.password;
 }
+
+const connectionNotifications = "/account-management/connection-notifications/";
+
+export async function fetchConnectionNotifications(signal?: AbortSignal) {
+  const { data } = await apiClient.get<PaginatedResponse<{
+    id: number; message: string; failed: boolean; created_at: string; is_read: boolean;
+  }>>(connectionNotifications, { signal });
+  return data.results;
+}
+
+export async function fetchConnectionUnreadCount(signal?: AbortSignal) {
+  return (await apiClient.get<{ count: number }>(connectionNotifications + "unread-count/", { signal })).data.count;
+}
+
+export async function markConnectionNotificationRead(id: number) {
+  await apiClient.post(`${connectionNotifications}${id}/read/`);
+}
+
+export async function markAllConnectionNotificationsRead() {
+  await apiClient.post(connectionNotifications + "mark-all-read/");
+}

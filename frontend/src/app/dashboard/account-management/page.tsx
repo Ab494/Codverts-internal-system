@@ -1,6 +1,7 @@
 "use client";
 
-import { useDeferredValue, useState } from "react";
+import { Suspense, useDeferredValue, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Settings } from "lucide-react";
 
@@ -51,6 +52,17 @@ async function fetchSharedDeployments(search: string, signal: AbortSignal) {
 const pageSize = 20;
 
 export default function AccountManagementPage() {
+  return <Suspense fallback={<p className="p-4" role="status">Loading Account Management…</p>}>
+    <AccountManagementRoute />
+  </Suspense>;
+}
+
+function AccountManagementRoute() {
+  const params = useSearchParams();
+  return <AccountManagementWorkspace key={params.toString()} params={params} />;
+}
+
+function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, "get"> }) {
   const { data: me, isError: sessionError } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const access = useQuery({
     queryKey: operatorAccessKey(me?.id),
@@ -69,8 +81,10 @@ export default function AccountManagementPage() {
   const [selected, setSelected] = useState<DeploymentAccess>();
   const [rotation, setRotation] = useState<{ deployment: DeploymentAccess; key: string }>();
   const [connecting, setConnecting] = useState<DeploymentAccess>();
-  const [needsAttention, setNeedsAttention] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [attentionOverride, setNeedsAttention] = useState<boolean>();
+  const [settingsOverride, setSettingsOpen] = useState<boolean>();
+  const needsAttention = attentionOverride ?? params.get("attention") === "1";
+  const settingsOpen = settingsOverride ?? params.get("view") === "integration";
   const [view, setView] = useState<"shared" | "all" | "history">("shared");
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();

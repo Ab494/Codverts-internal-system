@@ -149,3 +149,15 @@ class BulkRotationTarget(models.Model):
                 name="systems_unique_active_bulk_target",
             ),
         ]
+
+
+class ConnectionNotification(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    deployment = models.ForeignKey("systems.Deployment", on_delete=models.CASCADE)
+    failed = models.BooleanField()
+    message = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["user", "read_at"])]

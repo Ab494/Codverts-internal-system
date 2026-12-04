@@ -5,6 +5,10 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 
+import {
+  fetchConnectionNotifications, fetchConnectionUnreadCount, fetchOperatorAccess, operatorAccessKey,
+  markAllConnectionNotificationsRead, markConnectionNotificationRead,
+} from "@/lib/account-management-api";
 import { formatDateTime } from "@/lib/format";
 import {
   fetchLeaveNotifications, fetchLeaveUnreadCount, markAllLeaveNotificationsRead, markLeaveNotificationRead,
@@ -41,21 +45,43 @@ export function NotificationBell({ accountId, showMeetings }: { accountId: numbe
     queryFn: fetchNotifications,
     enabled: open && showMeetings,
   });
-  const count = (leaveCount.data ?? 0) + (showMeetings ? meetingCount.data ?? 0 : 0);
+  const connectionAccess = useQuery({
+    queryKey: operatorAccessKey(accountId),
+    queryFn: ({ signal }) => fetchOperatorAccess(signal),
+  });
+  const showConnections = connectionAccess.data?.can_manage_connectors === true;
+  const connectionCount = useQuery({
+    queryKey: [...key, "connection", "count"],
+    queryFn: ({ signal }) => fetchConnectionUnreadCount(signal),
+    enabled: showConnections,
+    refetchInterval: 30_000,
+  });
+  const connections = useQuery({
+    queryKey: [...key, "connection", "list"],
+    queryFn: ({ signal }) => fetchConnectionNotifications(signal),
+    enabled: open && showConnections,
+  });
+  const count = (leaveCount.data ?? 0) + (showMeetings ? meetingCount.data ?? 0 : 0)
+    + (showConnections ? connectionCount.data ?? 0 : 0);
   const items = [
+    ...(showConnections ? (connections.data ?? []).map((item) => ({
+      ...item, source: "connection" as const, label: "Account Management",
+      href: item.failed ? "/dashboard/account-management?view=integration&attention=1" : "/dashboard/account-management?view=integration",
+    })) : []),
     ...(leave.data ?? []).map((item) => ({ ...item, source: "leave" as const, label: "Leave" })),
     ...(showMeetings ? (meetings.data ?? []).map((item) => ({
       ...item, source: "meeting" as const, label: item.kind_label,
       href: item.meeting ? `/dashboard/meetings/${item.meeting}` : "",
     })) : []),
   ].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  const loading = leave.isLoading || (showMeetings && meetings.isLoading);
-  const failed = leave.isError || (showMeetings && meetings.isError);
+  const loading = leave.isLoading || (showMeetings && meetings.isLoading) || (showConnections && connections.isLoading);
+  const failed = leave.isError || (showMeetings && meetings.isError) || (showConnections && connections.isError);
 
   const refresh = () => client.invalidateQueries({ queryKey: key });
   const read = useMutation({
-    mutationFn: async ({ id, source }: { id: number; source: "leave" | "meeting" }) => {
+    mutationFn: async ({ id, source }: { id: number; source: "leave" | "meeting" | "connection" }) => {
       if (source === "leave") await markLeaveNotificationRead(id);
+      else if (source === "connection") await markConnectionNotificationRead(id);
       else await markNotificationRead(id);
     },
     onSettled: refresh,
@@ -66,6 +92,7 @@ export function NotificationBell({ accountId, showMeetings }: { accountId: numbe
       const outcomes = await Promise.allSettled([
         markAllLeaveNotificationsRead(),
         ...(showMeetings ? [markAllNotificationsRead()] : []),
+        ...(showConnections ? [markAllConnectionNotificationsRead()] : []),
       ]);
       if (outcomes.some((item) => item.status === "rejected")) throw new Error("Couldn’t mark all notifications as read.");
     },

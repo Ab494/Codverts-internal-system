@@ -21,7 +21,7 @@ from apps.clients.models import Client
 
 from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management_models import (
-    AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
+    AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, ConnectionNotification, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
 from .account_reset_dispatch import ResetConnectorClient, direct_reset_client, dispatch_reset
@@ -551,6 +551,15 @@ class AdminResetWorkflowTests(APITestCase):
             connection = DeploymentConnectorCredentials.objects.get(deployment=deployment)
             self.assertTrue(connection.check_failed)
             self.assertIsNotNone(connection.last_checked_at)
+            alerts = ConnectionNotification.objects.filter(deployment=deployment)
+            self.assertEqual(list(alerts.values_list("user_id", "failed")), [(self.outsider.pk, True)])
+            DeploymentConnectorCredentials.objects.filter(deployment=deployment).update(last_checked_at=None)
+            call_command("check_account_connections")
+            self.assertEqual(alerts.count(), 1)
+            unread = reverse("account-management-connection-notification-count")
+            self.assertEqual(self.client.get(unread).data["count"], 1)
+            alert_list = reverse("account-management-connection-notifications")
+            self.assertNotIn(fields["secret"], str(self.client.get(alert_list).data))
             attention = self.client.get(reverse("account-management-list"), {"needs_attention": True})
             row = next(row for row in attention.data["results"] if row["id"] == deployment.pk)
             self.assertTrue(row["connection_check_failed"])
@@ -563,6 +572,18 @@ class AdminResetWorkflowTests(APITestCase):
             self.assertEqual(refreshed.status_code, 200)
             connection.refresh_from_db()
             self.assertFalse(connection.check_failed)
+            self.assertEqual(set(alerts.values_list("failed", flat=True)), {True, False})
+            self.assertEqual(self.client.get(unread).data["count"], 2)
+            alert_id = alerts.get(failed=True).pk
+            mark_read = reverse("account-management-read-connection-notification", args=[alert_id])
+            self.client.force_authenticate(self.requester)
+            self.assertEqual(self.client.get(alert_list).status_code, 403)
+            self.assertEqual(self.client.post(mark_read).status_code, 403)
+            self.client.force_authenticate(self.outsider)
+            self.assertEqual(self.client.post(mark_read).status_code, 204)
+            self.assertEqual(self.client.get(unread).data["count"], 1)
+            self.assertEqual(self.client.post(reverse("account-management-read-all-connection-notifications")).status_code, 204)
+            self.assertEqual(self.client.get(unread).data["count"], 0)
 
             revoke = reverse("account-management-revoke-connection", args=[deployment.pk])
             confirmation = {"current_password": fields["current_password"]}

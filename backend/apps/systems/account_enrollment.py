@@ -1,14 +1,18 @@
 from uuid import uuid4
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
+from apps.accounts.permissions import FULL_ACCESS_ROLES
+
 from .account_connector_credentials import encrypt_enrollment, saved_connector_credentials
 from .account_discovery import DiscoveryClient, DiscoveryError, sync_accounts
-from .account_management_models import DeploymentConnectorCredentials
+from .account_management_models import ConnectionNotification, DeploymentConnectorCredentials
 from .account_reset_dispatch import ResetConnectorClient
+from .models import Deployment
 
 
 @sensitive_variables("secret", "reset_secret")
@@ -40,11 +44,14 @@ def save_deployment_enrollment(deployment, *, actor, **values):
     encrypted_credentials = encrypt_enrollment(deployment, values)
     with transaction.atomic():
         count = enroll_deployment(deployment, actor=actor, **values)
+        previous = DeploymentConnectorCredentials.objects.select_for_update().filter(deployment=deployment).first()
         DeploymentConnectorCredentials.objects.update_or_create(
             deployment=deployment, defaults={
                 "encrypted_credentials": encrypted_credentials, "last_checked_at": timezone.now(), "check_failed": False,
             },
         )
+        if previous and previous.encrypted_credentials and previous.check_failed:
+            notify_connection_transition(deployment, failed=False)
     return count
 
 
@@ -69,7 +76,34 @@ def verify_saved_connection(deployment, *, actor=None):
             reset_key_id=saved["reset_key_id"], reset_secret=saved["reset_secret"], expected_token=token,
         )
     except DiscoveryError:
-        current.update(last_checked_at=started, check_failed=True)
+        record_connection_check(current, deployment, started, failed=True)
         raise
-    current.update(last_checked_at=started, check_failed=False)
+    record_connection_check(current, deployment, started, failed=False)
     return count, bool(saved["reset_key_id"])
+
+@transaction.atomic
+def record_connection_check(current, deployment, started, *, failed):
+    deployment = Deployment.objects.select_for_update().filter(pk=deployment.pk, status=Deployment.Status.ACTIVE).first()
+    if deployment is None:
+        return
+    connection = current.select_for_update().first()
+    if connection is None:
+        return
+    changed = connection.check_failed != failed
+    connection.last_checked_at = started
+    connection.check_failed = failed
+    connection.save(update_fields=["last_checked_at", "check_failed"])
+    if changed:
+        notify_connection_transition(deployment, failed=failed)
+
+
+def notify_connection_transition(deployment, *, failed):
+    name = (deployment.project or deployment.system or deployment.client).name
+    suffix = " needs connection attention." if failed else " connection verified again."
+    recipients = get_user_model().objects.filter(is_active=True).filter(
+        Q(is_superuser=True) | Q(roles__slug__in=FULL_ACCESS_ROLES),
+    ).order_by().values_list("pk", flat=True).distinct()
+    ConnectionNotification.objects.bulk_create([
+        ConnectionNotification(user_id=user_id, deployment=deployment, failed=failed, message=name[:200] + suffix)
+        for user_id in recipients
+    ])
