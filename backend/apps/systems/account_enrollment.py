@@ -83,7 +83,9 @@ def verify_saved_connection(deployment, *, actor=None):
 
 @transaction.atomic
 def record_connection_check(current, deployment, started, *, failed):
-    deployment = Deployment.objects.select_for_update().filter(pk=deployment.pk, status=Deployment.Status.ACTIVE).first()
+    deployment = Deployment.objects.select_for_update().filter(
+        pk=deployment.pk, status=Deployment.Status.ACTIVE,
+    ).order_by("pk").first()
     if deployment is None:
         return
     connection = current.select_for_update().first()
