@@ -68,9 +68,10 @@ python manage.py run_bulk_rotation_worker
 ```
 
 The worker processes one target at a time. It requests the signed receipt
-after a lost response and never resubmits the password. Review uncertain
-results before attempting another change. Operators can reopen **Bulk
-rotation results** in Account Management and retrieve a confirmed password
+after a lost response and never resubmits the password. For an uncertain
+result, open **Bulk rotation results**, select **Check result**, and confirm
+your Ops password. If there is still no confirmed receipt, the result stays
+in **Needs review**. Operators can reopen **Bulk rotation results** in Account Management and retrieve a confirmed password
 after confirming their identity. The existing Ops encryption key protects
 the generated passwords at rest. Keep the key separate from database backups.
 

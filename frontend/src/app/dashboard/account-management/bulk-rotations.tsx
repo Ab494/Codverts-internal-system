@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
-import { fetchBulkRotation, fetchBulkRotations, revealBulkPassword } from "@/lib/account-management-api";
+import { checkBulkRotationResult, fetchBulkRotation, fetchBulkRotations, revealBulkPassword } from "@/lib/account-management-api";
 import { downloadCsv } from "@/lib/export";
 import { deploymentEnvironments } from "@/lib/systems-api";
 import { firstError } from "@/lib/errors";
@@ -32,6 +32,8 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
   initialId?: string;
   onClose: () => void;
 }) {
+  const cache = useQueryClient();
+  const [checkMessage, setCheckMessage] = useState("");
   const [id, setId] = useState(initialId);
   const [page, setPage] = useState(1);
   const [revealId, setRevealId] = useState<string>();
@@ -72,7 +74,7 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
       </>}
       {id && detail.data && <>
         <Button size="sm" variant="secondary" disabled={revealing} onClick={() => {
-          setId(undefined); setRevealId(undefined); setPassword(""); setError("");
+          setId(undefined); setRevealId(undefined); setPassword(""); setError(""); setCheckMessage("");
         }}>Back to requests</Button>
         <p>{detail.data.reason}</p>
         <p className="text-sm text-muted">{detail.data.operator} · {formatDateTime(detail.data.created_at)}</p>
@@ -93,6 +95,7 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
           ], results);
         }}>Download report</Button>}
         <p role="status" className="text-sm text-muted">{changed} changed · {pending} pending · {results.length - changed - pending} with issues</p>
+        {checkMessage && <p role="status" className="text-sm">{checkMessage}</p>}
         {!results.length && <p className="text-sm">No execution results are available for this request.</p>}
         <ul className="max-h-80 divide-y divide-line overflow-y-auto">
           {results.map((row) => <li key={row.id} className="space-y-2 py-3 text-sm">
@@ -100,10 +103,12 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
             <p className="break-all text-xs text-muted">{deploymentEnvironments[row.environment]} · {row.origin}</p>
             {row.completed_at && <p className="text-xs text-muted">{formatDateTime(row.completed_at)}</p>}
             <Badge tone={row.state === "password_changed" ? "success" : "neutral"}>{labels[row.state] ?? row.state}</Badge>
-            {row.state === "password_changed" && <Button size="sm" variant="secondary" className="ml-2" disabled={revealing} onClick={() => {
-              setRevealId(revealId === row.id ? undefined : row.id); setPassword(""); setError("");
-            }}>{revealId === row.id ? "Hide password" : "Retrieve password"}</Button>}
-            {revealId === row.id && (password ? <p className="break-all rounded border border-line p-2 font-mono">{password}</p> :
+            {["password_changed", "needs_review"].includes(row.state) && <Button size="sm" variant="secondary" className="ml-2" disabled={revealing} onClick={() => {
+              setRevealId(revealId === row.id ? undefined : row.id); setPassword(""); setError(""); setCheckMessage("");
+            }}>{row.state === "needs_review"
+              ? revealId === row.id ? "Cancel check" : "Check result"
+              : revealId === row.id ? "Hide password" : "Retrieve password"}</Button>}
+            {revealId === row.id && ["password_changed", "needs_review"].includes(row.state) && (password ? <p className="break-all rounded border border-line p-2 font-mono">{password}</p> :
               <form className="space-y-2" onSubmit={async (event) => {
                 event.preventDefault();
                 if (revealing) return;
@@ -113,7 +118,17 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
                 setRevealing(true);
                 setError("");
                 try {
-                  setPassword(await revealBulkPassword(row.id, value));
+                  if (row.state === "needs_review") {
+                    const result = await checkBulkRotationResult(row.id, value);
+                    setCheckMessage(result.state === "needs_review"
+                      ? "The deployment still hasn’t confirmed this change. The request remains marked Needs review."
+                      : `Result confirmed: ${labels[result.state] ?? result.state}.`);
+                    setRevealId(undefined);
+                    await detail.refetch();
+                    void cache.invalidateQueries({ queryKey: ["account-management", "deployments"] });
+                  } else {
+                    setPassword(await revealBulkPassword(row.id, value));
+                  }
                 } catch (failure) {
                   setError(firstError(failure));
                 } finally {
@@ -124,7 +139,7 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
                   <Input name="current_password" type="password" autoComplete="current-password" required maxLength={1024} />
                 </label>
                 {error && <p role="alert">{error}</p>}
-                <Button size="sm" type="submit" disabled={revealing}>Reveal password</Button>
+                <Button size="sm" type="submit" disabled={revealing}>{row.state === "needs_review" ? "Check signed result" : "Reveal password"}</Button>
               </form>)}
           </li>)}
         </ul>

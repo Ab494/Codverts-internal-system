@@ -719,6 +719,30 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             } for job in jobs],
         })
 
+    @action(detail=False, methods=["post"], url_path=r"bulk-rotation-result/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/check")
+    @sensitive_variables()
+    def check_bulk_rotation_result(self, request, target_id=None):
+        from .bulk_rotation import reconcile_uncertain_target
+
+        serializer = PasswordConfirmation(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        confirm_password(request.user, serializer.validated_data["current_password"])
+        deployment_ids = operator_deployments(request.user).filter(can_request=True).values("pk")
+        target = get_object_or_404(
+            BulkRotationTarget.objects.select_related("account__deployment", "operation"),
+            pk=target_id, operation__requester=request.user, account__deployment_id__in=deployment_ids,
+        )
+        state = target.state
+        if state == BulkRotationTarget.State.UNCERTAIN:
+            state = reconcile_uncertain_target(target)
+            AuditLog.objects.create(
+                actor=request.user, action=AuditLog.Action.UPDATE,
+                model_label="systems.BulkRotationTarget", object_id=str(target.pk),
+                object_repr="Bulk rotation receipt checked",
+                changes={"operation_id": str(target.operation_id), "deployment_id": target.account.deployment_id, "state": state},
+            )
+        return Response({"state": state})
+
     @action(detail=False, methods=["post"], url_path=r"bulk-rotation-password/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     @sensitive_variables()
     @transaction.atomic

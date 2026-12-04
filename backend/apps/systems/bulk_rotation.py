@@ -50,9 +50,9 @@ def claim_target():
 
 
 @transaction.atomic
-def finish_target(target, lease, state):
+def finish_target(target, lease, state, *, expected_state="checking"):
     current = BulkRotationTarget.objects.select_for_update().get(pk=target.pk)
-    if current.state != "checking" or current.next_attempt_at != lease:
+    if current.state != expected_state or current.next_attempt_at != lease:
         return
     current.state = state
     current.next_attempt_at = timezone.now() + timedelta(seconds=30) if state == "checking" else None
@@ -71,7 +71,6 @@ def finish_target(target, lease, state):
 @sensitive_variables()
 def process_next_target():
     from .account_management import require_grant, verify_target
-    from .account_reset_dispatch import direct_reset_client
 
     claim = claim_target()
     if claim is None:
@@ -87,19 +86,13 @@ def process_next_target():
                 verify_target(target.account, check_connection=True)
                 if expired or not target.account.is_rotation_account:
                     raise ValidationError("The rotation target is no longer eligible.")
-        if deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin:
-            raise ValidationError("The deployment changed.")
-        client = direct_reset_client(deployment)
-        if client is None or client.installation != target.installation:
-            raise ValidationError("The connector identity changed.")
+        client = receipt_client(target)
         receipt = (
             client.set_password(target.pk, target.account.remote_id, decrypt(target.encrypted_password))
             if submit else client.get_receipt(target.pk)
         )
-        if receipt == "password_changed":
-            outcome = "password_changed"
-        elif receipt in {"password_rejected", "target_ineligible"}:
-            outcome = "failed"
+        if confirmed := receipt_outcome(receipt):
+            outcome = confirmed
         elif expired:
             outcome = "needs_review"
     except (PermissionDenied, ValidationError, SecretsUnavailable):
@@ -109,3 +102,34 @@ def process_next_target():
             outcome = "needs_review"
     finish_target(target, lease, outcome)
     return True
+
+
+def receipt_client(target):
+    from .account_reset_dispatch import direct_reset_client
+
+    deployment = target.account.deployment
+    if deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin:
+        raise ValidationError("The deployment changed.")
+    client = direct_reset_client(deployment)
+    if client is None or client.installation != target.installation:
+        raise ValidationError("The connector identity changed.")
+    return client
+
+
+def receipt_outcome(receipt):
+    if receipt == "password_changed":
+        return BulkRotationTarget.State.CHANGED
+    if receipt in {"password_rejected", "target_ineligible"}:
+        return BulkRotationTarget.State.FAILED
+    return None
+
+
+def reconcile_uncertain_target(target):
+    try:
+        outcome = receipt_outcome(receipt_client(target).get_receipt(target.pk))
+    except (DiscoveryError, ValidationError):
+        outcome = None
+    if outcome is not None:
+        finish_target(target, None, outcome, expected_state="needs_review")
+    target.refresh_from_db(fields=["state"])
+    return target.state

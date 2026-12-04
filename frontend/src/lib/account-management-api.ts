@@ -188,3 +188,9 @@ export async function markConnectionNotificationRead(id: number) {
 export async function markAllConnectionNotificationsRead() {
   await apiClient.post(connectionNotifications + "mark-all-read/");
 }
+
+export async function checkBulkRotationResult(id: string, currentPassword: string) {
+  return (await apiClient.post<{ state: string }>(`/account-management/bulk-rotation-result/${id}/check/`, {
+    current_password: currentPassword,
+  })).data;
+}

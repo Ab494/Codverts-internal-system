@@ -370,6 +370,29 @@ class AdminResetWorkflowTests(APITestCase):
         connectors[recovered].get_receipt.assert_called_once_with(jobs[recovered].pk)
         connectors[uncertain].get_receipt.assert_called_once_with(jobs[uncertain].pk)
 
+        target = jobs[uncertain]
+        check_url = reverse("account-management-check-bulk-rotation-result", args=[target.pk])
+        confirmation = {"current_password": "fixture-request-password"}
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.post(check_url, {"current_password": "fixture-outside-password"}, format="json").status_code, 404)
+        self.client.force_authenticate(self.requester)
+        with patch("apps.systems.account_reset_dispatch.direct_reset_client", return_value=connectors[uncertain]):
+            missing = self.client.post(check_url, confirmation, format="json")
+            self.assertEqual(missing.status_code, 200, missing.data)
+            self.assertEqual(missing.data["state"], BulkRotationTarget.State.UNCERTAIN)
+            connectors[uncertain].get_receipt.return_value = "password_changed"
+            recovered = self.client.post(check_url, confirmation, format="json")
+            self.assertEqual(recovered.status_code, 200, recovered.data)
+            self.assertEqual(recovered.data["state"], BulkRotationTarget.State.CHANGED)
+            self.assertEqual(self.client.post(check_url, confirmation, format="json").data, recovered.data)
+        target.refresh_from_db()
+        self.assertEqual(target.state, BulkRotationTarget.State.CHANGED)
+        self.assertEqual(connectors[uncertain].get_receipt.call_count, 3)
+        connectors[uncertain].set_password.assert_called_once()
+        self.assertEqual(AuditLog.objects.filter(
+            object_id=str(target.pk), object_repr="Bulk rotation receipt checked",
+        ).count(), 2)
+
     def test_shared_deployment_pages_include_environment_for_granted_deployments(self):
         environments = list(Deployment.Environment.values)
         deployments = Deployment.objects.bulk_create([
