@@ -14,7 +14,7 @@ from .account_reset_dispatch import ResetConnectorClient
 @sensitive_variables("secret", "reset_secret")
 def enroll_deployment(
     deployment, *, installation, key_id, secret, mount,
-    reset_key_id=None, reset_secret=None, check_only=False, actor=None, validate_only=False,
+    reset_key_id=None, reset_secret=None, check_only=False, actor=None, validate_only=False, expected_token=None,
 ):
     client = DiscoveryClient(deployment.environment_url, mount, installation, key_id, secret)
     writer = None
@@ -29,7 +29,7 @@ def enroll_deployment(
             raise DiscoveryError("The connector does not advertise direct password resets.")
         if writer.get_receipt(uuid4()) is not None:
             raise DiscoveryError("The connector returned a receipt for an unused verification operation ID.")
-    return sync_accounts(deployment, client, check_only=check_only, actor=actor)
+    return sync_accounts(deployment, client, check_only=check_only, actor=actor, expected_token=expected_token)
 
 
 @sensitive_variables()
@@ -53,7 +53,7 @@ def verify_saved_connection(deployment, *, actor=None):
     started = timezone.now()
     entries = DeploymentConnectorCredentials.objects.filter(deployment=deployment)
     token = entries.values_list("encrypted_credentials", flat=True).first()
-    if token is None:
+    if not token:
         raise DiscoveryError("Save a connection before refreshing it.")
     current = entries.filter(encrypted_credentials=token).filter(
         Q(last_checked_at__isnull=True) | Q(last_checked_at__lte=started),
@@ -66,7 +66,7 @@ def verify_saved_connection(deployment, *, actor=None):
             deployment, actor=actor,
             installation=saved["installation"], mount=saved["mount"],
             key_id=saved["key_id"], secret=saved["secret"],
-            reset_key_id=saved["reset_key_id"], reset_secret=saved["reset_secret"],
+            reset_key_id=saved["reset_key_id"], reset_secret=saved["reset_secret"], expected_token=token,
         )
     except DiscoveryError:
         current.update(last_checked_at=started, check_failed=True)

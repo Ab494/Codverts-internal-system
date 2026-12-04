@@ -234,12 +234,14 @@ export default function AccountManagementPage() {
                         ? <Badge tone={deployment.shared_admin?.status === "ready" ? "success" : "neutral"}>
                             {readiness(deployment)}
                           </Badge>
-                        : inSettings && deployment.connection_check_failed
+                        : inSettings && deployment.connection_revoked
+                          ? <Badge tone="neutral">Revoked</Badge>
+                          : inSettings && deployment.connection_check_failed
                           ? <Badge tone="warning">Needs attention</Badge>
                           : <StatusBadge status={deployment.verification} />}</td>
                       <td className="whitespace-nowrap p-3">
                         {sharedView ? formatDateTime(deployment.shared_admin?.last_password_change) : formatDateTime(deployment.last_verified_at)}
-                        {inSettings && deployment.connection_check_failed && deployment.last_connection_check &&
+                        {inSettings && deployment.connection_check_failed && !deployment.connection_revoked && deployment.last_connection_check &&
                           <p className="text-xs text-muted">Check failed {formatDateTime(deployment.last_connection_check)}</p>}
                       </td>
                       <td className="p-3">
@@ -338,6 +340,11 @@ export default function AccountManagementPage() {
       </Modal>}
       {bulkResults && me && <BulkRotations operatorId={me.id} initialId={bulkResults.id} onClose={() => setBulkResults(undefined)} />}
       {inSettings && connecting && <EnrollmentDialog deployment={connecting} onClose={() => setConnecting(undefined)}
+        onRevoked={() => {
+          setNotice(`${connecting.name} connection revoked.`);
+          setConnecting(undefined);
+          void cache.invalidateQueries({ queryKey: ["account-management"] });
+        }}
         onEnrolled={(result) => {
           const access = result.reset_verified ? "Password resets enabled." : "Discovery only.";
           setNotice(`${connecting.name} connected. ${result.verified_accounts} accounts verified. ${access}`);

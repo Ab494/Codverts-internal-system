@@ -585,7 +585,8 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "can_request": deployment.can_request, "can_approve": deployment.can_approve,
                 "can_enroll": can_manage_connector and deployment.status == Deployment.Status.ACTIVE and bool(deployment.environment_url),
                 "installation_id": binding.installation_id if can_manage_connector and last_verified else None,
-                "has_saved_connector": can_manage_connector and deployment.has_saved_connector,
+                "has_saved_connector": bool(connection and connection.encrypted_credentials),
+                "connection_revoked": bool(connection and not connection.encrypted_credentials),
                 "last_connection_check": connection.last_checked_at if connection else None,
                 "connection_check_failed": bool(connection and connection.check_failed),
                 "shared_admin": rotations.get(deployment.pk),
@@ -735,6 +736,30 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             "reset_verified": bool(values.get("reset_key_id")),
             "enrolled": not values["check_only"],
         })
+
+    @action(detail=True, methods=["post"], url_path="revoke-connection")
+    @sensitive_variables()
+    def revoke_connection(self, request, pk=None):
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can revoke a connection.")
+        serializer = PasswordConfirmation(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        confirm_password(request.user, serializer.validated_data["current_password"])
+        with transaction.atomic():
+            deployment = get_object_or_404(Deployment.objects.select_for_update(), pk=pk)
+            connection = get_object_or_404(DeploymentConnectorCredentials.objects.select_for_update(), deployment=deployment)
+            if not connection.encrypted_credentials:
+                return Response(status=status.HTTP_204_NO_CONTENT)
+            connection.encrypted_credentials = ""
+            connection.check_failed = True
+            connection.save(update_fields=["encrypted_credentials", "check_failed"])
+            AuditLog.objects.create(
+                actor=request.user, action=AuditLog.Action.UPDATE,
+                model_label="systems.DeploymentConnectorCredentials", object_id=str(connection.pk),
+                object_repr="Account connection revoked",
+                changes={"deployment_id": deployment.pk},
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=True, methods=["post"], url_path="refresh-connection")
     @sensitive_variables()

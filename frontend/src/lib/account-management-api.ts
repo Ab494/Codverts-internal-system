@@ -16,6 +16,7 @@ export type DeploymentAccess = {
   has_saved_connector: boolean;
   last_connection_check: string | null;
   connection_check_failed: boolean;
+  connection_revoked: boolean;
   shared_admin: {
     account: ManagedAccount | null;
     status: ManagedAccount["readiness"] | "unverified" | "permission_required";
@@ -100,6 +101,12 @@ export async function refreshManagedDeployment(deployment: number, currentPasswo
   return (await apiClient.post<EnrollmentResult>(`/account-management/${deployment}/refresh-connection/`, {
     current_password: currentPassword,
   })).data;
+}
+
+export async function revokeManagedDeployment(deployment: number, currentPassword: string) {
+  await apiClient.post(`/account-management/${deployment}/revoke-connection/`, {
+    current_password: currentPassword,
+  });
 }
 
 export async function fetchResetRequests(deployment: number, page: number, status: RequestStatus | "", signal?: AbortSignal) {

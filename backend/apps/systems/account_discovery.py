@@ -16,7 +16,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.audit.models import AuditLog
 
-from .account_management_models import DeploymentAccountDiscoveryState, ManagedDeploymentAccount
+from .account_management_models import DeploymentAccountDiscoveryState, DeploymentConnectorCredentials, ManagedDeploymentAccount
 from .models import Deployment
 
 
@@ -208,7 +208,8 @@ class DiscoveryClient:
         raise DiscoveryError("The connector exceeded the page limit.")
 
 
-def sync_accounts(deployment, connector, *, check_only=False, actor=None):
+@sensitive_variables("expected_token")
+def sync_accounts(deployment, connector, *, check_only=False, actor=None, expected_token=None):
     started_at = timezone.now()
     binding = DeploymentAccountDiscoveryState.objects.filter(deployment=deployment).first()
     if binding and (binding.environment_url != deployment.environment_url or binding.installation_id != connector.installation):
@@ -218,6 +219,10 @@ def sync_accounts(deployment, connector, *, check_only=False, actor=None):
         return len(observed)
     with transaction.atomic():
         current = Deployment.objects.select_for_update().get(pk=deployment.pk)
+        if expected_token is not None and not DeploymentConnectorCredentials.objects.filter(
+            deployment=current, encrypted_credentials=expected_token,
+        ).exists():
+            raise DiscoveryError("The saved connection changed during verification.")
         if current.environment_url != deployment.environment_url or current.status != Deployment.Status.ACTIVE:
             raise DiscoveryError("The deployment changed while discovery was running.")
         state, created = DeploymentAccountDiscoveryState.objects.get_or_create(

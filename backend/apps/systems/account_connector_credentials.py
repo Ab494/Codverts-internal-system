@@ -29,6 +29,8 @@ def saved_connector_credentials(deployment):
     ).first()
     if token is None:
         return None
+    if not token:
+        raise DiscoveryError("This deployment connection was revoked.")
     try:
         values = json.loads(decrypt(token))
     except (SecretsUnavailable, ValueError):

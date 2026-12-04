@@ -564,6 +564,33 @@ class AdminResetWorkflowTests(APITestCase):
             connection.refresh_from_db()
             self.assertFalse(connection.check_failed)
 
+            revoke = reverse("account-management-revoke-connection", args=[deployment.pk])
+            confirmation = {"current_password": fields["current_password"]}
+            self.client.force_authenticate(self.requester)
+            self.assertEqual(self.client.post(revoke, confirmation, format="json").status_code, 403)
+            self.client.force_authenticate(self.outsider)
+            self.assertEqual(self.client.post(revoke, confirmation, format="json").status_code, 204)
+            self.assertEqual(self.client.post(revoke, confirmation, format="json").status_code, 204)
+            connection.refresh_from_db()
+            self.assertEqual(connection.encrypted_credentials, "")
+            self.assertRaisesMessage(DiscoveryError, "revoked", direct_reset_client, deployment)
+            self.assertEqual(self.client.post(refresh, confirmation, format="json").status_code, 400)
+            self.assertEqual(AuditLog.objects.filter(object_repr="Account connection revoked").count(), 1)
+            discover.reset_mock()
+            with (
+                patch("apps.systems.management.commands.check_account_connections.close_old_connections"),
+                patch("apps.systems.management.commands.check_account_connections.sleep",
+                      side_effect=[None, KeyboardInterrupt]) as delay,
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                call_command("check_account_connections", deployment=deployment.pk, watch=True)
+            self.assertEqual(delay.call_count, 2)
+            discover.assert_not_called()
+            listing = self.client.get(reverse("account-management-list"), {"needs_attention": True})
+            revoked = next(row for row in listing.data["results"] if row["id"] == deployment.pk)
+            self.assertTrue(revoked["connection_revoked"])
+            self.assertFalse(revoked["has_saved_connector"])
+
     def approved_operation(self):
         return AdminResetRequest.objects.create(
             account=self.account, requester=self.requester, idempotency_key=uuid4(), reason="Fixture",

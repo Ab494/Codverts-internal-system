@@ -77,7 +77,9 @@ the generated passwords at rest. Keep the key separate from database backups.
 ## Scheduled connection checks
 
 After applying systems migration 0016, schedule the following command every
-five minutes through the Ops scheduler. Run one instance at a time.
+five minutes through the Ops scheduler, or run it as one supervised process
+with `--watch`. Use `--deployment <id>` to restrict a local check to one
+deployment. Run one scheduler instance at a time.
 
 ```sh
 python manage.py check_account_connections --limit 25 --interval-minutes 20
@@ -88,3 +90,8 @@ signed read and reset access, and refreshes eligible accounts. Adjust the
 batch limit and frequency to cover the fleet before discovery becomes stale.
 Technical administrators can filter **Needs attention only** in Integration
 settings and manually refresh a connection after fixing it.
+
+Technical administrators can use **Revoke connection** in **Connection
+settings** to remove the stored keys from Ops. To invalidate the keys at
+the remote system, rotate or remove them on the connector. Reconnect in
+Ops with the replacement keys when access should resume.

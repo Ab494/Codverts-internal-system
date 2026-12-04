@@ -5,17 +5,19 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
-import { enrollManagedDeployment, refreshManagedDeployment, type DeploymentAccess, type EnrollmentResult } from "@/lib/account-management-api";
+import { enrollManagedDeployment, refreshManagedDeployment, revokeManagedDeployment, type DeploymentAccess, type EnrollmentResult } from "@/lib/account-management-api";
 import { firstError } from "@/lib/errors";
 
-export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
+export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked }: {
   deployment: DeploymentAccess;
   onClose: () => void;
   onEnrolled: (result: EnrollmentResult) => void;
+  onRevoked: () => void;
 }) {
   const [editCredentials, setEditCredentials] = useState(!deployment.has_saved_connector);
+  const [revoking, setRevoking] = useState(false);
   const [verifyReset, setVerifyReset] = useState(false);
-  const [pending, setPending] = useState<"check" | "save">();
+  const [pending, setPending] = useState<"check" | "save" | "revoke">();
   const [preflight, setPreflight] = useState<EnrollmentResult>();
   const [error, setError] = useState("");
 
@@ -25,10 +27,15 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
     const button = (event.nativeEvent as SubmitEvent).submitter;
     const save = button instanceof HTMLButtonElement && button.value === "save";
     const fields = new FormData(event.currentTarget);
-    setPending(save || !editCredentials ? "save" : "check");
+    setPending(revoking ? "revoke" : save || !editCredentials ? "save" : "check");
     setError("");
     setPreflight(undefined);
     try {
+      if (revoking) {
+        await revokeManagedDeployment(deployment.id, String(fields.get("current_password") ?? ""));
+        onRevoked();
+        return;
+      }
       const result = editCredentials
         ? await enrollManagedDeployment(deployment.id, fields, !save)
         : await refreshManagedDeployment(deployment.id, String(fields.get("current_password") ?? ""));
@@ -48,6 +55,10 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
           <p className="font-semibold">{deployment.name}</p>
           <p className="break-all text-muted">{deployment.environment_url}</p>
         </div>
+        {revoking && <p className="text-sm text-muted">
+          This removes the saved keys from Codverts Ops and stops future account refreshes and password changes
+          through this connection. Reconnect the deployment with valid keys to resume.
+        </p>}
         <fieldset disabled={!!pending} className="space-y-3">
           {editCredentials && <>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -98,7 +109,12 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
           {preflight.reset_verified && " Password-reset access verified."}
         </p>}
         <div className="flex flex-wrap gap-2">
-          {editCredentials ? <>
+          {revoking ? <>
+            <Button type="submit" disabled={!!pending}>{pending ? "Revoking…" : "Confirm revocation"}</Button>
+            <Button type="button" variant="secondary" disabled={!!pending} onClick={() => {
+              setRevoking(false); setError("");
+            }}>Cancel</Button>
+          </> : editCredentials ? <>
             <Button type="submit" value="check" variant="secondary" disabled={!!pending}>
               {pending === "check" ? "Checking…" : "Check connection"}
             </Button>
@@ -113,6 +129,9 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled }: {
               setError("");
               setEditCredentials(true);
             }}>Replace credentials</Button>
+            <Button type="button" variant="secondary" disabled={!!pending} onClick={() => {
+              setError(""); setRevoking(true);
+            }}>Revoke connection</Button>
           </>}
         </div>
       </form>
