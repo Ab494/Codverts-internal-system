@@ -112,8 +112,9 @@ using `SECRETS_ENCRYPTION_KEY`. Retrieval requires the requester to still
 have reset permission and confirm their Ops password. Access is audited,
 and retrieval is blocked if the deployment binding changes, the connection
 is revoked, or a newer change supersedes the result. Keep the encryption
-key separate from database backups. This is the existing Ops storage
-mechanism. Approval against an organizational vault requirement is pending.
+key separate from database backups. Codverts Ops is the approved store for
+generated rotation passwords. Item 3, credential storage and reporting,
+is finished.
 
 A signed password-change receipt confirms the change. Bulk results and CSV
 reports label session sign-out as not measured for each successful rotation.
