@@ -194,3 +194,9 @@ export async function checkBulkRotationResult(id: string, currentPassword: strin
     current_password: currentPassword,
   })).data;
 }
+
+export async function retryBulkRotationResult(id: string, currentPassword: string) {
+  return (await apiClient.post<{ id: string }>(`/account-management/bulk-rotation-result/${id}/retry/`, {
+    current_password: currentPassword,
+  })).data;
+}

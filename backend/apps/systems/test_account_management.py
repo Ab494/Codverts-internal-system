@@ -370,6 +370,21 @@ class AdminResetWorkflowTests(APITestCase):
         connectors[recovered].get_receipt.assert_called_once_with(jobs[recovered].pk)
         connectors[uncertain].get_receipt.assert_called_once_with(jobs[uncertain].pk)
 
+        retry = reverse("account-management-retry-bulk-rotation-result", args=[jobs[rejected].pk])
+        confirmation = {"current_password": "fixture-request-password"}
+        with patch("apps.systems.account_reset_dispatch.direct_reset_client", return_value=connectors[rejected]):
+            self.assertEqual(self.client.post(reverse(
+                "account-management-retry-bulk-rotation-result", args=[jobs[uncertain].pk],
+            ), confirmation, format="json").status_code, 400)
+            created = self.client.post(retry, confirmation, format="json")
+            self.assertEqual(created.status_code, 201, created.data)
+            self.assertEqual(self.client.post(retry, confirmation, format="json").data, created.data)
+        retry_job = BulkRotationRequest.objects.get(pk=created.data["id"]).jobs.get()
+        self.assertEqual(retry_job.state, BulkRotationTarget.State.QUEUED)
+        self.assertNotEqual(retry_job.pk, jobs[rejected].pk)
+        self.assertEqual(retry_job.account_id, jobs[rejected].account_id)
+        connectors[rejected].set_password.assert_called_once()
+
         target = jobs[uncertain]
         check_url = reverse("account-management-check-bulk-rotation-result", args=[target.pk])
         confirmation = {"current_password": "fixture-request-password"}

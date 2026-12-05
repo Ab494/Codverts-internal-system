@@ -1,4 +1,5 @@
 from datetime import timedelta
+from uuid import NAMESPACE_URL, uuid5
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
@@ -742,6 +743,62 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 changes={"operation_id": str(target.operation_id), "deployment_id": target.account.deployment_id, "state": state},
             )
         return Response({"state": state})
+
+    @action(detail=False, methods=["post"], url_path=r"bulk-rotation-result/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/retry")
+    @sensitive_variables()
+    def retry_bulk_rotation_result(self, request, target_id=None):
+        from .bulk_rotation import queue_targets, receipt_client
+
+        serializer = PasswordConfirmation(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        confirm_password(request.user, serializer.validated_data["current_password"])
+        target = get_object_or_404(
+            BulkRotationTarget.objects.select_related("operation"),
+            pk=target_id, operation__requester=request.user,
+        )
+        key = uuid5(NAMESPACE_URL, f"codverts:bulk-rotation-retry:{target.pk}")
+        with transaction.atomic():
+            account = ManagedDeploymentAccount.objects.select_for_update().get(pk=target.account_id)
+            require_grant(request.user, account.deployment_id, "request")
+            existing = BulkRotationRequest.objects.filter(requester=request.user, idempotency_key=key).first()
+            if existing:
+                return Response({"id": existing.pk})
+            if target.state not in {BulkRotationTarget.State.FAILED, BulkRotationTarget.State.UNAVAILABLE}:
+                raise ValidationError("Only failed or unavailable rotations can be retried.")
+            if BulkRotationTarget.objects.filter(
+                account=account, operation__created_at__gt=target.operation.created_at,
+            ).exists() or AdminResetRequest.objects.filter(
+                account=account, created_at__gt=target.operation.created_at,
+            ).exists():
+                raise ValidationError("This account has a newer password change request. Open its latest result.")
+            verify_target(account, check_connection=True)
+            if not account.is_rotation_account:
+                raise ValidationError("This account is no longer verified as the shared super-admin.")
+            if not DeploymentAccountDiscoveryState.objects.filter(
+                deployment_id=account.deployment_id, installation_id=target.installation,
+                environment_url=target.origin,
+            ).exists():
+                raise ValidationError("The deployment connection has changed. Review the current deployment first.")
+            try:
+                receipt_client(target)
+            except DiscoveryError:
+                raise DirectResetUnavailable() from None
+            deployment = account.deployment
+            retry = BulkRotationRequest.objects.create(
+                requester=request.user, idempotency_key=key, reason=target.operation.reason,
+                targets=[{
+                    "deployment": deployment.pk, "account": account.pk, "environment": deployment.environment,
+                    "origin": target.origin, "installation": target.installation,
+                }], requires_approval=False,
+            )
+            queue_targets(retry)
+            AuditLog.objects.create(
+                actor=request.user, action=AuditLog.Action.CREATE,
+                model_label="systems.BulkRotationRequest", object_id=str(retry.pk),
+                object_repr="Bulk password rotation retried",
+                changes={"original_target": str(target.pk), "deployment_ids": [deployment.pk]},
+            )
+        return Response({"id": retry.pk}, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=["post"], url_path=r"bulk-rotation-password/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     @sensitive_variables()
