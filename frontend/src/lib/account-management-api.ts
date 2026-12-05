@@ -159,6 +159,7 @@ export async function fetchBulkRotation(id: string, signal?: AbortSignal) {
     id: string; state: string; origin: string; name: string;
     environment: import("./systems-api").DeploymentEnvironment;
     completed_at: string | null;
+    session_verification: "not_measured" | "not_applicable";
   }[] }>(`/account-management/bulk-rotation-requests/${id}/`, { signal })).data;
 }
 

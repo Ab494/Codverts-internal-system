@@ -273,10 +273,24 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(result["environment"], "production")
         self.assertEqual(result["state"], BulkRotationTarget.State.CHANGED)
         self.assertIsNotNone(result["completed_at"])
+        self.assertEqual(result["session_verification"], "not_measured")
         self.assertNotIn("encrypted_password", result)
         self.assertNotIn(reveal.data["password"], str(report.data))
         listing = self.client.get(reverse("account-management-list"), {"shared_admin": True})
         self.assertEqual(listing.data["results"][0]["shared_admin"]["last_password_change"], result["completed_at"])
+        binding = DeploymentAccountDiscoveryState.objects.filter(deployment=self.deployment)
+        binding.update(installation_id="replacement-pos")
+        self.assertEqual(self.client.post(endpoint, payload, format="json").status_code, 403)
+        binding.update(installation_id="first-pos")
+        later = BulkRotationRequest.objects.create(
+            requester=self.requester, idempotency_key=uuid4(), reason="Superseding rotation",
+            targets=saved.targets, requires_approval=False,
+        )
+        BulkRotationTarget.objects.create(
+            operation=later, account=self.account, origin=job.origin, installation=job.installation,
+            encrypted_password="placeholder",
+        )
+        self.assertEqual(self.client.post(endpoint, payload, format="json").status_code, 400)
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(detail_url).status_code, 404)
 

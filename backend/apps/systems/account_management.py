@@ -21,7 +21,7 @@ from apps.audit.models import AuditLog
 
 from .account_discovery import DiscoveryError
 from .account_management_models import (
-    AdminResetAuthenticationLimit, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, ConnectionNotification,
+    AdminResetAuthenticationLimit, AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, ConnectionNotification,
     DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
@@ -716,6 +716,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "id": job.pk, "state": job.state, "origin": job.origin,
                 "environment": environments.get(job.account.deployment_id, ""),
                 "completed_at": outcome_times.get(str(job.pk)),
+                "session_verification": "not_measured" if job.state == BulkRotationTarget.State.CHANGED else "not_applicable",
                 "name": (job.account.deployment.project or job.account.deployment.system or job.account.deployment.client).name,
             } for job in jobs],
         })
@@ -814,10 +815,29 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             BulkRotationTarget.objects.select_related("account__deployment"), pk=lookup,
             operation__requester=request.user, state=BulkRotationTarget.State.CHANGED,
         )
-        deployment = target.account.deployment
+        account = ManagedDeploymentAccount.objects.select_for_update().get(pk=target.account_id)
+        deployment = account.deployment
         require_grant(request.user, deployment.pk, "request")
-        if deployment.environment_url != target.origin:
-            raise PermissionDenied("The deployment address has changed.")
+        if (
+            deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin
+            or not DeploymentAccountDiscoveryState.objects.filter(
+                deployment=deployment, environment_url=target.origin, installation_id=target.installation,
+            ).exists()
+            or DeploymentConnectorCredentials.objects.filter(deployment=deployment, encrypted_credentials="").exists()
+        ):
+            raise PermissionDenied("The deployment connection has changed or is unavailable.")
+        created_at = target.operation.created_at
+        newer_bulk = BulkRotationTarget.objects.filter(
+            account=account, operation__created_at__gt=created_at,
+            state__in=["queued", "checking", "needs_review", "password_changed"],
+        ).exists()
+        newer_individual = AdminResetDispatch.objects.filter(
+            request__account=account, request__created_at__gt=created_at,
+            remote_status__in=["scheduled", "direct_pending", "queued", "processing", "receipt_pending",
+                               "needs_review", "link_sent", "password_changed"],
+        ).exists()
+        if newer_bulk or newer_individual:
+            raise ValidationError("A newer password change exists. Open the latest result for this deployment.")
         password = decrypt(target.encrypted_password)
         AuditLog.objects.create(
             actor=request.user, action=AuditLog.Action.UPDATE, model_label="systems.BulkRotationTarget",

@@ -98,7 +98,7 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
             { header: "Address", value: (row) => spreadsheetText(row.origin) },
             { header: "Outcome", value: (row) => labels[row.state] ?? row.state },
             { header: "Result recorded (UTC)", value: (row) => row.completed_at ?? "" },
-            { header: "Session invalidation", value: (row) => row.state === "password_changed" ? "Not verified per deployment" : "" },
+            { header: "Session invalidation", value: (row) => row.session_verification === "not_measured" ? "Not measured by this rotation" : "" },
           ], results);
         }}>Download report</Button>}
         <p role="status" className="text-sm text-muted">{changed} changed · {pending} pending · {results.length - changed - pending} with issues</p>
@@ -108,6 +108,7 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
           {results.map((row) => <li key={row.id} className="space-y-2 py-3 text-sm">
             <p className="font-medium">{row.name}</p>
             <p className="break-all text-xs text-muted">{deploymentEnvironments[row.environment]} · {row.origin}</p>
+            {row.session_verification === "not_measured" && <p className="text-xs text-muted">Session sign-out was not measured by this rotation.</p>}
             {row.completed_at && <p className="text-xs text-muted">{formatDateTime(row.completed_at)}</p>}
             <Badge tone={row.state === "password_changed" ? "success" : "neutral"}>{labels[row.state] ?? row.state}</Badge>
             {resultActions[row.state] && <Button size="sm" variant="secondary" className="ml-2" disabled={revealing} onClick={() => {

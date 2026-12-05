@@ -103,3 +103,18 @@ Technical administrators can use **Revoke connection** in **Connection
 settings** to remove the stored keys from Ops. To invalidate the keys at
 the remote system, rotate or remove them on the connector. Reconnect in
 Ops with the replacement keys when access should resume.
+
+
+## Credential storage and report evidence
+
+Ops stores generated rotation passwords as Fernet ciphertext in PostgreSQL
+using `SECRETS_ENCRYPTION_KEY`. Retrieval requires the requester to still
+have reset permission and confirm their Ops password. Access is audited,
+and retrieval is blocked if the deployment binding changes, the connection
+is revoked, or a newer change supersedes the result. Keep the encryption
+key separate from database backups. This is the existing Ops storage
+mechanism. Approval against an organizational vault requirement is pending.
+
+A signed password-change receipt confirms the change. Bulk results and CSV
+reports label session sign-out as not measured for each successful rotation.
+The hosted HMS session test is separate evidence documented above.
