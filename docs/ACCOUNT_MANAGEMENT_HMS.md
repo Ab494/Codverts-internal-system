@@ -119,3 +119,13 @@ is finished.
 A signed password-change receipt confirms the change. Bulk results and CSV
 reports label session sign-out as not measured for each successful rotation.
 The hosted HMS session test is separate evidence documented above.
+
+## Fleet browser verification
+
+The Account Management browser check passed in headless Chrome with 105
+simulated deployments served across six API pages. Select all included
+103 ready deployments and excluded two that needed verification. Selection
+persisted on the last page, review showed all 103, and changing the
+environment filter cleared the selection. At 390 pixels wide, the review
+dialog stayed within the viewport and the page had no horizontal overflow.
+The check made no write requests. Hosted fleet testing remains pending.
