@@ -42,8 +42,11 @@ The hosted HMS Django session check passed on 5 December 2026. A signed
 reset of disposable account 241 invalidated its existing authenticated
 session, preserved an unrelated test user's session, and replaced the
 disposable password. The test used Django's in-process client on the HMS
-host and rolled back its database changes. Separate admin token revocation
-and the public browser session path remain unverified.
+host and rolled back its database changes. Hosted HMS reports Django REST
+Framework session and basic authentication. No separate administrator
+token issuer was found in the installed apps or application source, so token
+revocation is not applicable to this deployment. The public browser
+session path was outside the in-process verification.
 
 ## Recovery
 
