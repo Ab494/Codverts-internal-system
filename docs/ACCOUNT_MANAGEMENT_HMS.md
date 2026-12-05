@@ -36,10 +36,14 @@ Confirm the hostname and account ID before selecting **Reset password**.
 Enter credentials only in the password dialog.
 
 Verify the Ops audit outcome against the signed HMS receipt. Test the new
-password and rejection of the previous one in fresh browser sessions. Before
-repeating the workflow on another deployment, also verify that an existing
-authenticated session opened before the reset loses access afterward. That
-session check was not performed on hosted HMS.
+password and rejection of the previous one in fresh browser sessions.
+
+The hosted HMS Django session check passed on 5 December 2026. A signed
+reset of disposable account 241 invalidated its existing authenticated
+session, preserved an unrelated test user's session, and replaced the
+disposable password. The test used Django's in-process client on the HMS
+host and rolled back its database changes. Separate admin token revocation
+and the public browser session path remain unverified.
 
 ## Recovery
 
