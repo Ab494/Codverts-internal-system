@@ -339,3 +339,15 @@ saved credentials. Reconnect and disconnect require confirmation with your Ops
 password. **Advanced settings** at the bottom retains the manual form for
 technical administrators. A failed verification keeps the existing connection
 and allows another attempt until the code expires.
+
+Technical administrators can also issue codes from **Connection settings →
+Advanced settings**. Enter the connector values from the release secret store,
+confirm your Ops password, and choose **Generate connection code**. Copy the
+code from the confirmation and share it through an approved private channel.
+Issuing a code leaves the saved connection unchanged. Installations that
+already work continue using their saved credentials.
+
+The verification timer checks every five minutes for saved connections due for
+a check. It updates account discovery and the last verification time, reports
+failures to technical administrators, and removes expired enrollment codes.
+The timer must run on the Ops host for background checks to occur.

@@ -23,10 +23,10 @@ python build_legacy_wheel.py --output-dir /tmp/codverts-legacy-wheel
 ```
 
 In the isolated application's existing Django 4.1.5 virtual environment, install
-the exact local wheel and check its dependencies. For connector version 0.1.3:
+the exact local wheel and check its dependencies. For connector version 0.1.4:
 
 ```sh
-python -m pip install --no-index /tmp/codverts-legacy-wheel/codverts_django_connector-0.1.3+legacy.django415-py3-none-any.whl
+python -m pip install --no-index /tmp/codverts-legacy-wheel/codverts_django_connector-0.1.4+legacy.django415-py3-none-any.whl
 python -m pip check
 ```
 
@@ -62,3 +62,64 @@ Apply connector migration `0002_adminresetoperation`. In the isolated test deplo
 `POST v1/operations` accepts an approved operation UUID, action `send_admin_reset`, and opaque `account_id`. Append the lowercase SHA-256 hex digest of the exact JSON body to the signed message as an eighth newline-separated element. Reusing a UUID with the same target returns the old receipt. Reusing it for another target fails. `GET v1/operations/{id}` uses the write credential and the ordinary GET signature. Every attempt uses a fresh nonce.
 
 The worker rechecks account eligibility before mail delivery, expires queued operations after five minutes, and never reclaims an abandoned send. An uncertain SMTP outcome is reported for review. The `link_sent` receipt means the mail backend accepted the message. It does not attest inbox delivery or a password change. Disabling reset operations stops new submissions and processing.
+
+
+## Automatic registration for a new installation
+
+Register the system and deployment in Ops first. Keep the exact public HTTPS
+origin in Systems Registry. A technical administrator opens the unconnected
+deployment's **Connection settings → Installer token**, confirms their Ops
+password, and generates a token. Tokens expire after 15 minutes, are single-use,
+and are tied to that deployment and origin. Account discovery is the default.
+Authorize password reset access only for a deployment with an approved
+rotation account and protected recovery account.
+
+During installation, generate a new private connector configuration on the
+connector host. Run preparation as the dedicated site user and keep the file
+outside the web root. The command preserves existing configuration files.
+
+```sh
+python manage.py register_codverts_connector DEPLOYMENT_ID   --prepare /private/path/codverts-connector.json
+```
+
+Load the JSON as part of the connector settings under the site's existing
+secret-loading mechanism. For example, a Django settings module can load the
+private path supplied by the release:
+
+```python
+import json
+import os
+from pathlib import Path
+
+CODVERTS_CONNECTOR = {
+    **json.loads(Path(os.environ["CODVERTS_CONNECTOR_CONFIG"]).read_text()),
+    "adapter": "accounts.connector_adapter.MurifeAccountAdapter",
+}
+```
+
+Use the site's approved adapter and scope settings. Mount the connector at
+`/connect`, install its migrations, and deploy the application before registering. When both the installation and token authorize password
+reset access, add `--enable-password-changes` to the preparation command to
+generate a second, distinct key. Validate that the unsigned health request
+over HTTPS returns 401.
+
+Run this from the installed connector so it reads the effective Django
+settings. It sends the installer token and generated credentials directly to
+the trusted Ops instance over verified HTTPS. The token is entered in a hidden
+prompt. For a release pipeline, inject it through a private `--token-file`
+and remove that file after registration. Keep tokens and request bodies out
+of proxy and pipeline logs. Configure both applications to recognize HTTPS
+only through a trusted reverse proxy that strips incoming forwarding headers.
+
+```sh
+python manage.py register_codverts_connector DEPLOYMENT_ID   --ops-origin https://ops.example.org
+```
+
+Ops uses the registered deployment URL for its signed HTTPS verification and
+discovery. It stores credentials only after those checks succeed and reports
+whether it found the shared administrator. A failed check leaves the token
+valid until expiry. If the response is lost, check the deployment status in
+Ops before retrying. Existing connections keep their current credentials and
+use **Check connection** or the manual reconnect flow. This command provisions
+and registers Django connectors. Other connectors keep the manual fallback
+until they implement the same registration API.

@@ -7,11 +7,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
-import { connectManagedDeployment, enrollManagedDeployment, fetchConnectionSummary, refreshManagedDeployment, revokeManagedDeployment, type DeploymentAccess, type EnrollmentResult } from "@/lib/account-management-api";
+import { connectManagedDeployment, enrollManagedDeployment, fetchConnectionSummary, issueConnectorInstallerToken, issueManagedConnectionCode, refreshManagedDeployment, revokeManagedDeployment, type DeploymentAccess, type EnrollmentResult } from "@/lib/account-management-api";
 import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
-type Mode = "overview" | "connect" | "advanced" | "check" | "disconnect";
+type Mode = "overview" | "connect" | "advanced" | "check" | "disconnect" | "installer";
 
 export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, onCheckFailed, checkOnly = false }: {
   deployment: DeploymentAccess;
@@ -25,8 +25,10 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
   const saved = deployment.has_saved_connector;
   const [mode, setMode] = useState<Mode>(checkOnly ? "check" : saved ? "overview" : "connect");
   const [verifyReset, setVerifyReset] = useState(false);
-  const [pending, setPending] = useState<"check" | "save" | "disconnect">();
+  const [pending, setPending] = useState<"check" | "save" | "disconnect" | "issue">();
   const [preflight, setPreflight] = useState<EnrollmentResult>();
+  const [issued, setIssued] = useState<{ code: string; expires_at: string }>();
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
@@ -40,6 +42,8 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
     setError("");
     setPreflight(undefined);
     setVerifyReset(false);
+    setIssued(undefined);
+    setCopied(false);
     setMode(next);
   }
 
@@ -48,17 +52,24 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
     if (pending) return;
     const button = (event.nativeEvent as SubmitEvent).submitter;
     const save = button instanceof HTMLButtonElement && button.value === "save";
+    const issue = mode === "advanced" && button instanceof HTMLButtonElement && button.value === "issue";
     const form = event.currentTarget;
     const fields = new FormData(form);
     const password = String(fields.get("current_password") ?? "");
     const passwordInput = form.elements.namedItem("current_password");
     if (passwordInput instanceof HTMLInputElement) passwordInput.value = "";
-    setPending(mode === "disconnect" ? "disconnect" : mode === "check" || (mode === "advanced" && !save) ? "check" : "save");
+    setPending(issue || mode === "installer" ? "issue" : mode === "disconnect" ? "disconnect" : mode === "check" || (mode === "advanced" && !save) ? "check" : "save");
     setError("");
     setNotice("");
     setPreflight(undefined);
+    setIssued(undefined);
+    setCopied(false);
     try {
-      if (mode === "disconnect" && canManage) {
+      if (mode === "installer" && canManage) {
+        const result = await issueConnectorInstallerToken(deployment.id, password, fields.has("allow_password_changes"));
+        setIssued({ code: result.token, expires_at: result.expires_at });
+        form.reset();
+      } else if (mode === "disconnect" && canManage) {
         await revokeManagedDeployment(deployment.id, password);
         onRevoked();
       } else if (mode === "check") {
@@ -72,9 +83,15 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
       } else if (mode === "connect" && canManage) {
         onEnrolled(await connectManagedDeployment(deployment.id, String(fields.get("connection_code") ?? "").trim(), password));
       } else if (mode === "advanced" && canManage) {
-        const result = await enrollManagedDeployment(deployment.id, fields, !save);
-        if (result.enrolled) onEnrolled(result);
-        else setPreflight(result);
+        if (issue) {
+          setIssued(await issueManagedConnectionCode(deployment.id, fields));
+          form.reset();
+          setVerifyReset(false);
+        } else {
+          const result = await enrollManagedDeployment(deployment.id, fields, !save);
+          if (result.enrolled) onEnrolled(result);
+          else setPreflight(result);
+        }
       }
     } catch (failure) {
       setError(firstError(failure));
@@ -85,7 +102,7 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
   }
 
   const title = { overview: "Connection settings", connect: saved ? "Reconnect system" : "Connect system",
-    advanced: "Advanced settings", check: "Check connection", disconnect: "Disconnect system" }[mode];
+    advanced: "Advanced settings", installer: "Installer token", check: "Check connection", disconnect: "Disconnect system" }[mode];
 
   return (
     <Modal title={title} onClose={() => { if (!pending) onClose(); }}>
@@ -123,7 +140,14 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
           {saved && (mode === "connect" || mode === "advanced") && <p className="text-sm text-muted">
             The current connection will be replaced after the new connection passes verification.
           </p>}
+          {mode === "installer" && <p className="text-sm text-muted">
+            Give this single-use token to the installer for this system. It expires after 15 minutes.
+          </p>}
           <fieldset disabled={!!pending} className="space-y-3">
+            {mode === "installer" && <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="allow_password_changes" />
+              Allow password reset access
+            </label>}
             {mode === "connect" && canManage && <label className="block text-sm">Connection code
               <Input name="connection_code" type="password" required autoComplete="off" maxLength={48}
                 aria-describedby="connection-code-help" />
@@ -179,24 +203,43 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
             Connection verified. Found {preflight.verified_accounts} accounts.
             {preflight.reset_verified && " Password-reset access verified."}
           </p>}
+          {issued && <div className="space-y-2 rounded-control border border-line p-3 text-sm">
+            <p role="status">{mode === "installer" ? "Installer token" : "Connection code"} created. Use it for this system by {formatDateTime(issued.expires_at)}.</p>
+            <label className="block">Single-use code
+              <Input readOnly value={issued.code} onFocus={(event) => event.target.select()} />
+            </label>
+            <Button size="sm" variant="secondary" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(issued.code);
+                setCopied(true);
+              } catch {
+                setError("Couldn’t copy. Select the code and copy it manually.");
+              }
+            }}>{copied ? "Copied" : "Copy code"}</Button>
+          </div>}
           <div className="flex flex-wrap gap-2">
             {mode === "advanced" && <Button type="submit" value="check" variant="secondary" disabled={!!pending}>
               {pending === "check" ? "Checking…" : "Check connection"}
             </Button>}
+            {mode === "advanced" && <Button type="submit" value="issue" variant="secondary" disabled={!!pending}>
+              {pending === "issue" ? "Generating…" : "Generate connection code"}
+            </Button>}
             <Button type="submit" value="save" variant={mode === "disconnect" ? "danger" : "primary"} disabled={!!pending}>
-              {pending ? { check: "Checking…", save: "Connecting…", disconnect: "Disconnecting…" }[pending]
+              {pending ? { check: "Checking…", save: "Connecting…", disconnect: "Disconnecting…", issue: "Generating…" }[pending]
                 : { connect: saved ? "Confirm reconnect" : "Connect system", advanced: saved ? "Replace connection" : "Save connection",
-                    check: checkOnly ? "Check now" : "Check connection", disconnect: "Confirm disconnect" }[mode]}
+                    check: checkOnly ? "Check now" : "Check connection", disconnect: "Confirm disconnect", installer: "Generate installer token" }[mode]}
             </Button>
             <Button variant="secondary" disabled={!!pending} onClick={() => {
               if (saved && !checkOnly) showMode("overview");
-              else if (mode === "advanced") showMode("connect");
+              else if (mode === "advanced" || mode === "installer") showMode("connect");
               else onClose();
             }}>Cancel</Button>
           </div>
         </form>}
         {canManage && (mode === "connect" || mode === "overview" || mode === "advanced") && (
           <div className="border-t border-line pt-2">
+            {mode === "connect" && !saved && !deployment.installation_id && !deployment.connection_revoked &&
+              <Button size="sm" variant="ghost" disabled={!!pending} onClick={() => showMode("installer")}>Installer token</Button>}
             <Button size="sm" variant="ghost" disabled={!!pending}
               onClick={() => showMode(mode === "advanced" ? saved ? "overview" : "connect" : "advanced")}>
               {mode === "advanced" ? saved ? "Back to connection settings" : "Use a connection code" : "Advanced settings"}

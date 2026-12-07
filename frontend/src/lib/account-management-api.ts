@@ -24,7 +24,7 @@ export type DeploymentAccess = {
     last_password_change: string | null;
   } | null;
 };
-export type EnrollmentResult = { verified_accounts: number; reset_verified: boolean; enrolled: boolean };
+export type EnrollmentResult = { verified_accounts: number; reset_verified: boolean; enrolled: boolean; shared_admin_found?: boolean };
 export type ManagedAccount = {
   id: number;
   display_name: string;
@@ -104,6 +104,18 @@ export async function fetchConnectionSummary(deployment: number, signal?: AbortS
     reset_enabled: boolean | null;
     last_verified_at: string | null;
   }>(`/account-management/${deployment}/connection-summary/`, { signal })).data;
+}
+
+export async function issueConnectorInstallerToken(deployment: number, currentPassword: string, allowPasswordChanges: boolean) {
+  return (await apiClient.post<{ token: string; expires_at: string }>(`/account-management/${deployment}/issue-installer-token/`, {
+    current_password: currentPassword, allow_password_changes: allowPasswordChanges,
+  })).data;
+}
+
+export async function issueManagedConnectionCode(deployment: number, fields: FormData) {
+  return (await apiClient.post<{ code: string; expires_at: string }>(`/account-management/${deployment}/issue-connection-code/`, {
+    ...Object.fromEntries(fields), check_only: false,
+  })).data;
 }
 
 export async function connectManagedDeployment(deployment: number, code: string, currentPassword: string) {

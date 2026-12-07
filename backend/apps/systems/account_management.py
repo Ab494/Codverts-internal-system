@@ -13,7 +13,8 @@ from django.views.decorators.debug import sensitive_variables
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, PermissionDenied, Throttled, ValidationError
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.parsers import JSONParser
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.permissions import FULL_ACCESS_ROLES, user_role_slugs
@@ -356,19 +357,30 @@ class DeploymentSearch(AccountSearch):
     needs_attention = serializers.BooleanField(default=False)
 
 
-class ConnectorEnrollment(PasswordConfirmation):
+class ConnectorCredentials(serializers.Serializer):
     installation = serializers.CharField(max_length=80)
     mount = serializers.CharField(max_length=120, default="/connect")
     key_id = serializers.CharField(max_length=80)
     secret = serializers.RegexField(r"\A[0-9a-f]{64}\Z", write_only=True)
     reset_key_id = serializers.CharField(max_length=80, required=False)
     reset_secret = serializers.RegexField(r"\A[0-9a-f]{64}\Z", write_only=True, required=False)
-    check_only = serializers.BooleanField()
 
     def validate(self, attrs):
         if bool(attrs.get("reset_key_id")) != bool(attrs.get("reset_secret")):
             raise serializers.ValidationError("Enter both the reset key ID and reset secret to verify password resets.")
         return attrs
+
+
+class ConnectorEnrollment(ConnectorCredentials, PasswordConfirmation):
+    check_only = serializers.BooleanField()
+
+
+class InstallerTokenRequest(PasswordConfirmation):
+    allow_password_changes = serializers.BooleanField(default=False)
+
+
+class ConnectorRegistration(ConnectorCredentials):
+    token = serializers.RegexField(r"\Acops_install_[A-Za-z0-9_-]{43}\Z", write_only=True)
 
 
 class RedeemConnectionCode(PasswordConfirmation):
@@ -890,6 +902,72 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             "last_verified_at": verified_at,
         })
 
+    @action(detail=True, methods=["post"], url_path="issue-installer-token")
+    @sensitive_variables()
+    def issue_installer_token(self, request, pk=None):
+        from .account_connection_codes import issue_registration_token
+
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can issue installer tokens.")
+        deployment = get_object_or_404(Deployment, pk=pk, status=Deployment.Status.ACTIVE)
+        serializer = InstallerTokenRequest(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        confirm_password(request.user, values["current_password"])
+        try:
+            token, expires_at = issue_registration_token(
+                deployment.pk, actor=request.user, allow_password_changes=values["allow_password_changes"],
+            )
+        except Deployment.DoesNotExist:
+            raise ValidationError({"detail": "This system is no longer active."}) from None
+        except DiscoveryError as error:
+            raise ValidationError({"detail": str(error)}) from None
+        return Response({"token": token, "expires_at": expires_at}, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="register-connector",
+            authentication_classes=[], permission_classes=[AllowAny], parser_classes=[JSONParser])
+    @sensitive_variables()
+    def register_connector(self, request, pk=None):
+        from .account_connection_codes import register_connector
+
+        if not request.is_secure():
+            raise PermissionDenied("Connector registration requires HTTPS.")
+        serializer = ConnectorRegistration(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        try:
+            deployment, count = register_connector(pk, values.pop("token"), values)
+        except DiscoveryError as error:
+            raise ValidationError({"detail": str(error)}) from None
+        return Response({
+            "verified_accounts": count,
+            "reset_verified": bool(values.get("reset_key_id")),
+            "shared_admin_found": ManagedDeploymentAccount.objects.filter(
+                deployment=deployment, is_rotation_account=True,
+            ).exists(),
+        }, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="issue-connection-code")
+    @sensitive_variables()
+    def issue_connection_code(self, request, pk=None):
+        from .account_connection_codes import issue_connection_code
+
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can issue connection codes.")
+        deployment = get_object_or_404(Deployment, pk=pk, status=Deployment.Status.ACTIVE)
+        serializer = ConnectorEnrollment(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        confirm_password(request.user, values.pop("current_password"))
+        values.pop("check_only")
+        try:
+            code, expires_at = issue_connection_code(deployment.pk, values, actor=request.user)
+        except Deployment.DoesNotExist:
+            raise ValidationError({"detail": "This system is no longer active."}) from None
+        except DiscoveryError as error:
+            raise ValidationError({"detail": str(error)}) from None
+        return Response({"code": code, "expires_at": expires_at}, status=status.HTTP_201_CREATED)
+
     @action(detail=True, methods=["post"], url_path="connect-with-code")
     @sensitive_variables()
     def connect_with_code(self, request, pk=None):
@@ -907,7 +985,13 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             )
         except DiscoveryError as error:
             raise ValidationError({"detail": str(error)}) from None
-        return Response({"verified_accounts": count, "reset_verified": reset_verified, "enrolled": True})
+        shared_admin_found = ManagedDeploymentAccount.objects.filter(
+            deployment=deployment, is_rotation_account=True,
+        ).exists()
+        return Response({
+            "verified_accounts": count, "reset_verified": reset_verified, "enrolled": True,
+            "shared_admin_found": shared_admin_found,
+        })
 
     @action(detail=True, methods=["post"])
     @sensitive_variables("request", "serializer", "values")

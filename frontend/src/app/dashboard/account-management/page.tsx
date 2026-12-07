@@ -557,7 +557,9 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
         onEnrolled={(result) => {
           const access = result.reset_verified ? "Password-change access verified." : "Account checks only.";
           const count = result.verified_accounts;
-          setNotice(`${connecting.name} ${checkOnly ? "connection checked" : "connected"}. ${count} ${count === 1 ? "account" : "accounts"} verified. ${access}`);
+          const sharedAccount = result.shared_admin_found === undefined ? ""
+            : result.shared_admin_found ? " Shared administrator found." : " Shared administrator not found.";
+          setNotice(`${connecting.name} ${checkOnly ? "connection checked" : "connected"}. ${count} ${count === 1 ? "account" : "accounts"} verified.${sharedAccount} ${access}`);
           setConnecting(undefined);
           void cache.invalidateQueries({ queryKey: ["account-management"] });
         }} />}

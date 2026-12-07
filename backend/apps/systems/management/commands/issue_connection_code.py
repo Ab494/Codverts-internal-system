@@ -34,14 +34,14 @@ class Command(BaseCommand):
                 try:
                     with os.fdopen(handle, "w") as output:
                         json.dump(config, output)
-                    code = issue_connection_code(options["deployment"], self.credentials(config))
+                    code, _ = issue_connection_code(options["deployment"], self.credentials(config))
                 except BaseException:
                     path.unlink()
                     raise
             else:
                 if reset:
                     raise CommandError("Use --enable-password-changes only with --provision-config.")
-                code = issue_connection_code(options["deployment"], self.credentials(json.load(sys.stdin)))
+                code, _ = issue_connection_code(options["deployment"], self.credentials(json.load(sys.stdin)))
         except (DiscoveryError, Deployment.DoesNotExist, OSError, ValueError, TypeError, AttributeError, KeyError):
             raise CommandError("Could not issue a code. Check the active deployment and connector configuration.") from None
         self.stdout.write(code)

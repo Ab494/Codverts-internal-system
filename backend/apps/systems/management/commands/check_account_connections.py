@@ -8,6 +8,7 @@ from django.utils import timezone
 
 from ...account_discovery import DiscoveryError
 from ...account_enrollment import verify_saved_connection
+from ...account_management_models import DeploymentConnectionCode
 from ...models import Deployment
 
 
@@ -33,7 +34,12 @@ class Command(BaseCommand):
             close_old_connections()
 
     def check_due(self, limit, interval, deployment_id):
-        cutoff = timezone.now() - timedelta(minutes=interval)
+        now = timezone.now()
+        expired = DeploymentConnectionCode.objects.filter(expires_at__lte=now)
+        if deployment_id is not None:
+            expired = expired.filter(deployment_id=deployment_id)
+        expired.delete()
+        cutoff = now - timedelta(minutes=interval)
         deployments = Deployment.objects.filter(
             status=Deployment.Status.ACTIVE, deploymentconnectorcredentials__isnull=False,
         ).exclude(deploymentconnectorcredentials__encrypted_credentials="").filter(
