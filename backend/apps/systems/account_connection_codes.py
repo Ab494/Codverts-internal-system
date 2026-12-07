@@ -138,7 +138,13 @@ def register_connector(deployment_id, token, values):
         raise DiscoveryError(invalid)
     if bool(values.get("reset_key_id")) and not scope["allow_password_changes"]:
         raise DiscoveryError("This installer token authorizes account discovery only.")
-    count = save_deployment_enrollment(deployment, actor=issuer, check_only=False, **values)
+    count = save_deployment_enrollment(
+        deployment,
+        actor=issuer,
+        check_only=False,
+        require_shared_admin=bool(values.get("reset_key_id")),
+        **values,
+    )
     AuditLog.objects.create(
         actor=issuer, action=AuditLog.Action.CREATE,
         model_label="systems.DeploymentConnectionCode", object_id=str(deployment.pk),

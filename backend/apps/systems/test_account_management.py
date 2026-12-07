@@ -582,6 +582,173 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(DeploymentConnectorCredentials.objects.get(deployment=demo).encrypted_credentials, saved.encrypted_credentials)
 
     @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
+    def test_rotation_registration_enforces_shared_admin_policy(self):
+        demo = Deployment.objects.create(
+            client=self.deployment.client,
+            environment_url=f"https://{HOST}/",
+            environment="demo",
+        )
+        role, _ = Role.objects.get_or_create(
+            slug="administrator",
+            defaults={"name": "Administrator"},
+        )
+        self.outsider.roles.add(role)
+        self.client.force_authenticate(self.outsider)
+
+        issue = reverse(
+            "account-management-issue-installer-token",
+            args=[demo.pk],
+        )
+        register = reverse(
+            "account-management-register-connector",
+            args=[demo.pk],
+        )
+
+        issued = self.client.post(issue, {
+            "current_password": "fixture-outside-password",
+            "allow_password_changes": True,
+        }, format="json")
+        self.assertEqual(issued.status_code, 201, issued.data)
+
+        payload = {
+            "token": issued.data["token"],
+            "installation": "demo-installation",
+            "mount": "/connect",
+            "key_id": "read",
+            "secret": "cd" * 32,
+            "reset_key_id": "write",
+            "reset_secret": "ef" * 32,
+        }
+
+        health = {
+            "installation_id": "demo-installation",
+            "version": 1,
+            "capabilities": [
+                "discover_accounts",
+                "admin_reset_eligibility",
+                "set_admin_password",
+            ],
+        }
+
+        valid = {
+            "id": "admin",
+            "display_name": "Shared administrator",
+            "login": "codverts@gmail.com",
+            "status": "active",
+            "is_rotation_account": True,
+            "protected": False,
+            "eligible_admin": True,
+        }
+
+        invalid_cases = {
+            "missing": [],
+            "undesignated": [
+                {**valid, "is_rotation_account": False},
+            ],
+            "suspended": [
+                {**valid, "status": "suspended"},
+            ],
+            "protected": [
+                {**valid, "protected": True},
+            ],
+            "ineligible": [
+                {**valid, "eligible_admin": False},
+            ],
+            "duplicate": [
+                valid, {**valid, "id": "second-admin"},
+            ],
+            "wrong_login": [
+                {**valid, "login": "other@example.test"},
+            ],
+        }
+
+        def exchanges(accounts):
+            return [
+                (200, health, {}),
+                (404, {"code": "operation_not_found"}, {}),
+                (200, health, {}),
+                (200, {
+                    "results": accounts,
+                    "next_cursor": None,
+                }, {}),
+            ]
+
+        self.client.force_authenticate(None)
+
+        original_digest = DeploymentConnectionCode.objects.get(
+            deployment=demo,
+        ).digest
+
+        for name, accounts in invalid_cases.items():
+            with self.subTest(case=name):
+                with (
+                    tls_peer(HOST, exchanges(accounts)) as (port, cert, requests),
+                    route_test_socket(port, cert),
+                ):
+                    response = self.client.post(
+                        register, payload, format="json", secure=True,
+                    )
+
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertFalse(
+                    DeploymentConnectorCredentials.objects.filter(
+                        deployment=demo,
+                    ).exists()
+                )
+                self.assertFalse(
+                    DeploymentAccountDiscoveryState.objects.filter(
+                        deployment=demo,
+                    ).exists()
+                )
+                self.assertFalse(
+                    ManagedDeploymentAccount.objects.filter(
+                        deployment=demo,
+                    ).exists()
+                )
+                self.assertEqual(
+                    DeploymentConnectionCode.objects.get(
+                        deployment=demo,
+                    ).digest,
+                    original_digest,
+                )
+                self.assertTrue(
+                    all(request[0] == "GET" for request in requests)
+                )
+
+        with (
+            tls_peer(HOST, exchanges([valid])) as (port, cert, requests),
+            route_test_socket(port, cert),
+        ):
+            response = self.client.post(
+                register, payload, format="json", secure=True,
+            )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data, {
+            "verified_accounts": 1,
+            "shared_admin_found": True,
+            "reset_verified": True,
+        })
+        self.assertFalse(
+            DeploymentConnectionCode.objects.filter(
+                deployment=demo,
+            ).exists()
+        )
+        self.assertTrue(
+            DeploymentConnectorCredentials.objects.filter(
+                deployment=demo,
+            ).exists()
+        )
+        self.assertTrue(
+            ManagedDeploymentAccount.objects.get(
+                deployment=demo, remote_id="admin",
+            ).is_rotation_account
+        )
+        self.assertTrue(
+            all(request[0] == "GET" for request in requests)
+        )
+
+    @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
     def test_connection_code_is_bound_single_use_and_saves_verified_demo_connection(self):
         demo = Deployment.objects.create(client=self.deployment.client, environment_url=f"https://{HOST}/", environment="demo")
         with TemporaryDirectory() as directory:

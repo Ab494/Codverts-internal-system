@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.conf import settings
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.views.decorators.debug import sensitive_variables
 
@@ -24,6 +25,8 @@ class Command(BaseCommand):
         parser.add_argument("--prepare", type=Path, help="Create private connector settings at this new path.")
         parser.add_argument("--ops-origin", help="Trusted HTTPS origin for the Codverts Ops instance.")
         parser.add_argument("--mount", default="/connect", help="Mounted connector path.")
+        parser.add_argument("--shared-admin", action="store_true",
+                            help="Require shared administrator verification.")
         parser.add_argument("--token-file", type=Path, help="Read the installer token from a private file.")
         parser.add_argument("--enable-password-changes", action="store_true", help="Provision separate reset credentials.")
 
@@ -53,6 +56,14 @@ class Command(BaseCommand):
                 payload.update(reset_key_id=reset_key_id, reset_secret=reset)
         except (ValueError, TypeError, AttributeError, KeyError):
             raise CommandError("Install the connector with one discovery key and, if enabled, one separate reset key.") from None
+        call_command(
+            "check_codverts_connector",
+            mount=options["mount"],
+            shared_admin=options["shared_admin"],
+            stdout=self.stdout,
+            stderr=self.stderr,
+        )
+
         path = options["token_file"]
         if path:
             try:

@@ -18,7 +18,8 @@ from .models import Deployment
 @sensitive_variables("secret", "reset_secret")
 def enroll_deployment(
     deployment, *, installation, key_id, secret, mount,
-    reset_key_id=None, reset_secret=None, check_only=False, actor=None, validate_only=False, expected_token=None,
+    reset_key_id=None, reset_secret=None, check_only=False, actor=None,
+    validate_only=False, expected_token=None, require_shared_admin=False,
 ):
     client = DiscoveryClient(deployment.environment_url, mount, installation, key_id, secret)
     writer = None
@@ -33,7 +34,13 @@ def enroll_deployment(
             raise DiscoveryError("The connector does not advertise direct password resets.")
         if writer.get_receipt(uuid4()) is not None:
             raise DiscoveryError("The connector returned a receipt for an unused verification operation ID.")
-    return sync_accounts(deployment, client, check_only=check_only, actor=actor, expected_token=expected_token)
+    return sync_accounts(
+        deployment, client,
+        check_only=check_only,
+        actor=actor,
+        expected_token=expected_token,
+        require_shared_admin=require_shared_admin,
+    )
 
 
 @sensitive_variables()

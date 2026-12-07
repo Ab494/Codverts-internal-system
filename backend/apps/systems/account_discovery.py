@@ -209,12 +209,38 @@ class DiscoveryClient:
 
 
 @sensitive_variables("expected_token")
-def sync_accounts(deployment, connector, *, check_only=False, actor=None, expected_token=None):
+def sync_accounts(
+    deployment, connector, *, check_only=False, actor=None,
+    expected_token=None, require_shared_admin=False,
+):
     started_at = timezone.now()
     binding = DeploymentAccountDiscoveryState.objects.filter(deployment=deployment).first()
     if binding and (binding.environment_url != deployment.environment_url or binding.installation_id != connector.installation):
         raise DiscoveryError("The deployment is already bound to a different connector identity.")
     observed = connector.snapshots()
+
+    if require_shared_admin:
+        shared = [
+            account for account in observed.values()
+            if account["is_rotation_account"]
+        ]
+
+        if len(shared) != 1:
+            raise DiscoveryError(
+                "Exactly one designated shared administrator is required."
+            )
+
+        account = shared[0]
+
+        if (
+            not account["enabled"]
+            or account["protected"]
+            or not account["eligible_admin"]
+        ):
+            raise DiscoveryError(
+                "The shared administrator is not eligible for password rotation."
+            )
+
     if check_only:
         return len(observed)
     with transaction.atomic():

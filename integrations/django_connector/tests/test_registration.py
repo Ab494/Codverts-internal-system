@@ -34,6 +34,7 @@ class RegistrationCommandTests(SimpleTestCase):
             b'{"verified_accounts":1,"shared_admin_found":true,"reset_verified":false}'
         )
         with (
+            patch("codverts_connector.management.commands.register_codverts_connector.call_command"),
             patch("codverts_connector.management.commands.register_codverts_connector.sys.stdin.isatty", return_value=True),
             patch("codverts_connector.management.commands.register_codverts_connector.getpass", return_value=token),
             patch("codverts_connector.management.commands.register_codverts_connector.http.client.HTTPSConnection", return_value=client) as https,
@@ -52,3 +53,35 @@ class RegistrationCommandTests(SimpleTestCase):
             self.assertEqual(client.request.call_count, 2)
         self.assertIn("Shared administrator found.", stdout.getvalue())
         self.assertNotIn(token, stdout.getvalue())
+
+    @override_settings(CODVERTS_CONNECTOR={
+        "installation_id": "demo",
+        "keys": {"read": "ad" * 32},
+    })
+    def test_failed_preflight_blocks_registration(self):
+        command = (
+            "codverts_connector.management.commands."
+            "register_codverts_connector"
+        )
+
+        with (
+            patch(
+                f"{command}.call_command",
+                side_effect=CommandError("Preflight failed"),
+            ) as preflight,
+            patch(f"{command}.getpass") as prompt,
+            patch(f"{command}.http.client.HTTPSConnection") as https,
+        ):
+            with self.assertRaises(CommandError):
+                call_command(
+                    "register_codverts_connector",
+                    42,
+                    ops_origin="https://ops.example.test/",
+                    shared_admin=True,
+                    stdout=StringIO(),
+                )
+
+            preflight.assert_called_once()
+            self.assertTrue(preflight.call_args.kwargs["shared_admin"])
+            prompt.assert_not_called()
+            https.assert_not_called()
