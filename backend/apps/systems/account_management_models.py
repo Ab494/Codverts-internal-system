@@ -161,3 +161,10 @@ class ConnectionNotification(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["user", "read_at"])]
+
+
+class DeploymentConnectionCode(models.Model):
+    deployment = models.OneToOneField("systems.Deployment", on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64)
+    encrypted_credentials = models.TextField()
+    expires_at = models.DateTimeField()

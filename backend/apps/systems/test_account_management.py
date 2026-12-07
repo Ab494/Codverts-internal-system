@@ -1,4 +1,5 @@
 import json
+from io import StringIO
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -21,13 +22,14 @@ from apps.clients.models import Client
 
 from .account_discovery import DiscoveryClient, DiscoveryError
 from .account_management_models import (
-    AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, ConnectionNotification, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
+    AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, ConnectionNotification, DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectionCode, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
 from .account_reset_dispatch import ResetConnectorClient, direct_reset_client, dispatch_reset
 from .account_reset_queue import StagingResetScope
 from .account_reset_worker import claim_reset, finish_attempt, run_one_reset
 from .models import Deployment
+from .test_account_transport import HOST, route_test_socket, tls_peer
 
 
 class AdminResetWorkflowTests(APITestCase):
@@ -520,6 +522,79 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.get(history_url, {"outcome": "pending"}).data["count"], 0)
 
     @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
+    def test_connection_code_is_bound_single_use_and_saves_verified_demo_connection(self):
+        demo = Deployment.objects.create(client=self.deployment.client, environment_url=f"https://{HOST}/", environment="demo")
+        with TemporaryDirectory() as directory:
+            config_path = Path(directory) / "connector.json"
+            stdout = StringIO()
+            call_command("issue_connection_code", demo.pk, provision_config=config_path,
+                         enable_password_changes=True, stdout=stdout)
+            config = json.loads(config_path.read_text())
+            self.assertEqual(config_path.stat().st_mode & 0o777, 0o600)
+        code = stdout.getvalue().strip()
+        entry = DeploymentConnectionCode.objects.get(deployment=demo)
+        self.assertNotIn(code, entry.digest + entry.encrypted_credentials)
+        self.assertNotIn(config["keys"]["discovery"], entry.encrypted_credentials)
+        enrollment = reverse("account-management-connect-with-code", args=[demo.pk])
+        summary = reverse("account-management-connection-summary", args=[demo.pk])
+        body = {"code": code, "current_password": "fixture-outside-password"}
+        self.client.force_authenticate(self.requester)
+        self.assertEqual(self.client.post(enrollment, body, format="json").status_code, 403)
+        self.assertEqual(self.client.get(summary).status_code, 403)
+        role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
+        self.outsider.roles.add(role)
+        self.client.force_authenticate(self.outsider)
+        self.assertEqual(self.client.get(summary).data, {
+            "status": "disconnected", "reset_enabled": None, "last_verified_at": None,
+        })
+        self.assertEqual(self.client.post(enrollment, {**body, "current_password": "wrong"}, format="json").status_code, 403)
+        other = reverse("account-management-connect-with-code", args=[self.deployment.pk])
+        self.assertEqual(self.client.post(other, body, format="json").status_code, 400)
+
+        expires_at = entry.expires_at
+        entry.expires_at = timezone.now() - timedelta(seconds=1)
+        entry.save(update_fields=["expires_at"])
+        self.assertEqual(self.client.post(enrollment, body, format="json").status_code, 400)
+        entry.expires_at = expires_at
+        entry.save(update_fields=["expires_at"])
+        Deployment.objects.filter(pk=demo.pk).update(environment_url=f"https://{HOST}/changed/")
+        self.assertEqual(self.client.post(enrollment, body, format="json").status_code, 400)
+        Deployment.objects.filter(pk=demo.pk).update(environment_url=demo.environment_url)
+
+        health = {"installation_id": config["installation_id"], "version": 1,
+                  "capabilities": ["discover_accounts", "admin_reset_eligibility", "set_admin_password"]}
+        snapshot = {"results": [{"id": "admin", "display_name": "Demo administrator", "status": "active",
+                                 "login": "codverts@gmail.com", "is_rotation_account": True,
+                                 "protected": False, "eligible_admin": True}], "next_cursor": None}
+        receipt = (404, {"code": "operation_not_found"}, {})
+        exchanges = [(200, health, {}), receipt, (200, health, {}), (200, snapshot, {})]
+        with tls_peer("wrong.example.test", []) as (port, cert, requests), route_test_socket(port, cert):
+            self.assertEqual(self.client.post(enrollment, body, format="json").status_code, 400)
+            self.assertEqual(requests, [])
+        self.assertTrue(DeploymentConnectionCode.objects.filter(deployment=demo).exists())
+        self.assertFalse(DeploymentConnectorCredentials.objects.filter(deployment=demo).exists())
+        with tls_peer(HOST, exchanges) as (port, cert, requests), route_test_socket(port, cert):
+            response = self.client.post(enrollment, body, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data, {"verified_accounts": 1, "reset_verified": True, "enrolled": True})
+        self.assertTrue(all(request[0] == "GET" for request in requests))
+        self.assertFalse(DeploymentConnectionCode.objects.filter(deployment=demo).exists())
+        self.assertEqual(self.client.post(enrollment, body, format="json").status_code, 400)
+        self.assertTrue(ManagedDeploymentAccount.objects.get(deployment=demo, remote_id="admin").is_rotation_account)
+        self.assertEqual(direct_reset_client(demo).secret, bytes.fromhex(config["reset_keys"]["reset"]))
+        connected = self.client.get(summary).data
+        self.assertEqual(set(connected), {"status", "reset_enabled", "last_verified_at"})
+        self.assertEqual(connected["status"], "verified")
+        self.assertTrue(connected["reset_enabled"])
+        self.assertIsNotNone(connected["last_verified_at"])
+        DeploymentConnectorCredentials.objects.filter(deployment=demo).update(check_failed=True)
+        self.assertEqual(self.client.get(summary).data["status"], "needs_attention")
+        revoke = reverse("account-management-revoke-connection", args=[demo.pk])
+        self.assertEqual(self.client.post(revoke, {"current_password": body["current_password"]}, format="json").status_code, 204)
+        self.assertEqual(self.client.get(summary).data["status"], "disconnected")
+        self.assertTrue(AuditLog.objects.filter(actor=self.outsider, model_label="systems.DeploymentAccountDiscoveryState").exists())
+
+    @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
     def test_enrollment_requires_platform_admin_and_saves_audited_snapshot_only_after_preflight(self):
         deployment = self.other_account.deployment
         url = reverse("account-management-enroll", args=[deployment.pk])
@@ -596,6 +671,24 @@ class AdminResetWorkflowTests(APITestCase):
             self.assertEqual(refreshed.status_code, 200, refreshed.data)
             self.assertEqual(refreshed.data, {"verified_accounts": 1, "reset_verified": False, "enrolled": True})
             self.assertNotIn(fields["secret"], str(refreshed.data))
+
+            self.client.force_authenticate(self.requester)
+            operator_password = {"current_password": "fixture-request-password"}
+            self.assertEqual(self.client.post(refresh, operator_password, format="json").status_code, 404)
+            DeploymentAccountGrant.objects.create(user=self.requester, deployment=deployment, can_request=True)
+            operator_row = next(
+                row for row in self.client.get(reverse("account-management-list")).data["results"]
+                if row["id"] == deployment.pk
+            )
+            self.assertTrue(operator_row["can_check_connection"])
+            self.assertFalse(operator_row["can_enroll"])
+            self.assertFalse(operator_row["has_saved_connector"])
+            self.assertEqual(self.client.post(refresh, {}, format="json").status_code, 400)
+            refreshed = self.client.post(refresh, operator_password, format="json")
+            self.assertEqual(refreshed.status_code, 200, refreshed.data)
+            self.assertEqual(refreshed.data["verified_accounts"], 1)
+            self.assertEqual(self.client.post(url, fields, format="json").status_code, 403)
+            self.client.force_authenticate(self.outsider)
 
             DeploymentConnectorCredentials.objects.filter(deployment=deployment).update(last_checked_at=None)
             discover.side_effect = DiscoveryError("Disposable connector offline")

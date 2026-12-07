@@ -61,3 +61,21 @@ class MurifeAdapterTests(SimpleTestCase):
             staff = model.return_value.objects.filter.return_value
             adapter.reset_admins()
             staff.filter.assert_called_once_with(pk=8, email__iexact="codverts@gmail.com", is_superuser=True)
+
+    @override_settings(
+        CODVERTS_MURIFE_ACCOUNTS={
+            "company_id": 42, "protected_user_ids": [], "rotation_superuser_id": 8, "discovery_only": True,
+        },
+        CODVERTS_CONNECTOR={},
+    )
+    def test_discovery_only_lists_only_the_designated_admin_and_rejects_write_configuration(self):
+        with patch("connector_adapter.get_user_model") as model:
+            MurifeAccountAdapter().accounts()
+            company = model.return_value.objects.filter.return_value
+            company.filter.assert_called_once_with(
+                pk=8, email__iexact="codverts@gmail.com", is_staff=True, is_superuser=True,
+            )
+        for option in ("reset_keys", "enable_direct_password_reset", "enable_reset_operations", "enable_staff_access"):
+            with self.subTest(option=option), override_settings(CODVERTS_CONNECTOR={option: True}):
+                with self.assertRaises(ImproperlyConfigured):
+                    MurifeAccountAdapter()

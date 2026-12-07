@@ -288,3 +288,54 @@ worker never submits passwords or processes legacy email jobs in this mode.
 Restart the worker after changing the file or rotating credentials. To
 continue using the single-deployment configuration, leave
 `CODVERTS_RESET_DEPLOYMENTS_FILE` unset and use the legacy command options.
+
+## Connect a deployment with a single-use code
+
+A technical administrator runs the following from a trusted Ops release
+terminal after the deployment exists in Systems Registry. Keep the output out
+of shared release logs. Codes expire after 15 minutes. Issuing a new code
+replaces the previous one for the deployment. Redeeming a code verifies the
+registered HTTPS origin, installation, and configured access before saving the
+encrypted connection.
+
+For a fresh Django connector, generate installation settings and a code:
+
+```bash
+./venv/bin/python manage.py issue_connection_code DEPLOYMENT_ID \
+  --provision-config /private/path/murife-connector.json
+```
+
+The generated file is readable only by its owner. The command creates an
+installation ID and discovery key and uses the default `/connect` mount.
+Configure the Django connector to read those values from the deployment's
+private settings and install the existing adapter with the intended scope.
+Mount the connector at `/connect`. Generate the file during the release window
+so the code remains valid when the route is available. Use
+`--enable-password-changes` only for an approved deployment with a configured
+rotation account and protected recovery. It provisions a separate reset key.
+The command provisions settings values for the release. The release process
+applies them to the deployed application.
+
+For an existing connector, issue a code with its current installation settings
+and keys by piping a private JSON object from the release secret store:
+
+```bash
+deployment_secret_export | ./venv/bin/python manage.py issue_connection_code DEPLOYMENT_ID
+```
+
+Here `deployment_secret_export` represents the existing private export
+mechanism. The object uses the connector settings keys `installation_id`,
+`keys`, optional `mount`, and, when enabled, `enable_direct_password_reset`
+and `reset_keys`. Supply one selected discovery key and one selected reset key
+when reset access is enabled. Keep the same installation ID for a deployment
+that Ops already verified.
+
+In **Integration settings**, open the intended deployment, paste the code,
+confirm your Ops password, and choose **Connect system**. For a saved
+connection, the dialog shows its status, password-reset availability, and last
+verification. Use **Check connection** to verify the saved connection,
+**Reconnect** to replace it using a new code, or **Disconnect** to remove its
+saved credentials. Reconnect and disconnect require confirmation with your Ops
+password. **Advanced settings** at the bottom retains the manual form for
+technical administrators. A failed verification keeps the existing connection
+and allows another attempt until the code expires.

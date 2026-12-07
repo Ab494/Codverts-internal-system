@@ -76,9 +76,9 @@ python manage.py run_bulk_rotation_worker
 
 The worker processes one target at a time. It requests the signed receipt
 after a lost response and never resubmits the password. For an uncertain
-result, open **Bulk rotation results**, select **Check result**, and confirm
+result, open **History → Bulk rotations**, select **Check result**, and confirm
 your Ops password. If there is still no confirmed receipt, the result stays
-in **Needs review**. Operators can reopen **Bulk rotation results** in Account Management and retrieve a confirmed password
+in **Needs review**. Operators can reopen **History → Bulk rotations** in Account Management and retrieve a confirmed password
 after confirming their identity. The existing Ops encryption key protects
 the generated passwords at rest. Keep the key separate from database backups.
 
@@ -97,7 +97,36 @@ The command checks the oldest due saved connections first, verifies their
 signed read and reset access, and refreshes eligible accounts. Adjust the
 batch limit and frequency to cover the fleet before discovery becomes stale.
 Technical administrators can filter **Needs attention only** in Integration
-settings and manually refresh a connection after fixing it.
+settings. Operators with the deployment's password-change grant can use
+**Check now** with their Ops password. The check uses the existing saved
+connection. **Refresh connections** reloads the latest saved status in the table.
+
+### Production service configuration
+
+The units in [ops/systemd](../ops/systemd/) assume the backend lives in
+`/opt/codverts-ops/backend` and runs as `codverts-ops`. Adjust the service
+account and paths to match the Ops API deployment. Use the API's database
+and encryption settings through the restricted environment file at
+`/etc/codverts-ops/backend.env`. Verify that the account can access the
+release and the deployment-specific TLS trust configuration. The units
+contain no secrets.
+
+1. Apply the normal database release procedure and verify the migration plan.
+2. Install the four units into `/etc/systemd/system` and run
+   `systemctl daemon-reload`. Enable
+   `codverts-account-verification.timer` and `codverts-account-receipts.service`
+   with `systemctl enable --now` on one Ops host. Verify the timer and journal,
+   then confirm connection timestamps, failure alerts and recovery in Ops.
+3. Review pending rotation requests and obtain authorization for any
+   pending production targets before enabling
+   `codverts-account-rotation.service`. Starting that worker processes due
+   requests immediately. Check the journal and History after a disposable run.
+4. Monitor how long verification batches take. The timer waits five minutes
+   after a batch completes. Keep the oldest successful checks within the
+   one-hour readiness window and tune the batch limit to measured throughput.
+5. To pause bulk dispatch, stop the rotation service. Keep receipt workers
+   available to reconcile in-flight operations. To pause verification, stop
+   the verification timer and its service.
 
 Technical administrators can use **Revoke connection** in **Connection
 settings** to remove the stored keys from Ops. To invalidate the keys at
@@ -129,3 +158,26 @@ persisted on the last page, review showed all 103, and changing the
 environment filter cleared the selection. At 390 pixels wide, the review
 dialog stayed within the viewport and the page had no horizontal overflow.
 The check made no write requests. Hosted fleet testing remains pending.
+
+## Repeatable rollout
+
+1. Inventory each deployment in Systems Registry by hostname, environment,
+   framework, connector version and owner. Confirm the shared administrator
+   and a separate protected recovery account with the deployment owner.
+2. Install the reusable connector for the framework and configure unique
+   discovery and reset credentials per deployment. Record the installation ID
+   with its deployment. Keep credentials in approved secret storage.
+3. Enroll through Integration settings with discovery access first. Verify
+   TLS, the installation binding, the shared account and recovery-account
+   protection. Enable password changes only after those checks pass.
+4. Validate hosted bulk rotation on two approved deployments with disposable
+   administrators and an unrelated signed-in user on each deployment. Confirm
+   the new credentials work, the old credentials fail, the targeted sessions
+   end and unrelated sessions remain active. Record results without passwords.
+5. Exercise one unavailable connector and a lost response after acceptance.
+   Confirm successful targets remain successful, transient failures can be
+   retried where eligible, and uncertain results reconcile against the
+   original operation ID. Verify retrieval, report redaction and audit entries.
+6. Expand in small batches. Monitor due checks, worker backlog, unknown
+   results and connection alerts. Pause dispatch if the batch shows unexpected
+   failures and reconcile outstanding operations before expanding.

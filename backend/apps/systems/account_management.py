@@ -22,7 +22,7 @@ from apps.audit.models import AuditLog
 from .account_discovery import DiscoveryError
 from .account_management_models import (
     AdminResetAuthenticationLimit, AdminResetDispatch, AdminResetEvent, AdminResetRequest, BulkRotationRequest, BulkRotationTarget, ConnectionNotification,
-    DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectorCredentials, ManagedDeploymentAccount,
+    DeploymentAccountDiscoveryState, DeploymentAccountGrant, DeploymentConnectionCode, DeploymentConnectorCredentials, ManagedDeploymentAccount,
     StaffAccessOperation,
 )
 from .account_reset_config import configured_reset_deployments
@@ -371,6 +371,10 @@ class ConnectorEnrollment(PasswordConfirmation):
         return attrs
 
 
+class RedeemConnectionCode(PasswordConfirmation):
+    code = serializers.RegexField(r"\Acops_[A-Za-z0-9_-]{43}\Z", write_only=True)
+
+
 class StaffAccessChange(PasswordConfirmation):
     account = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
     operation_id = serializers.UUIDField()
@@ -607,7 +611,8 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 state = "unverified"
             else:
                 state = "verified" if last_verified >= cutoff else "stale"
-            connection = getattr(deployment, "deploymentconnectorcredentials", None) if can_manage_connector else None
+            saved_connection = getattr(deployment, "deploymentconnectorcredentials", None)
+            connection = saved_connection if can_manage_connector else None
             results.append({
                 "id": deployment.pk,
                 "name": deployment.project.name if deployment.project else deployment.system.name if deployment.system else deployment.client.name,
@@ -618,6 +623,10 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "can_enroll": can_manage_connector and deployment.status == Deployment.Status.ACTIVE and bool(deployment.environment_url),
                 "installation_id": binding.installation_id if can_manage_connector and last_verified else None,
                 "has_saved_connector": bool(connection and connection.encrypted_credentials),
+                "can_check_connection": bool(
+                    deployment.can_request and deployment.status == Deployment.Status.ACTIVE
+                    and saved_connection and saved_connection.encrypted_credentials
+                ),
                 "connection_revoked": bool(connection and not connection.encrypted_credentials),
                 "last_connection_check": connection.last_checked_at if connection else None,
                 "connection_check_failed": bool(connection and connection.check_failed),
@@ -846,6 +855,60 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         )
         return Response({"password": password})
 
+    @action(detail=True, url_path="connection-summary")
+    @sensitive_variables()
+    def connection_summary(self, request, pk=None):
+        from .account_connector_credentials import saved_connector_credentials
+
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can view connection settings.")
+        deployment = get_object_or_404(Deployment, pk=pk)
+        saved = getattr(deployment, "deploymentconnectorcredentials", None)
+        binding = getattr(deployment, "deploymentaccountdiscoverystate", None)
+        verified_at = (
+            binding.last_started_at if binding and binding.environment_url == deployment.environment_url else None
+        )
+        reset_enabled = None
+        if not saved or not saved.encrypted_credentials:
+            state = "disconnected"
+        else:
+            try:
+                credentials = saved_connector_credentials(deployment)
+            except DiscoveryError:
+                state = "needs_attention"
+            else:
+                reset_enabled = bool(credentials["reset_key_id"])
+                if deployment.status != Deployment.Status.ACTIVE or saved.check_failed:
+                    state = "needs_attention"
+                elif not verified_at or verified_at < timezone.now() - timedelta(hours=1):
+                    state = "stale"
+                else:
+                    state = "verified"
+        return Response({
+            "status": state,
+            "reset_enabled": reset_enabled,
+            "last_verified_at": verified_at,
+        })
+
+    @action(detail=True, methods=["post"], url_path="connect-with-code")
+    @sensitive_variables()
+    def connect_with_code(self, request, pk=None):
+        from .account_connection_codes import redeem_connection_code
+
+        if not has_full_account_access(request.user):
+            raise PermissionDenied("Only platform administrators can connect a deployment.")
+        deployment = get_object_or_404(Deployment, pk=pk, status=Deployment.Status.ACTIVE)
+        serializer = RedeemConnectionCode(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        confirm_password(request.user, serializer.validated_data["current_password"])
+        try:
+            count, reset_verified = redeem_connection_code(
+                deployment.pk, serializer.validated_data["code"], actor=request.user,
+            )
+        except DiscoveryError as error:
+            raise ValidationError({"detail": str(error)}) from None
+        return Response({"verified_accounts": count, "reset_verified": reset_verified, "enrolled": True})
+
     @action(detail=True, methods=["post"])
     @sensitive_variables("request", "serializer", "values")
     def enroll(self, request, pk=None):
@@ -880,6 +943,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         with transaction.atomic():
             deployment = get_object_or_404(Deployment.objects.select_for_update(), pk=pk)
             connection = get_object_or_404(DeploymentConnectorCredentials.objects.select_for_update(), deployment=deployment)
+            DeploymentConnectionCode.objects.filter(deployment=deployment).delete()
             if not connection.encrypted_credentials:
                 return Response(status=status.HTTP_204_NO_CONTENT)
             connection.encrypted_credentials = ""
@@ -898,16 +962,19 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     def refresh_connection(self, request, pk=None):
         from .account_enrollment import verify_saved_connection
 
-        if not has_full_account_access(request.user):
-            raise PermissionDenied("Only platform administrators can refresh a connection.")
-        deployment = get_object_or_404(Deployment, pk=pk, status=Deployment.Status.ACTIVE)
+        deployment = get_object_or_404(
+            operator_deployments(request.user).filter(can_request=True), pk=pk, status=Deployment.Status.ACTIVE,
+        )
         serializer = PasswordConfirmation(data=request.data)
         serializer.is_valid(raise_exception=True)
         confirm_password(request.user, serializer.validated_data["current_password"])
         try:
             count, reset_verified = verify_saved_connection(deployment, actor=request.user)
         except DiscoveryError as error:
-            raise ValidationError({"detail": str(error)}) from None
+            detail = str(error) if has_full_account_access(request.user) else (
+                "Connection check failed. Contact your technical administrator."
+            )
+            raise ValidationError({"detail": detail}) from None
         return Response({"verified_accounts": count, "reset_verified": reset_verified, "enrolled": True})
 
     @action(detail=True)

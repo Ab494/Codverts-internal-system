@@ -1,0 +1,13 @@
+[Unit]
+Description=Verify saved Codverts Ops account connections
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=codverts-ops
+Group=codverts-ops
+WorkingDirectory=/opt/codverts-ops/backend
+EnvironmentFile=/etc/codverts-ops/backend.env
+ExecStart=/opt/codverts-ops/backend/venv/bin/python manage.py check_account_connections --limit 50 --interval-minutes 20
+NoNewPrivileges=true

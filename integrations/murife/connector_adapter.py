@@ -33,9 +33,18 @@ class MurifeAccountAdapter:
         config = getattr(settings, "CODVERTS_MURIFE_ACCOUNTS", {})
         self.company_id = config.get("company_id")
         protected = config.get("protected_user_ids")
+        self.discovery_only = config.get("discovery_only") is True
+        connector = getattr(settings, "CODVERTS_CONNECTOR", {})
+        if self.discovery_only and (
+            connector.get("reset_keys")
+            or any(connector.get(flag) for flag in (
+                "enable_direct_password_reset", "enable_reset_operations", "enable_staff_access",
+            ))
+        ):
+            raise ImproperlyConfigured("Discovery-only Murife configuration cannot enable account operations.")
         if (
             type(self.company_id) is not int or self.company_id < 1
-            or not isinstance(protected, (list, tuple)) or not protected
+            or not isinstance(protected, (list, tuple)) or (not protected and not self.discovery_only)
             or any(type(user_id) is not int or user_id < 1 for user_id in protected)
         ):
             raise ImproperlyConfigured("Murife account discovery requires a company ID and protected user IDs.")
@@ -46,6 +55,8 @@ class MurifeAccountAdapter:
             or self.rotation_user_id in self.protected_ids
         ):
             raise ImproperlyConfigured("The rotation super-admin must have an ID distinct from protected accounts.")
+        if self.discovery_only and self.rotation_user_id is None:
+            raise ImproperlyConfigured("Discovery-only Murife configuration requires the shared administrator ID.")
         staff = config.get("managed_staff_ids", [])
         if not isinstance(staff, (list, tuple)) or any(type(user_id) is not int or user_id < 1 for user_id in staff):
             raise ImproperlyConfigured("Managed staff accounts must be specified by positive account IDs.")
@@ -53,6 +64,8 @@ class MurifeAccountAdapter:
 
     def accounts(self):
         users = get_user_model().objects.filter(company_id=self.company_id)
+        if self.discovery_only:
+            users = users.filter(pk=self.rotation_user_id, email__iexact=ROTATION_EMAIL, is_staff=True, is_superuser=True)
         return users.prefetch_related("groups", "user_permissions")
 
     def reset_admins(self):

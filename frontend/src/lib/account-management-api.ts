@@ -12,6 +12,7 @@ export type DeploymentAccess = {
   can_request: boolean;
   can_approve: boolean;
   can_enroll: boolean;
+  can_check_connection: boolean;
   installation_id: string | null;
   has_saved_connector: boolean;
   last_connection_check: string | null;
@@ -94,6 +95,20 @@ export async function enrollManagedDeployment(deployment: number, fields: FormDa
   return (await apiClient.post<EnrollmentResult>(`/account-management/${deployment}/enroll/`, {
     ...Object.fromEntries(fields),
     check_only: checkOnly,
+  })).data;
+}
+
+export async function fetchConnectionSummary(deployment: number, signal?: AbortSignal) {
+  return (await apiClient.get<{
+    status: "disconnected" | "needs_attention" | "stale" | "verified";
+    reset_enabled: boolean | null;
+    last_verified_at: string | null;
+  }>(`/account-management/${deployment}/connection-summary/`, { signal })).data;
+}
+
+export async function connectManagedDeployment(deployment: number, code: string, currentPassword: string) {
+  return (await apiClient.post<EnrollmentResult>(`/account-management/${deployment}/connect-with-code/`, {
+    code, current_password: currentPassword,
   })).data;
 }
 

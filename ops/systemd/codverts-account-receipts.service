@@ -1,0 +1,17 @@
+[Unit]
+Description=Codverts Ops saved connection reset receipt worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=codverts-ops
+Group=codverts-ops
+WorkingDirectory=/opt/codverts-ops/backend
+EnvironmentFile=/etc/codverts-ops/backend.env
+ExecStart=/opt/codverts-ops/backend/venv/bin/python manage.py run_admin_reset_worker --saved-connections
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
