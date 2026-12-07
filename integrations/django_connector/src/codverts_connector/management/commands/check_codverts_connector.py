@@ -7,6 +7,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.urls import resolve, Resolver404
 
 from ...validation import validate_configuration
+from ...account_policy import validate_shared_admin
 
 
 class Command(BaseCommand):
@@ -14,6 +15,8 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--mount", default="/connect")
+        parser.add_argument("--shared-admin", action="store_true",
+                            help="Verify shared administrator policy.")
         parser.add_argument("--database", default=DEFAULT_DB_ALIAS)
 
     def handle(self, *args, **options):
@@ -70,6 +73,15 @@ class Command(BaseCommand):
 
         report("Connector database migrations applied", migrations_ready)
 
+        if options["shared_admin"]:
+            if not failures:
+                policy_errors = validate_shared_admin()
+                report("Shared administrator policy valid", not policy_errors)
+                for error in policy_errors:
+                    self.stdout.write(f"       {error}")
+            else:
+                self.stdout.write("[SKIP] Shared administrator policy")
+
         if failures:
             raise CommandError(
                 f"Preflight failed: {len(failures)} check(s) require attention."
@@ -79,7 +91,11 @@ class Command(BaseCommand):
             self.style.SUCCESS("\nLocal installation checks passed.")
         )
 
+        if not options["shared_admin"]:
+            self.stdout.write(
+                "Shared administrator policy has not been verified."
+            )
+
         self.stdout.write(
-            "Account eligibility and remote connectivity "
-            "must still be verified during enrollment."
+            "Remote connectivity and enrollment must still be verified."
         )
