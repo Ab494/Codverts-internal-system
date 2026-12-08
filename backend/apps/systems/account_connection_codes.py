@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import secrets
 from datetime import timedelta
 
@@ -8,7 +9,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from apps.audit.models import AuditLog
-from apps.projects.vault import decrypt, encrypt
+from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
 
 from .account_connector_credentials import encrypt_enrollment
 from .account_discovery import DiscoveryError, parse_origin
@@ -18,10 +19,25 @@ from .models import Deployment
 
 CODE_LIFETIME = timedelta(minutes=15)
 CODE_PREFIX = "cops_"
+CONNECTION_CODE_PATTERN = re.compile(r"cops_[A-Za-z0-9_-]{43}", re.ASCII)
+INSTALLER_TOKEN_PATTERN = re.compile(r"cops_install_[A-Za-z0-9_-]{43}", re.ASCII)
 
 
 def code_digest(code):
     return hashlib.sha256(code.encode()).hexdigest()
+
+
+@sensitive_variables()
+def decode_payload(entry, expected_fields, invalid):
+    try:
+        payload = json.loads(decrypt(entry.encrypted_credentials))
+    except (SecretsUnavailable, ValueError, TypeError):
+        raise DiscoveryError(invalid) from None
+
+    if not isinstance(payload, dict) or set(payload) != expected_fields:
+        raise DiscoveryError(invalid)
+
+    return payload
 
 
 @transaction.atomic
@@ -60,14 +76,43 @@ def redeem_connection_code(deployment_id, code, *, actor):
         pk=deployment_id, status=Deployment.Status.ACTIVE,
     ).order_by("pk").first()
     invalid = "This connection code is invalid or expired. Request a new code for this system."
-    if not deployment:
+    if not deployment or not CONNECTION_CODE_PATTERN.fullmatch(code):
         raise DiscoveryError(invalid)
     entry = DeploymentConnectionCode.objects.select_for_update().filter(deployment=deployment).first()
     if not entry or entry.expires_at <= timezone.now() or not secrets.compare_digest(entry.digest, code_digest(code)):
         raise DiscoveryError(invalid)
-    values = json.loads(decrypt(entry.encrypted_credentials))
-    if values.pop("deployment_id") != deployment.pk or values.pop("environment_url") != deployment.environment_url:
+    values = decode_payload(entry, {
+        "deployment_id", "environment_url", "installation",
+        "mount", "key_id", "secret", "reset_key_id", "reset_secret",
+    }, invalid)
+
+    if (
+        type(values["deployment_id"]) is not int
+        or values["deployment_id"] != deployment.pk
+        or values["environment_url"] != deployment.environment_url
+    ):
         raise DiscoveryError(invalid)
+
+    if any(
+        not isinstance(values[field], str)
+        for field in ("installation", "mount", "key_id", "secret")
+    ):
+        raise DiscoveryError(invalid)
+
+    reset_key = values["reset_key_id"]
+    reset_secret = values["reset_secret"]
+
+    if not (
+        (reset_key is None and reset_secret is None)
+        or (
+            isinstance(reset_key, str) and bool(reset_key)
+            and isinstance(reset_secret, str) and bool(reset_secret)
+        )
+    ):
+        raise DiscoveryError(invalid)
+
+    values.pop("deployment_id")
+    values.pop("environment_url")
     count = save_deployment_enrollment(deployment, actor=actor, check_only=False, **values)
     entry.delete()
     return count, bool(values.get("reset_key_id"))
@@ -121,14 +166,22 @@ def register_connector(deployment_id, token, values):
     deployment = Deployment.objects.select_for_update().filter(
         pk=deployment_id, status=Deployment.Status.ACTIVE,
     ).order_by("pk").first()
-    if not deployment:
+    if not deployment or not INSTALLER_TOKEN_PATTERN.fullmatch(token):
         raise DiscoveryError(invalid)
     entry = DeploymentConnectionCode.objects.select_for_update().filter(deployment=deployment).first()
     if not entry or entry.expires_at <= timezone.now() or not secrets.compare_digest(entry.digest, code_digest(token)):
         raise DiscoveryError(invalid)
-    scope = json.loads(decrypt(entry.encrypted_credentials))
+    scope = decode_payload(entry, {
+        "deployment_id", "environment_url",
+        "allow_password_changes", "issuer",
+    }, invalid)
+
     if (
-        scope["deployment_id"] != deployment.pk
+        type(scope["deployment_id"]) is not int
+        or type(scope["allow_password_changes"]) is not bool
+        or type(scope["issuer"]) is not int
+        or not 1 <= scope["issuer"] <= 2**63 - 1
+        or scope["deployment_id"] != deployment.pk
         or scope["environment_url"] != deployment.environment_url
         or already_connected(deployment)
     ):

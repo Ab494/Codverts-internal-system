@@ -57,6 +57,129 @@ class AdminResetWorkflowTests(APITestCase):
         DeploymentAccountGrant.objects.create(deployment=cls.deployment, user=cls.requester, can_request=True)
         DeploymentAccountGrant.objects.create(deployment=cls.deployment, user=cls.approver, can_approve=True)
 
+    @override_settings(SECRETS_ENCRYPTION_KEY=Fernet.generate_key())
+    def test_connection_tokens_reject_invalid_purpose_and_payload(self):
+        from apps.projects.vault import encrypt
+        from .account_connection_codes import (
+            code_digest, redeem_connection_code, register_connector,
+        )
+
+        demo = Deployment.objects.create(
+            client=self.deployment.client,
+            environment_url=f"https://{HOST}/",
+            environment="demo",
+        )
+
+        code = "cops_" + "a" * 43
+        token = "cops_install_" + "b" * 43
+
+        credentials = {
+            "installation": "demo-installation",
+            "mount": "/connect",
+            "key_id": "read",
+            "secret": "cd" * 32,
+            "reset_key_id": None,
+            "reset_secret": None,
+        }
+
+        binding = {
+            "deployment_id": demo.pk,
+            "environment_url": demo.environment_url,
+        }
+
+        connection_payload = {**binding, **credentials}
+        installer_payload = {
+            **binding,
+            "issuer": self.outsider.pk,
+            "allow_password_changes": False,
+        }
+
+        cases = [
+            ("installer_as_code", token, installer_payload, False),
+            ("code_as_installer", code, connection_payload, True),
+            ("wrong_installer_payload", token, connection_payload, True),
+            ("wrong_connection_payload", code, installer_payload, False),
+            ("empty_payload", token, {}, True),
+            ("list_payload", token, [], True),
+            ("missing_issuer", token, binding, True),
+            ("invalid_issuer", token, {
+                **installer_payload, "issuer": True,
+            }, True),
+            ("negative_issuer", token, {
+                **installer_payload, "issuer": -1,
+            }, True),
+            ("invalid_permission", token, {
+                **installer_payload, "allow_password_changes": "false",
+            }, True),
+            ("unexpected_field", token, {
+                **installer_payload, "extra": True,
+            }, True),
+            ("wrong_deployment", token, {
+                **installer_payload, "deployment_id": self.deployment.pk,
+            }, True),
+            ("incomplete_reset_credentials", code, {
+                **connection_payload, "reset_key_id": "write",
+            }, False),
+            ("malformed_token", "invalid-token", installer_payload, True),
+        ]
+
+        with patch(
+            "apps.systems.account_connection_codes.save_deployment_enrollment"
+        ) as enroll:
+            for name, credential, payload, installer in cases:
+                with self.subTest(case=name):
+                    entry, _ = DeploymentConnectionCode.objects.update_or_create(
+                        deployment=demo,
+                        defaults={
+                            "digest": code_digest(credential),
+                            "encrypted_credentials": encrypt(json.dumps(payload)),
+                            "expires_at": timezone.now() + timedelta(minutes=15),
+                        },
+                    )
+
+                    with self.assertRaises(DiscoveryError):
+                        if installer:
+                            register_connector(demo.pk, credential, credentials)
+                        else:
+                            redeem_connection_code(
+                                demo.pk, credential, actor=self.outsider,
+                            )
+
+                    self.assertTrue(
+                        DeploymentConnectionCode.objects.filter(
+                            pk=entry.pk, digest=code_digest(credential),
+                        ).exists()
+                    )
+
+            for corrupted in ("invalid-ciphertext", encrypt("invalid-json")):
+                entry, _ = DeploymentConnectionCode.objects.update_or_create(
+                    deployment=demo,
+                    defaults={
+                        "digest": code_digest(token),
+                        "encrypted_credentials": corrupted,
+                        "expires_at": timezone.now() + timedelta(minutes=15),
+                    },
+                )
+
+                with self.assertRaises(DiscoveryError):
+                    register_connector(demo.pk, token, credentials)
+
+                self.assertTrue(
+                    DeploymentConnectionCode.objects.filter(pk=entry.pk).exists()
+                )
+
+            enroll.assert_not_called()
+
+        self.assertFalse(
+            DeploymentConnectorCredentials.objects.filter(deployment=demo).exists()
+        )
+        self.assertFalse(
+            DeploymentAccountDiscoveryState.objects.filter(deployment=demo).exists()
+        )
+        self.assertFalse(
+            ManagedDeploymentAccount.objects.filter(deployment=demo).exists()
+        )
+
     def request_body(self, **overrides):
         return {"account": self.account.pk, "reason": "Administrator requested recovery",
                 "idempotency_key": str(uuid4()), "current_password": "fixture-request-password", **overrides}
