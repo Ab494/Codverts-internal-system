@@ -23,6 +23,7 @@ import { formatDateTime } from "@/lib/format";
 
 import { DeploymentWorkspace, ResetDialog } from "./workspace";
 import { BulkRotations } from "./bulk-rotations";
+import { BulkRotationWorkspace } from "./bulk-rotation-workspace";
 import { EnrollmentDialog } from "./enrollment-dialog";
 import { ResetHistory } from "./reset-history";
 
@@ -114,17 +115,18 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const [settingsOverride, setSettingsOpen] = useState<boolean>();
   const needsAttention = attentionOverride ?? params.get("attention") === "1";
   const settingsOpen = settingsOverride ?? params.get("view") === "integration";
-  const [view, setView] = useState<"shared" | "all" | "history">("shared");
+  const [view, setView] = useState<"shared" | "all" | "bulk" | "history">("shared");
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
   const inSettings = settingsOpen && !!access.data?.can_manage_connectors;
   const sharedView = !inSettings && view === "shared";
   const showHistory = !inSettings && view === "history";
+  const showBulk = !inSettings && view === "bulk";
   const deployments = useQuery({
     queryKey: ["account-management", "deployments", me?.id, page, query, sharedView, inSettings && needsAttention],
     queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView, inSettings && needsAttention),
-    enabled: !!access.data?.has_access && !selected && !showHistory && !sharedView,
+    enabled: !!access.data?.has_access && !selected && !showHistory && !showBulk && !sharedView,
   });
 
   const shared = useQuery({
@@ -205,7 +207,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const overview = useQuery({
     queryKey: ["account-management", "overview", me?.id],
     queryFn: ({ signal }) => fetchVerificationOverview(signal),
-    enabled: !!access.data?.has_access && !selected && !sharedView && !showHistory,
+    enabled: !!access.data?.has_access && !selected && !sharedView && !showHistory && !showBulk,
   });
 
   function showSettings(open: boolean) {
@@ -252,6 +254,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               {([
                 ["shared", "Shared administrator"],
                 ["all", "All systems"],
+                ["bulk", "Bulk rotations"],
                 ["history", "Activity history"],
               ] as const).map(([key, label]) => (
                 <button
@@ -276,12 +279,23 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               ))}
             </nav>
           )}
-          {showHistory && me ? <>
-            <div className="flex justify-end">
-              <Button size="sm" variant="secondary" onClick={() => setBulkResults({})}>Bulk rotations</Button>
-            </div>
+          {showBulk && me ? (
+            <BulkRotationWorkspace
+              operatorId={me.id}
+              onOpen={(id) => setBulkResults({ id })}
+              onCreate={() => {
+                setView("shared");
+                setPage(1);
+                setNotice("");
+                setSelection(new Set());
+                setSearch("");
+                setEnvironmentFilter("all");
+                setStatusFilter("ready");
+              }}
+            />
+          ) : showHistory && me ? (
             <ResetHistory operatorId={me.id} canManageConnectors={!!access.data?.can_manage_connectors} />
-          </> : <>
+          ) : <>
            {sharedView && shared.data && (
   <SummaryCards
     total={shared.data.length}
@@ -539,7 +553,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               setReviewKey(undefined);
               setSelection(new Set());
               setNotice(`Password changes queued for ${result.target_count} ${result.target_count === 1 ? "system" : "systems"}.`);
-              setView("history");
+              setView("bulk");
               setBulkResults({ id: result.id });
               void cache.invalidateQueries({ queryKey: ["account-management", "bulk-requests"] });
             } catch (error) {

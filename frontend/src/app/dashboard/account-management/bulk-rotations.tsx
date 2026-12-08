@@ -64,7 +64,7 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
   const changed = results.filter((row) => row.state === "password_changed").length;
   const pending = results.filter((row) => ["queued", "checking"].includes(row.state)).length;
 
-  return <Modal title={id ? "Rotation results" : "Bulk rotation requests"} onClose={() => { if (!revealing) onClose(); }}>
+  return <Modal size="lg" title={id ? "Password change results" : "Password change history"} onClose={() => { if (!revealing) onClose(); }}>
     <div className="space-y-3">
       {query.isPending && <p role="status">Loading…</p>}
       {query.isError && <p role="alert">Couldn’t load rotations. <Button size="sm" onClick={() => void query.refetch()}>Retry</Button></p>}
@@ -101,16 +101,61 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
             { header: "Session invalidation", value: (row) => row.session_verification === "not_measured" ? "Not measured by this rotation" : "" },
           ], results);
         }}>Download report</Button>}
-        <p role="status" className="text-sm text-muted">{changed} changed · {pending} pending · {results.length - changed - pending} with issues</p>
+        <section className="space-y-4 rounded-xl border border-line bg-gray-50 p-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold">Execution progress</p>
+            <span className="text-sm font-semibold tabular-nums">
+              {results.length ? Math.round(((results.length - pending) / results.length) * 100) : 0}%
+            </span>
+          </div>
+
+          <div
+            role="progressbar"
+            aria-label="Password change processing progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={results.length ? Math.round(((results.length - pending) / results.length) * 100) : 0}
+            className="h-2 overflow-hidden rounded-full bg-gray-200"
+          >
+            <div
+              className="h-full rounded-full bg-brand-600 transition-all duration-300"
+              style={{
+                width: `${results.length ? ((results.length - pending) / results.length) * 100 : 0}%`,
+              }}
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2" aria-live="polite">
+            <div className="rounded-lg border border-green-100 bg-green-50 p-3">
+              <p className="text-xl font-bold text-green-700">{changed}</p>
+              <p className="text-xs text-green-700">Successful</p>
+            </div>
+            <div className="rounded-lg border border-blue-100 bg-blue-50 p-3">
+              <p className="text-xl font-bold text-blue-700">{pending}</p>
+              <p className="text-xs text-blue-700">Processing</p>
+            </div>
+            <div className="rounded-lg border border-amber-100 bg-amber-50 p-3">
+              <p className="text-xl font-bold text-amber-800">
+                {results.length - changed - pending}
+              </p>
+              <p className="text-xs text-amber-800">With issues</p>
+            </div>
+          </div>
+        </section>
         {checkMessage && <p role="status" className="text-sm">{checkMessage}</p>}
         {!results.length && <p className="text-sm">No execution results are available for this request.</p>}
-        <ul className="max-h-80 divide-y divide-line overflow-y-auto">
-          {results.map((row) => <li key={row.id} className="space-y-2 py-3 text-sm">
+        <ul className="max-h-96 divide-y divide-line overflow-y-auto rounded-xl border border-line">
+          {results.map((row) => <li key={row.id} className="space-y-2 p-4 text-sm transition-colors hover:bg-gray-50">
             <p className="font-medium">{row.name}</p>
             <p className="break-all text-xs text-muted">{deploymentEnvironments[row.environment]} · {row.origin}</p>
             {row.session_verification === "not_measured" && <p className="text-xs text-muted">Session sign-out was not measured by this rotation.</p>}
             {row.completed_at && <p className="text-xs text-muted">{formatDateTime(row.completed_at)}</p>}
-            <Badge tone={row.state === "password_changed" ? "success" : "neutral"}>{labels[row.state] ?? row.state}</Badge>
+            <Badge tone={
+              row.state === "password_changed" ? "success"
+                : row.state === "failed" ? "danger"
+                : ["needs_review", "unavailable"].includes(row.state) ? "warning"
+                : "info"
+            }>{labels[row.state] ?? row.state}</Badge>
             {resultActions[row.state] && <Button size="sm" variant="secondary" className="ml-2" disabled={revealing} onClick={() => {
               setRevealId(revealId === row.id ? undefined : row.id); setPassword(""); setError(""); setCheckMessage("");
             }}>{resultActions[row.state][revealId === row.id ? 1 : 0]}</Button>}
