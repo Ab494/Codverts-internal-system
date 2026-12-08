@@ -173,3 +173,87 @@ Ops before retrying. Existing connections keep their current credentials and
 use **Check connection** or the manual reconnect flow. This command provisions
 and registers Django connectors. Other connectors keep the manual fallback
 until they implement the same registration API.
+
+## Simplified connector installer
+
+The installer provides separate operations for environment detection,
+package installation, credential preparation, application preflight
+and registration.
+
+### 1. Detect the target environment
+
+    python3 install_connector.py --python /path/to/venv/bin/python
+
+### 2. Verify the connector wheel
+
+    python3 install_connector.py \
+      --python /path/to/venv/bin/python \
+      --wheel-dir /path/to/wheels \
+      --sha256 TRUSTED_RELEASE_SHA256
+
+### 3. Install the verified connector
+
+Repeat the previous command with --apply.
+
+Installation requires a dedicated virtual environment without inherited
+system packages. Existing connector installations are not overwritten.
+The installer does not upgrade or downgrade Django or install dependencies.
+
+Obtain the expected checksum from a trusted release source.
+
+### 4. Prepare private credentials
+
+    python3 install_connector.py \
+      --python /path/to/venv/bin/python \
+      --manage-py /path/to/manage.py \
+      --deployment DEPLOYMENT_ID \
+      --prepare /private/path/connector.json \
+      --enable-password-changes
+
+Omit --enable-password-changes for discovery-only preparation.
+The credential directory must already exist and be private.
+Existing credential files are preserved.
+
+### 5. Configure and deploy the application
+
+Load the generated configuration through the application's secret
+management mechanism. Configure the approved account adapter,
+protected accounts, URL mount and connector migrations.
+
+Application-specific configuration requires technical review.
+The installer does not modify application settings or apply migrations.
+
+### 6. Run application preflight
+
+    python3 install_connector.py \
+      --python /path/to/venv/bin/python \
+      --manage-py /path/to/manage.py \
+      --check \
+      --mount /connect \
+      --shared-admin
+
+### 7. Register with Codverts Ops
+
+Generate a deployment-specific installer token in Ops immediately
+before registration.
+
+    python3 install_connector.py \
+      --python /path/to/venv/bin/python \
+      --manage-py /path/to/manage.py \
+      --deployment DEPLOYMENT_ID \
+      --register \
+      --ops-origin https://ops.example.org
+
+Enter the token through the hidden prompt or provide a private
+--token-file. Remove temporary token files after use.
+
+The simplified registration workflow requires shared administrator
+verification and HTTPS on port 443.
+
+Use --allow-legacy for explicitly approved Django 4.1.5 compatibility
+pilots. This version is no longer security-supported.
+
+Initial connector deployment requires technical authorization.
+Routine password rotation is performed through Codverts Ops.
+
+Hosted registration and production rollout require separate validation.
