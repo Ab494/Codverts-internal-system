@@ -217,7 +217,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   }
 
   return (
-    <div className="min-w-0 space-y-4 bg-page px-4 py-4 sm:px-6">
+    <div className="min-w-0 space-y-4 bg-page px-4 py-3 sm:px-6">
       <PageHeader title={inSettings ? "Integration settings" : "Account Management"}
         description={inSettings ? "Connect deployments and verify connector access." : "Manage administrator access across your connected systems."}
         actions={!selected && access.data?.can_manage_connectors && (
@@ -262,7 +262,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                     setPage(1);
                     setNotice("");
                   }}
-                  className={`border-b-2 px-1 py-3 text-sm font-medium
+                  className={`border-b-2 px-1 py-2.5 text-sm font-medium
                     transition-colors focus-visible:outline-2
                     focus-visible:outline-brand-600 ${
                       view === key
@@ -295,7 +295,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               <Card key={label} className="p-3"><p className="text-sm text-muted">{label}</p><p className="text-xl font-bold">{count}</p></Card>
             ))}
           </div>}
-        <Card className="min-w-0 space-y-3 p-4">
+        <Card className="min-w-0 space-y-3 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {sharedView ? <div>
               <p className="text-xs font-medium text-muted">Shared administrator</p>
@@ -318,7 +318,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             </Button>}
           </div>
           {sharedView && <p id="saved-status-help" className="text-xs text-muted">
-            Check connections tests connected systems matching your filters. Refresh statuses only reloads recorded results.
+            Check connections verifies matching systems. Refresh statuses reloads saved results.
           </p>}
           <div className={sharedView ? "grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]" : "flex flex-wrap gap-2"}>
             <Input type="search" aria-label="Search systems" placeholder="Search systems…" maxLength={150}
@@ -348,14 +348,14 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {sharedView && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={!canReview} onClick={() => { setReviewError(""); setReviewKey(crypto.randomUUID()); void shared.refetch(); }}>
-                Change selected passwords
+                Change passwords
               </Button>
               {selection.size > 0 && <Button size="sm" variant="ghost" onClick={() => setSelection(new Set())}>Clear selection</Button>}
             </div>
             <span aria-live="polite" className="text-xs text-muted">
               {selection.size
                 ? `${allSelected ? "All " : ""}${selection.size} selected across matching pages (${visibleSelected} on this page)`
-                : "0 selected. The header checkbox selects ready systems across matching pages."}
+                : "Select ready systems to change their passwords."}
             </span>
           </div>}
           {sharedView && selection.size > 0 && !canReview && <p role="status" className="text-xs text-amber-900">
@@ -372,7 +372,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             <>
               <div className="overflow-x-auto rounded-card border border-line" role="region" aria-label={sharedView ? "Shared administrator systems" : "Deployments"} tabIndex={0}>
                 <table className="w-full min-w-[36rem] text-left text-sm">
-                  <thead className="bg-gray-100 text-xs"><tr>
+                  <thead className="bg-gray-50 text-xs text-muted"><tr>
                     {sharedView && <th scope="col" className={tableCell}>
                       <input type="checkbox" className="align-middle" aria-label="Select all ready systems across matching pages"
                         title="Select all ready systems across matching pages" checked={allSelected}
@@ -384,7 +384,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                       sharedView ? "Last password change" : "Last verified", "Action"].map((column) => <th key={column} scope="col" className={tableCell}>{column}</th>)}
                   </tr></thead>
                   <tbody className="divide-y divide-line">
-                    {rows.map((deployment) => <tr key={deployment.id} className="hover:bg-gray-50">
+                    {rows.map((deployment) => <tr key={deployment.id} className="transition-colors hover:bg-brand-50/40">
                       {sharedView && <td className={tableCell}><input type="checkbox" className="align-middle"
                         aria-label={`Select ${deployment.name}, ${deployment.environment_url}`}
                         checked={selection.has(deployment.id)}
