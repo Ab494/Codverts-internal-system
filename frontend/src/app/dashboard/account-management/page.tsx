@@ -4,8 +4,8 @@ import { Suspense, useDeferredValue, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { isAxiosError } from "axios";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CircleAlert, CircleCheck, Layers, RefreshCw, Settings } from "lucide-react";
-
+import { ArrowLeft, RefreshCw, Settings } from "lucide-react";
+import { SummaryCards } from "./summary-cards";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -257,22 +257,14 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             </div>
             <ResetHistory operatorId={me.id} canManageConnectors={!!access.data?.can_manage_connectors} />
           </> : <>
-          {sharedView && shared.data && <div role="group" aria-label="Filter systems by readiness" className="grid grid-cols-3 gap-2">
-            {([
-              ["Total systems", shared.data.length, "", Layers, "bg-gray-100 text-gray-600"],
-              ["Ready", readyCount, "Ready", CircleCheck, "bg-green-100 text-green-800"],
-              ["Needs attention", shared.data.length - readyCount, "attention", CircleAlert, "bg-amber-100 text-amber-900"],
-            ] as const).map(([label, count, filter, Icon, color]) => (
-              <button key={label} type="button" aria-pressed={statusFilter === filter} onClick={() => filterByStatus(filter)}
-                className={`flex min-w-0 flex-col items-start gap-2 rounded-card border bg-surface p-2 text-left shadow-card hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:flex-row sm:items-center sm:p-3 ${statusFilter === filter ? "border-brand-600 ring-1 ring-brand-600" : "border-line"}`}>
-                <span className={`rounded-control p-1.5 ${color}`}><Icon size={16} aria-hidden="true" /></span>
-                <span className="min-w-0">
-                  <span className="block text-xs text-muted">{label}</span>
-                  <span className="block text-lg font-semibold tabular-nums">{count}</span>
-                </span>
-              </button>
-            ))}
-          </div>}
+           {sharedView && shared.data && (
+  <SummaryCards
+    total={shared.data.length}
+    ready={readyCount}
+    selected={statusFilter}
+    onSelect={filterByStatus}
+  />
+)}
           {!sharedView && overview.data && <div className="grid gap-2 sm:grid-cols-3">
             {([["Deployments", overview.data.total], ["Recently verified", overview.data.verified],
               ["Require verification", overview.data.needs_verification]] as const).map(([label, count]) => (
