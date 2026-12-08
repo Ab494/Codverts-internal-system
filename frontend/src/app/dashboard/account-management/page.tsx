@@ -379,7 +379,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {sharedView && shared.data && !shared.isError && eligible.length === 0 && <p role="status"
             className="rounded-control bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {readyCount ? "No ready systems match these filters. Choose All statuses or adjust your search."
-              : "No systems are ready for a password change. Open a system's action menu to view details."}
+              : "No systems are ready for a password change. Check connections or review systems that need attention."}
           </p>}
           {current.isPending && <p role="status">Loading systems…</p>}
           {current.isError && <p role="alert">Couldn’t load systems. <Button size="sm" onClick={() => void current.refetch()}>Retry</Button></p>}
@@ -445,6 +445,16 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                             name={deployment.name}
                             canRotate={deployment.shared_admin?.status === "ready"}
                             canCheck={deployment.can_check_connection}
+                            canConnect={
+                              !!access.data?.can_manage_connectors &&
+                              !!deployment.can_enroll &&
+                              !deployment.installation_id
+                            }
+                            onConnect={() => {
+                              setCheckOnly(false);
+                              setNotice("");
+                              setConnecting(deployment);
+                            }}
                             onRotate={() => setRotation({
                               deployment,
                               key: crypto.randomUUID(),
