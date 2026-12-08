@@ -6,6 +6,7 @@ import { isAxiosError } from "axios";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw, Settings } from "lucide-react";
 import { SummaryCards } from "./summary-cards";
+import { SystemActions } from "./system-actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -364,7 +365,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {sharedView && shared.data && !shared.isError && eligible.length === 0 && <p role="status"
             className="rounded-control bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {readyCount ? "No ready systems match these filters. Choose All statuses or adjust your search."
-              : "No systems are ready for a password change. Open Details to see what needs attention."}
+              : "No systems are ready for a password change. Open a system's action menu to view details."}
           </p>}
           {current.isPending && <p role="status">Loading systems…</p>}
           {current.isError && <p role="alert">Couldn’t load systems. <Button size="sm" onClick={() => void current.refetch()}>Retry</Button></p>}
@@ -426,17 +427,17 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                             </Button>
                           ) : <span className="text-muted">Unavailable</span>
                         ) : sharedView ? (
-                          <div className="flex flex-wrap items-center gap-1">
-                            {deployment.shared_admin?.status === "ready" && <Button size="sm" variant="secondary"
-                              aria-label={`Change shared administrator password for ${deployment.name}`}
-                              onClick={() => setRotation({ deployment, key: crypto.randomUUID() })}>
-                              Change password
-                            </Button>}
-                            <Button size="sm" variant="ghost" aria-label={`Details for ${deployment.name}`}
-                              onClick={() => setDetailsId(deployment.id)}>Details</Button>
-                            {deployment.can_check_connection && <Button size="sm" variant="ghost"
-                              aria-label={`Check now for ${deployment.name}`} onClick={() => checkConnection(deployment)}>Check now</Button>}
-                          </div>
+                          <SystemActions
+                            name={deployment.name}
+                            canRotate={deployment.shared_admin?.status === "ready"}
+                            canCheck={deployment.can_check_connection}
+                            onRotate={() => setRotation({
+                              deployment,
+                              key: crypto.randomUUID(),
+                            })}
+                            onCheck={() => checkConnection(deployment)}
+                            onDetails={() => setDetailsId(deployment.id)}
+                          />
                         ) : (
                           <Button size="sm" variant={deployment.last_verified_at ? "primary" : "secondary"}
                             aria-label={`Open accounts for ${deployment.name}`} onClick={() => setSelected(deployment)}>
