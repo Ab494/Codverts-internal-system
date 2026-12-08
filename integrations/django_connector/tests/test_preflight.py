@@ -1,3 +1,5 @@
+import django
+
 from io import StringIO
 from unittest.mock import patch
 
@@ -91,6 +93,7 @@ class PreflightTests(TestCase):
 
         call_command(
             "check_codverts_connector",
+            allow_legacy=django.VERSION[:4] == (4, 1, 5, 'final'),
             mount="/",
             stdout=stdout,
         )
@@ -105,6 +108,7 @@ class PreflightTests(TestCase):
         with self.assertRaises(CommandError):
             call_command(
                 "check_codverts_connector",
+                allow_legacy=django.VERSION[:4] == (4, 1, 5, 'final'),
                 mount="/invalid",
                 stdout=StringIO(),
             )
@@ -118,3 +122,47 @@ class PreflightTests(TestCase):
                     mount="/",
                     stdout=StringIO(),
                 )
+
+
+    @override_settings(CODVERTS_CONNECTOR=VALID_CONFIG)
+    def test_approved_legacy_django_allowed(self):
+        stdout = StringIO()
+
+        with patch("django.VERSION", (4, 1, 5, "final", 0)):
+            call_command(
+                "check_codverts_connector",
+                mount="/",
+                allow_legacy=True,
+                stdout=stdout,
+            )
+
+        self.assertIn(
+            "Local installation checks passed.",
+            stdout.getvalue(),
+        )
+        self.assertIn(
+            "no longer security-supported",
+            stdout.getvalue(),
+        )
+
+    @override_settings(CODVERTS_CONNECTOR=VALID_CONFIG)
+    def test_other_legacy_versions_rejected(self):
+        versions = [
+            (4, 1, 4, "final", 0),
+            (4, 1, 6, "final", 0),
+            (4, 2, 0, "final", 0),
+            (4, 1, 5, "rc", 1),
+            (5, 1, 0, "final", 0),
+            (7, 0, 0, "final", 0),
+        ]
+
+        for version in versions:
+            with self.subTest(version=version):
+                with patch("django.VERSION", version):
+                    with self.assertRaises(CommandError):
+                        call_command(
+                            "check_codverts_connector",
+                            mount="/",
+                            allow_legacy=True,
+                            stdout=StringIO(),
+                        )

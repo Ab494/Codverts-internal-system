@@ -27,6 +27,11 @@ class Command(BaseCommand):
         parser.add_argument("--mount", default="/connect", help="Mounted connector path.")
         parser.add_argument("--shared-admin", action="store_true",
                             help="Require shared administrator verification.")
+        parser.add_argument(
+            "--allow-legacy",
+            action="store_true",
+            help="Permit an explicitly approved Django 4.1.5 legacy installation.",
+        )
         parser.add_argument("--token-file", type=Path, help="Read the installer token from a private file.")
         parser.add_argument("--enable-password-changes", action="store_true", help="Provision separate reset credentials.")
 
@@ -60,6 +65,7 @@ class Command(BaseCommand):
             "check_codverts_connector",
             mount=options["mount"],
             shared_admin=options["shared_admin"],
+            allow_legacy=options["allow_legacy"],
             stdout=self.stdout,
             stderr=self.stderr,
         )

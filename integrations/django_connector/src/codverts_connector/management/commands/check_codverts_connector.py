@@ -15,6 +15,11 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--mount", default="/connect")
+        parser.add_argument(
+            "--allow-legacy",
+            action="store_true",
+            help="Permit an explicitly approved Django 4.1.5 legacy installation.",
+        )
         parser.add_argument("--shared-admin", action="store_true",
                             help="Verify shared administrator policy.")
         parser.add_argument("--database", default=DEFAULT_DB_ALIAS)
@@ -32,9 +37,23 @@ class Command(BaseCommand):
         self.stdout.write("\nCodverts Connector - Installation Check\n")
 
         version = django.VERSION[:3]
-        supported = (5, 2) <= version[:2] < (7, 0)
+        standard_supported = (5, 2) <= version[:2] < (7, 0)
+        legacy_supported = (
+            options["allow_legacy"]
+            and version == (4, 1, 5)
+            and django.VERSION[3] == "final"
+        )
 
-        report(f"Django {django.get_version()} supported", supported)
+        report(
+            f"Django {django.get_version()} supported",
+            standard_supported or legacy_supported,
+        )
+
+        if legacy_supported:
+            self.stdout.write(self.style.WARNING(
+                "[WARNING] Django 4.1.5 is no longer security-supported. "
+                "Use only for approved legacy deployments."
+            ))
 
         report(
             "Connector application installed",

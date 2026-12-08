@@ -36,6 +36,56 @@ index. Apply connector migrations and test discovery and a reset on a disposable
 administrator before any deployment decision. Django 4.1 is end of life. The
 legacy wheel is for isolated compatibility pilots while upgrading the application.
 
+### Legacy installation preflight and registration
+
+Django compatibility policy:
+
+| Django version | Connector support |
+| --- | --- |
+| 5.2 to below 7.0 | Standard installation |
+| 4.1.5 final | Explicit legacy opt-in |
+| Other versions | Rejected |
+
+After configuring the adapter, mounting the connector and applying migrations,
+run the local installation preflight:
+
+```sh
+python manage.py check_codverts_connector --mount /connect --allow-legacy
+```
+
+For shared administrator password rotation:
+
+```sh
+python manage.py check_codverts_connector --mount /connect --allow-legacy --shared-admin
+```
+
+Register the legacy installation:
+
+```sh
+python manage.py register_codverts_connector DEPLOYMENT_ID --ops-origin https://ops.example.org --allow-legacy --shared-admin
+```
+
+Omit --shared-admin for discovery-only deployments that do not require
+shared administrator verification.
+
+The legacy flag is required during preflight and registration.
+It does not bypass configuration, migration, account policy when requested,
+credential or remote verification checks.
+
+Django 4.1.5 is no longer security-supported. The flag represents explicit
+operator opt-in, not centralized approval. Use only for approved, isolated
+compatibility pilots while planning an application upgrade.
+
+### Compatibility verification
+
+The connector regression suite has been verified against:
+
+- Django 6.1.1 using the standard connector source.
+- Django 4.1.5 using the installed legacy wheel.
+
+Both environments passed all 42 connector tests using isolated SQLite databases.
+Hosted deployment validation remains required before production rollout.
+
 ## Read protocol
 
 The connector exposes `GET v1/health` and `GET v1/accounts` under its mount. Accounts accepts `limit`, `cursor`, and `search`. Cursors expire after ten minutes and are tied to the installation and search term.

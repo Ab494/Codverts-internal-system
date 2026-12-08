@@ -85,3 +85,41 @@ class RegistrationCommandTests(SimpleTestCase):
             self.assertTrue(preflight.call_args.kwargs["shared_admin"])
             prompt.assert_not_called()
             https.assert_not_called()
+
+
+    @override_settings(CODVERTS_CONNECTOR={
+        "installation_id": "demo",
+        "keys": {"read": "ad" * 32},
+    })
+    def test_registration_forwards_legacy_approval(self):
+        command = (
+            "codverts_connector.management.commands."
+            "register_codverts_connector"
+        )
+
+        for allowed in (False, True):
+            with self.subTest(allow_legacy=allowed):
+                with (
+                    patch(
+                        f"{command}.call_command",
+                        side_effect=CommandError("Preflight stopped"),
+                    ) as preflight,
+                    patch(f"{command}.getpass") as prompt,
+                    patch(f"{command}.http.client.HTTPSConnection") as https,
+                ):
+                    with self.assertRaises(CommandError):
+                        call_command(
+                            "register_codverts_connector",
+                            42,
+                            ops_origin="https://ops.example.test/",
+                            allow_legacy=allowed,
+                            stdout=StringIO(),
+                        )
+
+                    preflight.assert_called_once()
+                    self.assertEqual(
+                        preflight.call_args.kwargs["allow_legacy"],
+                        allowed,
+                    )
+                    prompt.assert_not_called()
+                    https.assert_not_called()

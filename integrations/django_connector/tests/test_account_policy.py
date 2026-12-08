@@ -1,3 +1,5 @@
+import django
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
@@ -116,6 +118,7 @@ class SharedAdminPolicyTests(TestCase):
 
         call_command(
             "check_codverts_connector",
+            allow_legacy=django.VERSION[:4] == (4, 1, 5, 'final'),
             mount="/",
             shared_admin=True,
             stdout=output,
@@ -136,6 +139,7 @@ class SharedAdminPolicyTests(TestCase):
         with self.assertRaises(CommandError):
             call_command(
                 "check_codverts_connector",
+                allow_legacy=django.VERSION[:4] == (4, 1, 5, 'final'),
                 mount="/",
                 shared_admin=True,
                 stdout=output,
@@ -152,6 +156,7 @@ class SharedAdminPolicyTests(TestCase):
 
         call_command(
             "check_codverts_connector",
+            allow_legacy=django.VERSION[:4] == (4, 1, 5, 'final'),
             mount="/",
             stdout=StringIO(),
         )
