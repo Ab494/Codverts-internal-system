@@ -219,7 +219,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   return (
     <div className="min-w-0 space-y-4 bg-page px-4 py-4 sm:px-6">
       <PageHeader title={inSettings ? "Integration settings" : "Account Management"}
-        description={inSettings ? "Connect deployments and verify connector access." : "Check system readiness and change administrator passwords."}
+        description={inSettings ? "Connect deployments and verify connector access." : "Manage administrator access across your connected systems."}
         actions={!selected && access.data?.can_manage_connectors && (
           inSettings ? (
             <Button size="sm" variant="ghost" onClick={() => showSettings(false)}>
@@ -227,7 +227,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             </Button>
           ) : (
             <Button size="sm" variant="secondary" onClick={() => showSettings(true)}>
-              <Settings size={16} /> Integration settings
+              <Settings size={16} /> Manage connections
             </Button>
           )
         )} />
@@ -243,14 +243,38 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
         </>
       ) : (
         <>
-          {!inSettings && <nav aria-label="Account Management views" className="flex flex-wrap gap-2">
-            <Button size="sm" variant={sharedView ? "primary" : "secondary"} aria-current={sharedView ? "page" : undefined}
-              onClick={() => { setView("shared"); setPage(1); }}>Shared administrator</Button>
-            <Button size="sm" variant={view === "all" ? "primary" : "secondary"} aria-current={view === "all" ? "page" : undefined}
-              onClick={() => { setView("all"); setPage(1); }}>All systems</Button>
-            <Button size="sm" variant={showHistory ? "primary" : "secondary"} aria-current={showHistory ? "page" : undefined}
-              onClick={() => { setView("history"); setNotice(""); }}>History</Button>
-          </nav>}
+          {!inSettings && (
+            <nav
+              aria-label="Account Management views"
+              className="flex flex-wrap items-center gap-6 border-b border-line"
+            >
+              {([
+                ["shared", "Shared administrator"],
+                ["all", "All systems"],
+                ["history", "Activity history"],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-current={view === key ? "page" : undefined}
+                  onClick={() => {
+                    setView(key);
+                    setPage(1);
+                    setNotice("");
+                  }}
+                  className={`border-b-2 px-1 py-3 text-sm font-medium
+                    transition-colors focus-visible:outline-2
+                    focus-visible:outline-brand-600 ${
+                      view === key
+                        ? "border-brand-600 text-brand-700"
+                        : "border-transparent text-muted hover:text-ink"
+                    }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+          )}
           {showHistory && me ? <>
             <div className="flex justify-end">
               <Button size="sm" variant="secondary" onClick={() => setBulkResults({})}>Bulk rotations</Button>
@@ -274,7 +298,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
         <Card className="min-w-0 space-y-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {sharedView ? <div>
-              <p className="text-xs font-medium text-muted">Shared administrator account</p>
+              <p className="text-xs font-medium text-muted">Shared administrator</p>
               <h2 className="font-semibold">codverts@gmail.com</h2>
             </div> : <h2 className="font-semibold">Deployments</h2>}
             {sharedView && <div className="flex flex-wrap gap-2">
@@ -285,7 +309,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               <Button size="sm" variant="ghost" disabled={shared.isFetching}
                 aria-describedby="saved-status-help" onClick={() => void shared.refetch()}>
                 <RefreshCw size={14} aria-hidden="true" />
-                {shared.isFetching ? "Refreshing…" : "Refresh saved statuses"}
+                {shared.isFetching ? "Refreshing…" : "Refresh statuses"}
               </Button>
             </div>}
             {inSettings && <Button size="sm" variant="secondary" disabled={current.isFetching}
@@ -294,7 +318,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             </Button>}
           </div>
           {sharedView && <p id="saved-status-help" className="text-xs text-muted">
-            Check connections tests connected systems matching your filters. Refresh saved statuses only reloads recorded results.
+            Check connections tests connected systems matching your filters. Refresh statuses only reloads recorded results.
           </p>}
           <div className={sharedView ? "grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]" : "flex flex-wrap gap-2"}>
             <Input type="search" aria-label="Search systems" placeholder="Search systems…" maxLength={150}
