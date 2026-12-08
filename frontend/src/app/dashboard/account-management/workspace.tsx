@@ -244,16 +244,35 @@ export function ResetDialog({ dialog, deployment, onClose, onSaved }: {
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState("Routine password change");
+  const [customReason, setCustomReason] = useState("");
+  const effectiveReason = reason === "Other" ? customReason.trim() : reason;
   const [operationKey, setOperationKey] = useState(dialog.type === "request" ? dialog.key : "");
   const request = dialog.type === "review" ? dialog.request : undefined;
   const name = dialog.type === "request"
     ? (dialog.rotationOnly ? "codverts@gmail.com" : dialog.account.display_name)
     : dialog.request.account_name;
 
+  function generatePassword(form: HTMLFormElement | null) {
+    const password = form?.elements.namedItem("new-password");
+    const confirmation = form?.elements.namedItem("confirm-password");
+
+    if (!(password instanceof HTMLInputElement)
+      || !(confirmation instanceof HTMLInputElement)) return;
+
+    const bytes = crypto.getRandomValues(new Uint8Array(24));
+    const generated = "Aa7!" + Array.from(bytes, byte =>
+      byte.toString(16).padStart(2, "0")
+    ).join("");
+
+    password.value = generated;
+    confirmation.value = generated;
+    setError("");
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || dialog.type !== "request") return;
+    if (pending || dialog.type !== "request" || !effectiveReason) return;
     const form = event.currentTarget;
     const password = form.elements.namedItem("password");
     const newPassword = form.elements.namedItem("new-password");
@@ -272,7 +291,7 @@ export function ResetDialog({ dialog, deployment, onClose, onSaved }: {
     setPending(true);
     setError("");
     try {
-      const reset = await requestReset(dialog.account.id, reason.trim(), operationKey, value, replacement, dialog.rotationOnly);
+      const reset = await requestReset(dialog.account.id, effectiveReason, operationKey, value, replacement, dialog.rotationOnly);
       if (reset.remote_status === "password_rejected") {
         setError(executionLabels.password_rejected);
         setOperationKey(crypto.randomUUID());
@@ -287,7 +306,7 @@ export function ResetDialog({ dialog, deployment, onClose, onSaved }: {
   }
 
   return (
-    <Modal title={dialog.type === "request" ? "Reset administrator password" : "Administrator reset details"}
+    <Modal title={dialog.type === "request" ? "Change password" : "Password change details"}
       onClose={() => { if (!pending) onClose(); }}>
       <div className="space-y-4">
         <div className="rounded-control border border-line p-3 text-sm">
@@ -306,15 +325,38 @@ export function ResetDialog({ dialog, deployment, onClose, onSaved }: {
           </ul></div>
         </>}
         {dialog.type === "request" && <form className="space-y-3" onSubmit={submit}>
-          <label className="block text-sm">Reason
-            <Textarea required maxLength={500} value={reason} disabled={pending} onChange={(event) => setReason(event.target.value)} />
-          </label>
-          <PasswordField label="New password" name="new-password" autoComplete="new-password" maxLength={256} disabled={pending} />
+          <div className="space-y-2">
+            <PasswordField label="New password" name="new-password" autoComplete="new-password" maxLength={256} disabled={pending} />
+            <Button size="sm" variant="secondary" disabled={pending}
+              onClick={(event) => generatePassword(event.currentTarget.form)}>
+              Generate strong password
+            </Button>
+          </div>
           <PasswordField label="Confirm new password" name="confirm-password" autoComplete="new-password" maxLength={256} disabled={pending} />
+          <label className="block space-y-1 text-sm">
+            <span>Reason for password change</span>
+            <Select value={reason} disabled={pending}
+              onChange={(event) => setReason(event.target.value)}>
+              <option>Routine password change</option>
+              <option>Employee offboarding</option>
+              <option>Security precaution</option>
+              <option>Credential compromise</option>
+              <option>Other</option>
+            </Select>
+          </label>
+          {reason === "Other" && <label className="block space-y-1 text-sm">
+            <span>Specify reason</span>
+            <Textarea required maxLength={500} value={customReason}
+              disabled={pending}
+              onChange={(event) => setCustomReason(event.target.value)} />
+          </label>}
           <PasswordField label="Your Codverts Ops password" name="password" autoComplete="current-password" maxLength={1024} disabled={pending} />
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={pending || !reason.trim()}>{pending ? "Changing password…" : "Change password"}</Button>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+            <Button variant="secondary" disabled={pending} onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={pending || !effectiveReason}>
+              {pending ? "Changing password…" : "Change password"}
+            </Button>
           </div>
         </form>}
       </div>
