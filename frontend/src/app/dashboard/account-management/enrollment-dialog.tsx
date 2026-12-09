@@ -143,6 +143,19 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
           {mode === "installer" && <p className="text-sm text-muted">
             Give this single-use token to the installer for this system. It expires after 15 minutes.
           </p>}
+          {canManage && mode === "connect" && !saved && !deployment.installation_id && !deployment.connection_revoked && (
+            <div className="space-y-3">
+              <Button type="button" variant="secondary" className="w-full" disabled={!!pending}
+                onClick={() => showMode("installer")}>
+                Generate installer token
+              </Button>
+              <div className="flex items-center gap-3 text-xs text-muted">
+                <span className="h-px flex-1 bg-line" />
+                <span>Or use a connection code</span>
+                <span className="h-px flex-1 bg-line" />
+              </div>
+            </div>
+          )}
           <fieldset disabled={!!pending} className="space-y-3">
             {mode === "installer" && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" name="allow_password_changes" />
@@ -238,8 +251,6 @@ export function EnrollmentDialog({ deployment, onClose, onEnrolled, onRevoked, o
         </form>}
         {canManage && (mode === "connect" || mode === "overview" || mode === "advanced") && (
           <div className="border-t border-line pt-2">
-            {mode === "connect" && !saved && !deployment.installation_id && !deployment.connection_revoked &&
-              <Button size="sm" variant="ghost" disabled={!!pending} onClick={() => showMode("installer")}>Installer token</Button>}
             <Button size="sm" variant="ghost" disabled={!!pending}
               onClick={() => showMode(mode === "advanced" ? saved ? "overview" : "connect" : "advanced")}>
               {mode === "advanced" ? saved ? "Back to connection settings" : "Use a connection code" : "Advanced settings"}
