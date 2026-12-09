@@ -1,6 +1,6 @@
 "use client";
 
-import { Layers, ShieldCheck, CircleAlert, ArrowUpRight } from "lucide-react";
+import { Layers, ShieldCheck, CircleAlert, ArrowRight } from "lucide-react";
 
 type SummaryCardsProps = {
   total: number;
@@ -22,7 +22,7 @@ export function SummaryCards({
       description: "All managed systems",
       icon: Layers,
       filter: "",
-      iconStyle: "bg-brand-50 text-brand-600",
+      color: "#17a2b8",
     },
     {
       label: "Ready",
@@ -30,7 +30,7 @@ export function SummaryCards({
       description: "Available for password changes",
       icon: ShieldCheck,
       filter: "Ready",
-      iconStyle: "bg-emerald-50 text-emerald-600",
+      color: "#2e9b78",
     },
     {
       label: "Needs attention",
@@ -38,7 +38,7 @@ export function SummaryCards({
       description: "Require connection or review",
       icon: CircleAlert,
       filter: "attention",
-      iconStyle: "bg-amber-50 text-amber-600",
+      color: "#fd7e14",
     },
   ];
 
@@ -58,39 +58,33 @@ export function SummaryCards({
             type="button"
             aria-pressed={active}
             onClick={() => onSelect(card.filter)}
-            className={`group relative rounded-xl border bg-surface p-3 text-left
-              transition-all duration-200 hover:border-brand-300
-              hover:shadow-sm focus-visible:outline-2
-              focus-visible:outline-offset-2 focus-visible:outline-brand-600
-              ${
-                active
-                  ? "border-brand-500 ring-1 ring-brand-500"
-                  : "border-line"
-              }`}
+            style={{ backgroundColor: card.color }}
+            className={`group flex h-full flex-col overflow-hidden
+              rounded-card text-left text-white shadow-sm
+              focus-visible:outline-2 focus-visible:outline-offset-2
+              focus-visible:outline-brand-600
+              ${active ? "ring-2 ring-brand-600 ring-offset-2" : ""}`}
           >
-            <div className="flex items-center justify-between">
-              <div className={`rounded-lg p-2 ${card.iconStyle}`}>
-                <Icon size={21} aria-hidden="true" />
-              </div>
-
-              <ArrowUpRight
-                size={16}
+            <div className="relative w-full flex-1 p-4">
+              <Icon
+                className="absolute right-3 top-3 h-14 w-14 opacity-20"
                 aria-hidden="true"
-                className="text-gray-400 transition-colors group-hover:text-brand-600"
               />
+              <div className="text-3xl font-bold tabular-nums">
+                {card.value}
+              </div>
+              <div className="mt-1 text-sm">{card.label}</div>
+              <div className="text-xs opacity-90">
+                {card.description}
+              </div>
             </div>
 
-            <p className="mt-2 text-sm font-medium text-muted">
-              {card.label}
-            </p>
-
-            <p className="mt-1 text-2xl font-bold tracking-tight text-ink tabular-nums">
-              {card.value}
-            </p>
-
-            <p className="mt-1 text-xs text-muted">
-              {card.description}
-            </p>
+            <div className="flex w-full items-center justify-center
+              gap-1 bg-black/10 py-1.5 text-xs
+              transition-colors group-hover:bg-black/20">
+              View systems
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </div>
           </button>
         );
       })}

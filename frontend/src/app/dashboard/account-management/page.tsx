@@ -4,7 +4,7 @@ import { Suspense, useDeferredValue, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { isAxiosError } from "axios";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, RefreshCw, Settings } from "lucide-react";
+import { ArrowLeft, RefreshCw, Settings, Layers, ShieldCheck, CircleAlert } from "lucide-react";
 import { SummaryCards } from "./summary-cards";
 import { SystemActions } from "./system-actions";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +14,6 @@ import { Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, refreshManagedDeployment, saveBulkRotationRequest, type DeploymentAccess } from "@/lib/account-management-api";
 import { deploymentEnvironments } from "@/lib/systems-api";
 import { fetchMe } from "@/lib/auth";
@@ -304,12 +303,23 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     onSelect={filterByStatus}
   />
 )}
-          {!sharedView && overview.data && <div className="grid gap-2 sm:grid-cols-3">
-            {([["Deployments", overview.data.total], ["Recently verified", overview.data.verified],
-              ["Require verification", overview.data.needs_verification]] as const).map(([label, count]) => (
-              <Card key={label} className="p-3"><p className="text-sm text-muted">{label}</p><p className="text-xl font-bold">{count}</p></Card>
-            ))}
-          </div>}
+          {!sharedView && overview.data && (
+            <div className="grid gap-4 sm:grid-cols-3">
+              {[
+                { label: "Deployments", count: overview.data.total, color: "#17a2b8", icon: Layers },
+                { label: "Recently verified", count: overview.data.verified, color: "#2e9b78", icon: ShieldCheck },
+                { label: "Require verification", count: overview.data.needs_verification, color: "#fd7e14", icon: CircleAlert },
+              ].map(({ label, count, color, icon: Icon }) => (
+                <div key={label}
+                  className="relative overflow-hidden rounded-card p-4 text-white shadow-sm"
+                  style={{ backgroundColor: color }}>
+                  <Icon className="absolute right-3 top-3 h-14 w-14 opacity-20" aria-hidden="true" />
+                  <p className="text-3xl font-bold">{count}</p>
+                  <p className="mt-1 text-sm">{label}</p>
+                </div>
+              ))}
+            </div>
+          )}
         <Card className="min-w-0 space-y-3 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {sharedView ? <div>
@@ -432,7 +442,15 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                           ? <Badge tone="neutral">Revoked</Badge>
                           : inSettings && deployment.connection_check_failed
                           ? <Badge tone="warning">Needs attention</Badge>
-                          : <StatusBadge status={deployment.verification} />}</td>
+                          : <span className={`inline-flex rounded-sm px-2.5 py-0.5 text-xs font-medium text-white ${
+                            deployment.verification === "verified"
+                              ? "bg-green-700"
+                              : deployment.verification === "stale"
+                                ? "bg-amber-800"
+                                : "bg-gray-600"
+                          }`}>
+                            {deployment.verification.charAt(0).toUpperCase() + deployment.verification.slice(1).replaceAll("_", " ")}
+                          </span>}</td>
                       <td className={`whitespace-nowrap ${tableCell}`}>
                         {sharedView ? formatDateTime(deployment.shared_admin?.last_password_change) : formatDateTime(deployment.last_verified_at)}
                         {inSettings && deployment.connection_check_failed && !deployment.connection_revoked && deployment.last_connection_check &&
