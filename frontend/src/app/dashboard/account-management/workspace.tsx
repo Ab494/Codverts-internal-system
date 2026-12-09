@@ -253,22 +253,7 @@ export function ResetDialog({ dialog, deployment, onClose, onSaved }: {
     ? (dialog.rotationOnly ? "codverts@gmail.com" : dialog.account.display_name)
     : dialog.request.account_name;
 
-  function generatePassword(form: HTMLFormElement | null) {
-    const password = form?.elements.namedItem("new-password");
-    const confirmation = form?.elements.namedItem("confirm-password");
 
-    if (!(password instanceof HTMLInputElement)
-      || !(confirmation instanceof HTMLInputElement)) return;
-
-    const bytes = crypto.getRandomValues(new Uint8Array(24));
-    const generated = "Aa7!" + Array.from(bytes, byte =>
-      byte.toString(16).padStart(2, "0")
-    ).join("");
-
-    password.value = generated;
-    confirmation.value = generated;
-    setError("");
-  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -325,13 +310,7 @@ export function ResetDialog({ dialog, deployment, onClose, onSaved }: {
           </ul></div>
         </>}
         {dialog.type === "request" && <form className="space-y-3" onSubmit={submit}>
-          <div className="space-y-2">
-            <PasswordField label="New password" name="new-password" autoComplete="new-password" maxLength={256} disabled={pending} />
-            <Button size="sm" variant="secondary" disabled={pending}
-              onClick={(event) => generatePassword(event.currentTarget.form)}>
-              Generate strong password
-            </Button>
-          </div>
+          <PasswordField label="New password" name="new-password" autoComplete="new-password" maxLength={256} disabled={pending} />
           <PasswordField label="Confirm new password" name="confirm-password" autoComplete="new-password" maxLength={256} disabled={pending} />
           <label className="block space-y-1 text-sm">
             <span>Reason for password change</span>
