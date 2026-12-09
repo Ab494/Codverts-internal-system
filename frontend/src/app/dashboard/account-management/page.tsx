@@ -150,7 +150,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const unavailable = matching.filter((row) => row.shared_admin?.status !== "ready");
   const allSelected = eligible.length > 0 && eligible.every((row) => selection.has(row.id));
   const checkable = matching.filter((row) => row.can_check_connection);
-  const tableCell = sharedView ? "px-2.5 py-1.5 align-middle" : "p-3";
+  const tableCell = `border-r border-line last:border-r-0 ${sharedView ? "px-2.5 py-1.5 align-middle" : "p-3"}`;
   const visibleSelected = rows.filter((row) => selection.has(row.id)).length;
   const detail = shared.data?.find((row) => row.id === detailsId);
   const canReview = selectedRows.length > 0 && selectedRows.length === selection.size
@@ -419,9 +419,15 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                         <p className="mt-1 break-all text-xs text-muted">{deployment.environment_url || "Unconfigured"}</p>
                       </td>
                       <td className={tableCell}>{sharedView
-                        ? <Badge tone={deployment.shared_admin?.status === "ready" ? "success" : deployment.last_verified_at && readiness(deployment) !== "Protected account" ? "warning" : "neutral"}>
+                        ? <span className={`inline-flex items-center rounded-sm px-2.5 py-0.5 text-xs font-medium text-white ${
+                            deployment.shared_admin?.status === "ready"
+                              ? "bg-green-700"
+                              : deployment.last_verified_at && readiness(deployment) !== "Protected account"
+                                ? "bg-amber-800"
+                                : "bg-gray-600"
+                          }`}>
                             {readiness(deployment)}
-                          </Badge>
+                          </span>
                         : inSettings && deployment.connection_revoked
                           ? <Badge tone="neutral">Revoked</Badge>
                           : inSettings && deployment.connection_check_failed
