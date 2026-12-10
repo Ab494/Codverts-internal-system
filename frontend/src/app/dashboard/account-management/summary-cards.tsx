@@ -19,7 +19,6 @@ export function SummaryCards({
     {
       label: "Total systems",
       value: total,
-      description: "All managed systems",
       icon: Layers,
       filter: "",
       color: "#17a2b8",
@@ -27,7 +26,6 @@ export function SummaryCards({
     {
       label: "Ready",
       value: ready,
-      description: "Available for password changes",
       icon: ShieldCheck,
       filter: "Ready",
       color: "#2e9b78",
@@ -35,7 +33,6 @@ export function SummaryCards({
     {
       label: "Needs attention",
       value: total - ready,
-      description: "Require connection or review",
       icon: CircleAlert,
       filter: "attention",
       color: "#fd7e14",
@@ -46,7 +43,7 @@ export function SummaryCards({
     <div
       role="group"
       aria-label="Filter systems by readiness"
-      className="grid gap-4 sm:grid-cols-3"
+      className="grid gap-3 sm:grid-cols-3"
     >
       {cards.map((card) => {
         const Icon = card.icon;
@@ -60,27 +57,25 @@ export function SummaryCards({
             onClick={() => onSelect(card.filter)}
             style={{ backgroundColor: card.color }}
             className={`group flex h-full flex-col overflow-hidden
-              rounded-card text-left text-white shadow-sm
+              rounded-[4px] text-left text-white
               focus-visible:outline-2 focus-visible:outline-offset-2
               focus-visible:outline-brand-600
-              ${active ? "ring-2 ring-brand-600 ring-offset-2" : ""}`}
+              ${active ? "outline outline-1 outline-black/30" : ""}`}
           >
-            <div className="relative w-full flex-1 p-4">
+            <div className="relative w-full flex-1 p-3">
               <Icon
-                className="absolute right-3 top-3 h-14 w-14 opacity-20"
+                className="absolute right-3 top-3 h-12 w-12 opacity-20"
                 aria-hidden="true"
               />
-              <div className="text-3xl font-bold tabular-nums">
+              <div className="text-2xl font-bold tabular-nums">
                 {card.value}
               </div>
               <div className="mt-1 text-sm">{card.label}</div>
-              <div className="text-xs opacity-90">
-                {card.description}
-              </div>
+
             </div>
 
             <div className="flex w-full items-center justify-center
-              gap-1 bg-black/10 py-1.5 text-xs
+              gap-1 bg-black/10 py-1 text-xs
               transition-colors group-hover:bg-black/20">
               View systems
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

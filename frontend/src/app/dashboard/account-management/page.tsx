@@ -4,7 +4,8 @@ import { Suspense, useDeferredValue, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { isAxiosError } from "axios";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, RefreshCw, Settings, Layers, ShieldCheck, CircleAlert } from "lucide-react";
+import { ArrowLeft, RefreshCw, Settings, Layers, ShieldCheck, CircleAlert, ChevronDown } from "lucide-react";
+import "./enterprise.css";
 import { SummaryCards } from "./summary-cards";
 import { SystemActions } from "./system-actions";
 import { Badge } from "@/components/ui/badge";
@@ -114,18 +115,17 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const [settingsOverride, setSettingsOpen] = useState<boolean>();
   const needsAttention = attentionOverride ?? params.get("attention") === "1";
   const settingsOpen = settingsOverride ?? params.get("view") === "integration";
-  const [view, setView] = useState<"shared" | "all" | "bulk" | "history">("shared");
+  const [view, setView] = useState<"shared" | "history">("shared");
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
   const inSettings = settingsOpen && !!access.data?.can_manage_connectors;
   const sharedView = !inSettings && view === "shared";
   const showHistory = !inSettings && view === "history";
-  const showBulk = !inSettings && view === "bulk";
   const deployments = useQuery({
     queryKey: ["account-management", "deployments", me?.id, page, query, sharedView, inSettings && needsAttention],
     queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView, inSettings && needsAttention),
-    enabled: !!access.data?.has_access && !selected && !showHistory && !showBulk && !sharedView,
+    enabled: !!access.data?.has_access && !selected && !showHistory && !sharedView,
   });
 
   const shared = useQuery({
@@ -206,7 +206,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const overview = useQuery({
     queryKey: ["account-management", "overview", me?.id],
     queryFn: ({ signal }) => fetchVerificationOverview(signal),
-    enabled: !!access.data?.has_access && !selected && !sharedView && !showHistory && !showBulk,
+    enabled: !!access.data?.has_access && !selected && !sharedView && !showHistory,
   });
 
   function showSettings(open: boolean) {
@@ -219,9 +219,8 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   }
 
   return (
-    <div className="min-w-0 space-y-4 bg-page px-4 py-3 sm:px-6">
+    <div className="account-management-enterprise min-w-0 space-y-3 bg-page px-4 py-3 sm:px-5">
       <PageHeader title={inSettings ? "Integration settings" : "Account Management"}
-        description={inSettings ? "Connect deployments and verify connector access." : "Manage administrator access across your connected systems."}
         actions={!selected && access.data?.can_manage_connectors && (
           inSettings ? (
             <Button size="sm" variant="ghost" onClick={() => showSettings(false)}>
@@ -229,7 +228,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             </Button>
           ) : (
             <Button size="sm" variant="secondary" onClick={() => showSettings(true)}>
-              <Settings size={16} /> Manage connections
+              <Settings size={16} /> Settings
             </Button>
           )
         )} />
@@ -248,12 +247,10 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {!inSettings && (
             <nav
               aria-label="Account Management views"
-              className="flex flex-wrap items-center gap-6 border-b border-line"
+              className="flex flex-wrap items-center gap-5 border-b border-line"
             >
               {([
-                ["shared", "Shared administrator"],
-                ["all", "All systems"],
-                ["bulk", "Bulk rotations"],
+                ["shared", "Systems"],
                 ["history", "Activity history"],
               ] as const).map(([key, label]) => (
                 <button
@@ -265,7 +262,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                     setPage(1);
                     setNotice("");
                   }}
-                  className={`border-b-2 px-1 py-2.5 text-sm font-medium
+                  className={`border-b-2 px-1 py-2 text-sm font-medium
                     transition-colors focus-visible:outline-2
                     focus-visible:outline-brand-600 ${
                       view === key
@@ -278,7 +275,9 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               ))}
             </nav>
           )}
-          {showBulk && me ? (
+          {showHistory && me ? (
+            <div className="space-y-4">
+              <ResetHistory operatorId={me.id} canManageConnectors={!!access.data?.can_manage_connectors} />
             <BulkRotationWorkspace
               operatorId={me.id}
               onOpen={(id) => setBulkResults({ id })}
@@ -289,11 +288,10 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                 setSelection(new Set());
                 setSearch("");
                 setEnvironmentFilter("all");
-                setStatusFilter("ready");
+                setStatusFilter("Ready");
               }}
             />
-          ) : showHistory && me ? (
-            <ResetHistory operatorId={me.id} canManageConnectors={!!access.data?.can_manage_connectors} />
+            </div>
           ) : <>
            {sharedView && shared.data && (
   <SummaryCards
@@ -323,8 +321,8 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
         <Card className="min-w-0 space-y-3 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {sharedView ? <div>
-              <p className="text-xs font-medium text-muted">Shared administrator</p>
-              <h2 className="font-semibold">codverts@gmail.com</h2>
+              <h2 className="font-semibold">Managed systems</h2>
+              <p className="text-xs text-muted">Current administrator: codverts@gmail.com</p>
             </div> : <h2 className="font-semibold">Deployments</h2>}
             {sharedView && <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" disabled={!checkable.length || shared.isFetching}
@@ -342,7 +340,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               {current.isFetching ? "Refreshing…" : "Refresh connections"}
             </Button>}
           </div>
-          {sharedView && <p id="saved-status-help" className="text-xs text-muted">
+          {sharedView && <p id="saved-status-help" className="sr-only">
             Check connections verifies matching systems. Refresh statuses reloads saved results.
           </p>}
           <div className={sharedView ? "grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]" : "flex flex-wrap gap-2"}>
@@ -379,8 +377,8 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             </div>
             <span aria-live="polite" className="text-xs text-muted">
               {selection.size
-                ? `${allSelected ? "All " : ""}${selection.size} selected across matching pages (${visibleSelected} on this page)`
-                : "Select ready systems to change their passwords."}
+                ? `${allSelected ? "All " : ""}${selection.size} selected (${visibleSelected} on this page)`
+                : "No systems selected"}
             </span>
           </div>}
           {sharedView && selection.size > 0 && !canReview && <p role="status" className="text-xs text-amber-900">
@@ -395,7 +393,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {current.isError && <p role="alert">Couldn’t load systems. <Button size="sm" onClick={() => void current.refetch()}>Retry</Button></p>}
           {current.data && (
             <>
-              <div className="overflow-x-auto rounded-card border border-line" role="region" aria-label={sharedView ? "Shared administrator systems" : "Deployments"} tabIndex={0}>
+              <div className="overflow-x-auto rounded-card border border-line" role="region" aria-label={sharedView ? "Managed systems" : "Deployments"} tabIndex={0}>
                 <table className="w-full min-w-[36rem] text-left text-sm">
                   <thead className="bg-gray-50 text-xs text-muted"><tr>
                     {sharedView && <th scope="col" className={tableCell}>
@@ -477,6 +475,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                             onConnect={() => {
                               setCheckOnly(false);
                               setNotice("");
+                              setSettingsOpen(true);
                               setConnecting(deployment);
                             }}
                             onRotate={() => setRotation({
@@ -564,12 +563,56 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               <p className="break-all text-muted">{deploymentEnvironments[row.environment ?? ""]} · {row.environment_url} · {readiness(row)}</p>
             </li>)}
           </ul>
-          {!!unavailable.length && <details className="text-sm">
-            <summary>{unavailable.length} matching systems unavailable</summary>
-            <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
-              {unavailable.map((row) => <li key={row.id}>{row.name} · {deploymentEnvironments[row.environment ?? ""]} · {row.environment_url} · {readiness(row)}</li>)}
-            </ul>
-          </details>}
+          {!!unavailable.length && (
+            <details className="group overflow-hidden rounded-lg border border-amber-200">
+              <summary className="flex cursor-pointer list-none items-center gap-2
+                bg-amber-50 px-3 py-3 text-sm font-medium text-amber-900
+                hover:bg-amber-100 focus-visible:outline-2
+                focus-visible:outline-amber-600
+                [&::-webkit-details-marker]:hidden">
+                <CircleAlert size={16} className="shrink-0" aria-hidden="true" />
+                <span className="flex-1">
+                  {unavailable.length} matching {unavailable.length === 1 ? "system" : "systems"} unavailable
+                </span>
+                <ChevronDown size={16} aria-hidden="true"
+                  className="shrink-0 transition-transform group-open:rotate-180" />
+              </summary>
+
+              <div className="border-t border-amber-200">
+                <p className="bg-amber-50/50 px-3 py-2 text-xs text-amber-900">
+                  These systems are not included in this password change.
+                </p>
+
+                <ul className="max-h-52 divide-y divide-line overflow-y-auto">
+                  {unavailable.map((row) => (
+                    <li key={row.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium">
+                          {row.name}
+                          <span className="ml-2 text-xs font-normal text-muted">
+                            {deploymentEnvironments[row.environment ?? ""]}
+                          </span>
+                        </p>
+                        <p className="break-all text-xs text-muted">
+                          {row.environment_url || "No system address"}
+                        </p>
+                      </div>
+
+                      <span className={`inline-flex shrink-0 rounded-sm px-2 py-1
+                        text-xs font-medium text-white ${
+                          row.last_verified_at && readiness(row) !== "Protected account"
+                            ? "bg-amber-800"
+                            : "bg-gray-600"
+                        }`}>
+                        {readiness(row)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          )}
           <form className="space-y-3" onSubmit={async (event) => {
             event.preventDefault();
             if (savingReview || !reviewKey || selectedRows.length !== selection.size) return;
@@ -587,7 +630,6 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               setReviewKey(undefined);
               setSelection(new Set());
               setNotice(`Password changes queued for ${result.target_count} ${result.target_count === 1 ? "system" : "systems"}.`);
-              setView("bulk");
               setBulkResults({ id: result.id });
               void cache.invalidateQueries({ queryKey: ["account-management", "bulk-requests"] });
             } catch (error) {
