@@ -6,6 +6,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from .authentication import authenticate, configuration
+from .email_lookup import lookup_account, normalize_email
 from .operations import email_operations_enabled, operations_enabled, staff_operations_enabled
 
 
@@ -27,6 +28,12 @@ def health(request):
         capabilities.append("discover_accounts")
         if callable(getattr(import_string(config["adapter"]), "reset_admins", None)):
             capabilities.append("admin_reset_eligibility")
+        if callable(getattr(
+            import_string(config["adapter"]),
+            "email_lookup_accounts",
+            None,
+        )):
+            capabilities.append("lookup_account_by_email")
     if operations_enabled(config):
         if email_operations_enabled(config):
             capabilities.append("send_admin_reset")
@@ -104,3 +111,29 @@ def accounts(request):
             salt="codverts-connector-accounts-v1",
         )
     return JsonResponse({"results": results, "next_cursor": next_cursor})
+
+
+@never_cache
+@require_GET
+def account_lookup(request):
+    config = authorized_configuration(request)
+
+    if config is None:
+        return JsonResponse({"code": "unauthorized"}, status=401)
+
+    if not config.get("adapter"):
+        return JsonResponse({"status": "unsupported"})
+
+    try:
+        values = request.GET.getlist("email")
+
+        if len(values) != 1:
+            raise ValidationError("Invalid email address.")
+
+        email = normalize_email(values[0])
+
+    except ValidationError:
+        return JsonResponse({"code": "invalid_email"}, status=400)
+
+    adapter = import_string(config["adapter"])()
+    return JsonResponse(lookup_account(adapter, email))
