@@ -141,3 +141,172 @@ class ConnectorTransportTests(SimpleTestCase):
                     reset_client().get_receipt(uuid4())
                 self.assertEqual(len(requests), 1)
                 self.assertEqual(connected, [(VALIDATED_ADDRESS, 443)])
+
+
+class EmailLookupTransportTests(SimpleTestCase):
+    def client_for_lookup(self):
+        from .account_discovery import DiscoveryClient
+
+        return DiscoveryClient(
+            f"https://{HOST}/",
+            "/connect",
+            "fixture-installation",
+            "read-key",
+            KEY,
+        )
+
+    def health(self, supported=True):
+        capabilities = [
+            "discover_accounts",
+            "admin_reset_eligibility",
+        ]
+
+        if supported:
+            capabilities.append("lookup_account_by_email_post")
+
+        return {
+            "installation_id": "fixture-installation",
+            "version": 1,
+            "capabilities": capabilities,
+        }
+
+    def test_real_tls_email_lookup_signs_request_body(self):
+        result = {
+            "status": "found",
+            "account": {
+                "id": "42",
+                "email": "admin@example.test",
+            },
+        }
+
+        exchanges = [
+            (200, self.health(), {}),
+            (200, result, {}),
+        ]
+
+        with (
+            tls_peer(HOST, exchanges) as (port, cert, requests),
+            route_test_socket(port, cert) as connected,
+        ):
+            client = self.client_for_lookup()
+
+            self.assertEqual(
+                client.lookup_account(" ADMIN@EXAMPLE.TEST "),
+                result,
+            )
+
+            self.assertEqual(len(requests), 2)
+            self.assertEqual(
+                connected,
+                [(VALIDATED_ADDRESS, 443)] * 2,
+            )
+
+            method, path, headers, body = requests[1]
+
+            self.assertEqual(method, "POST")
+            self.assertEqual(path, "/connect/v1/accounts/lookup")
+            self.assertEqual(headers["Host"], HOST)
+            self.assertEqual(
+                headers["Content-Type"],
+                "application/json",
+            )
+            self.assertEqual(
+                json.loads(body),
+                {"email": "admin@example.test"},
+            )
+
+            message = "\n".join((
+                "codverts-connector-v1",
+                "fixture-installation",
+                "read-key",
+                method,
+                path,
+                headers["X-Codverts-Timestamp"],
+                headers["X-Codverts-Nonce"],
+                hashlib.sha256(body).hexdigest(),
+            ))
+
+            self.assertEqual(
+                headers["X-Codverts-Signature"],
+                hmac.digest(
+                    bytes.fromhex(KEY),
+                    message.encode(),
+                    "sha256",
+                ).hex(),
+            )
+
+            self.assertNotEqual(
+                requests[0][2]["X-Codverts-Nonce"],
+                requests[1][2]["X-Codverts-Nonce"],
+            )
+
+    def test_legacy_connector_does_not_receive_email(self):
+        exchanges = [(200, self.health(False), {})]
+
+        with (
+            tls_peer(HOST, exchanges) as (port, cert, requests),
+            route_test_socket(port, cert),
+        ):
+            self.assertEqual(
+                self.client_for_lookup().lookup_account(
+                    "admin@example.test",
+                ),
+                {"status": "unsupported"},
+            )
+
+            self.assertEqual(len(requests), 1)
+            self.assertEqual(requests[0][0], "GET")
+            self.assertEqual(requests[0][3], b"")
+
+    def test_lookup_rejects_wrong_installation(self):
+        health = self.health()
+        health["installation_id"] = "different-installation"
+
+        with (
+            tls_peer(HOST, [(200, health, {})])
+            as (port, cert, requests),
+            route_test_socket(port, cert),
+        ):
+            with self.assertRaises(DiscoveryError):
+                self.client_for_lookup().lookup_account(
+                    "admin@example.test",
+                )
+
+            self.assertEqual(len(requests), 1)
+
+    def test_lookup_rejects_redirect(self):
+        exchanges = [
+            (200, self.health(), {}),
+            (302, {}, {
+                "Location": "https://other.example.test/",
+            }),
+        ]
+
+        with (
+            tls_peer(HOST, exchanges) as (port, cert, requests),
+            route_test_socket(port, cert) as connected,
+        ):
+            with self.assertRaises(DiscoveryError):
+                self.client_for_lookup().lookup_account(
+                    "admin@example.test",
+                )
+
+            self.assertEqual(len(requests), 2)
+            self.assertEqual(len(connected), 2)
+
+    def test_lookup_rejects_invalid_tls(self):
+        for hostname, trust in (
+            (HOST, False),
+            ("other.example.test", True),
+        ):
+            with (
+                self.subTest(hostname=hostname, trust=trust),
+                tls_peer(hostname, []) as (port, cert, requests),
+                route_test_socket(port, cert if trust else None),
+            ):
+                with self.assertRaises(DiscoveryError):
+                    self.client_for_lookup().lookup_account(
+                        "admin@example.test",
+                    )
+
+                self.assertEqual(requests, [])
