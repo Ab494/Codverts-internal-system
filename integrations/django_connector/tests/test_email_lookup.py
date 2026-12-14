@@ -1,5 +1,5 @@
 import time
-from urllib.parse import urlencode
+import json
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -62,16 +62,44 @@ class EmailLookupTests(TestCase):
             target, headers=headers, secure=True,
         )
 
-    def lookup(self, email):
-        target = "/v1/accounts/lookup?" + urlencode(
-            {"email": email}
+    def post_headers(self, body):
+        timestamp = str(int(time.time()))
+        nonce = uuid4().hex
+
+        return {
+            "X-Codverts-Key": "test-key",
+            "X-Codverts-Timestamp": timestamp,
+            "X-Codverts-Nonce": nonce,
+            "X-Codverts-Signature": signature(
+                bytes.fromhex(SECRET),
+                installation="test-pos",
+                key_id="test-key",
+                method="POST",
+                target="/v1/accounts/lookup",
+                timestamp=timestamp,
+                nonce=nonce,
+                body=body,
+            ),
+        }
+
+    def signed_post(self, body, headers=None, secure=True):
+        return self.client.post(
+            "/v1/accounts/lookup",
+            data=body,
+            content_type="application/json",
+            headers=headers or self.post_headers(body),
+            secure=secure,
         )
-        return self.signed_get(target)
+
+    def lookup(self, email):
+        return self.signed_post(
+            json.dumps({"email": email}).encode()
+        )
 
     def test_lookup_capability(self):
         response = self.signed_get("/v1/health")
         self.assertIn(
-            "lookup_account_by_email",
+            "lookup_account_by_email_post",
             response.json()["capabilities"],
         )
 
@@ -176,17 +204,17 @@ class EmailLookupTests(TestCase):
             self.lookup("invalid-email").status_code, 400,
         )
 
-    def test_duplicate_query_parameter(self):
-        response = self.signed_get(
-            "/v1/accounts/lookup?"
-            "email=first%40allowed.test&"
-            "email=second%40allowed.test"
+    def test_duplicate_json_fields(self):
+        response = self.signed_post(
+            b'{"email":"first@allowed.test","email":"second@allowed.test"}'
         )
         self.assertEqual(response.status_code, 400)
 
     def test_unauthorized_lookup(self):
-        response = self.client.get(
-            "/v1/accounts/lookup?email=admin%40allowed.test",
+        response = self.client.post(
+            "/v1/accounts/lookup",
+            data=b'{"email":"admin@allowed.test"}',
+            content_type="application/json",
             secure=True,
         )
         self.assertEqual(response.status_code, 401)
@@ -214,3 +242,72 @@ class EmailLookupTests(TestCase):
         ).values().get()
 
         self.assertEqual(before, after)
+
+    def test_get_lookup_is_disabled(self):
+        response = self.signed_get("/v1/accounts/lookup")
+        self.assertEqual(response.status_code, 405)
+
+    def test_tampered_request_body(self):
+        original = b'{"email":"admin@allowed.test"}'
+        modified = b'{"email":"other@allowed.test"}'
+
+        response = self.signed_post(
+            modified,
+            headers=self.post_headers(original),
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_replayed_request(self):
+        body = b'{"email":"admin@allowed.test"}'
+        headers = self.post_headers(body)
+
+        self.assertEqual(
+            self.signed_post(body, headers=headers).status_code,
+            200,
+        )
+
+        self.assertEqual(
+            self.signed_post(body, headers=headers).status_code,
+            401,
+        )
+
+    def test_insecure_transport(self):
+        response = self.signed_post(
+            b'{"email":"admin@allowed.test"}',
+            secure=False,
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_invalid_json_payloads(self):
+        for body in (
+            b'{',
+            b'[]',
+            b'null',
+            b'{}',
+            b'{"email":null}',
+            b'{"email":123}',
+            b'{"email":"admin@allowed.test","extra":true}',
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(
+                    self.signed_post(body).status_code,
+                    400,
+                )
+
+    def test_oversized_request(self):
+        response = self.signed_post(b"x" * 4097)
+        self.assertEqual(response.status_code, 400)
+
+    def test_unsupported_content_type(self):
+        body = b'{"email":"admin@allowed.test"}'
+
+        response = self.client.post(
+            "/v1/accounts/lookup",
+            data=body,
+            content_type="text/plain",
+            headers=self.post_headers(body),
+            secure=True,
+        )
+
+        self.assertEqual(response.status_code, 400)

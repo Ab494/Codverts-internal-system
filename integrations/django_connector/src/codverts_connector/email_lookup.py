@@ -35,6 +35,9 @@ def lookup_account(adapter, email):
 
     user = accounts[0]
 
+    if not isinstance(user.email, str) or user.email.lower() != email:
+        return {"status": "not_found"}
+
     if adapter.is_protected(user):
         return {"status": "protected"}
 
