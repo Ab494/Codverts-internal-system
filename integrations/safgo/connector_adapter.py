@@ -45,6 +45,18 @@ class SafgoAccountAdapter:
                 "Discovery-only Safgo cannot enable password rotation."
             )
 
+        lookup_ids = config.get("email_lookup_user_ids", [])
+
+        if not isinstance(lookup_ids, (list, tuple)) or any(
+            type(user_id) is not int or user_id < 1
+            for user_id in lookup_ids
+        ):
+            raise ImproperlyConfigured(
+                "Email lookup accounts must be specified by positive account IDs."
+            )
+
+        self.email_lookup_user_ids = frozenset(lookup_ids)
+
     def accounts(self):
         return get_user_model().objects.filter(
             pk=self.rotation_user_id,
@@ -52,6 +64,19 @@ class SafgoAccountAdapter:
             email__iexact=ROTATION_EMAIL,
             is_staff=True,
             is_superuser=True,
+        )
+
+    def email_lookup_accounts(self):
+        if self.discovery_only:
+            return self.accounts()
+
+        allowed_ids = self.email_lookup_user_ids | {
+            self.rotation_user_id,
+        }
+
+        return get_user_model().objects.filter(
+            company_id=self.company_id,
+            pk__in=sorted(allowed_ids),
         )
 
     def reset_admins(self):
