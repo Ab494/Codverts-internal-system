@@ -16,7 +16,7 @@ import { Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, refreshManagedDeployment, saveBulkRotationRequest, type DeploymentAccess } from "@/lib/account-management-api";
+import { fetchAdministratorEmails, fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, refreshManagedDeployment, saveBulkRotationRequest, type DeploymentAccess } from "@/lib/account-management-api";
 import { deploymentEnvironments } from "@/lib/systems-api";
 import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
@@ -95,6 +95,28 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     queryFn: ({ signal }) => fetchOperatorAccess(signal),
     enabled: !!me,
   });
+  const [emailMode, setEmailMode] = useState<"saved" | "manual">("saved");
+  const [savedEmailId, setSavedEmailId] = useState<number>();
+  const [manualEmail, setManualEmail] = useState("");
+
+  const administratorEmails = useQuery({
+    queryKey: ["account-management", "administrator-emails", me?.id],
+    queryFn: ({ signal }) => fetchAdministratorEmails(signal),
+    enabled: !!me && !!access.data?.has_access,
+  });
+
+  const activeEmails = (administratorEmails.data ?? []).filter(
+    (entry) => entry.is_active,
+  );
+
+  const selectedEmail = savedEmailId === undefined
+    ? activeEmails.find((entry) => entry.is_default)
+    : activeEmails.find((entry) => entry.id === savedEmailId);
+
+  const administratorEmail = emailMode === "saved"
+    ? selectedEmail?.email ?? ""
+    : manualEmail.trim().toLowerCase();
+
   const [search, setSearch] = useState("");
   const [environmentFilter, setEnvironmentFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("");
@@ -140,24 +162,49 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     enabled: !!access.data?.has_access && !selected && sharedView,
     refetchInterval: 60000,
   });
-  const readyCount = shared.data?.filter((row) => row.shared_admin?.status === "ready").length ?? 0;
+  const invalidManualEmail =
+    emailMode === "manual" &&
+    manualEmail.length > 0 &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(administratorEmail);
+
+  const supportedAdministrator =
+    administratorEmail === "codverts@gmail.com" &&
+    !administratorEmails.isError &&
+    !administratorEmails.isPending;
+
+  const readyCount = supportedAdministrator
+    ? shared.data?.filter((row) => row.shared_admin?.status === "ready").length ?? 0
+    : 0;
+
+  function resetEmailSelection() {
+    setSelection(new Set());
+    setRotation(undefined);
+    setReviewKey(undefined);
+    setCheckTargets(undefined);
+    setDetailsId(undefined);
+    setStatusFilter("");
+    setPage(1);
+    setNotice("");
+  }
   const searchText = query.toLowerCase();
   const matching = (shared.data ?? []).filter((row) =>
     [row.name, row.client, row.environment_url].some((value) => value.toLowerCase().includes(searchText))
-    && (!statusFilter || (statusFilter === "attention"
+    && (!supportedAdministrator || !statusFilter || (statusFilter === "attention"
       ? row.shared_admin?.status !== "ready" : readiness(row) === statusFilter))
     && (environmentFilter === "all" || row.environment === environmentFilter));
   const sharedPage = Math.min(page, Math.max(1, Math.ceil(matching.length / pageSize)));
   const current = sharedView ? shared : deployments;
   const rows = sharedView ? matching.slice((sharedPage - 1) * pageSize, sharedPage * pageSize) : deployments.data?.results ?? [];
-  const eligible = matching.filter((row) => row.shared_admin?.status === "ready");
+  const eligible = supportedAdministrator
+    ? matching.filter((row) => row.shared_admin?.status === "ready")
+    : [];
   const selectedRows = matching.filter((row) => selection.has(row.id));
   const allSelected = eligible.length > 0 && eligible.every((row) => selection.has(row.id));
   const checkable = matching.filter((row) => row.can_check_connection);
   const tableCell = `border-r border-line last:border-r-0 ${sharedView ? "px-2.5 py-1.5 align-middle" : "p-3"}`;
   const visibleSelected = rows.filter((row) => selection.has(row.id)).length;
   const detail = shared.data?.find((row) => row.id === detailsId);
-  const canReview = selectedRows.length > 0 && selectedRows.length === selection.size
+  const canReview = supportedAdministrator && selectedRows.length > 0 && selectedRows.length === selection.size
     && selectedRows.every((row) => row.shared_admin?.status === "ready");
 
   function filterByStatus(status: string) {
@@ -298,7 +345,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             />
             </div>
           ) : <>
-           {sharedView && shared.data && (
+           {sharedView && supportedAdministrator && shared.data && (
   <SummaryCards
     total={shared.data.length}
     ready={readyCount}
@@ -330,10 +377,10 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           <div className="flex flex-wrap items-center justify-between gap-2">
             {sharedView ? <div>
               <h2 className="font-semibold">Managed systems</h2>
-              <p className="text-xs text-muted">Current administrator: codverts@gmail.com</p>
+
             </div> : <h2 className="font-semibold">Deployments</h2>}
             {sharedView && <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" disabled={!checkable.length || shared.isFetching}
+              <Button size="sm" variant="secondary" disabled={!supportedAdministrator || !checkable.length || shared.isFetching}
                 onClick={() => { setCheckTargets(checkable); setCheckError(""); }}>
                 Check connections
               </Button>
@@ -348,6 +395,78 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               {current.isFetching ? "Refreshing…" : "Refresh connections"}
             </Button>}
           </div>
+          {sharedView && (
+            <div className="space-y-2 border-b border-line pb-3">
+              <p className="text-sm font-medium">Administrator email</p>
+
+              <div className="grid gap-2 sm:grid-cols-[180px_minmax(0,360px)]">
+                <Select
+                  aria-label="Administrator email source"
+                  value={emailMode}
+                  onChange={(event) => {
+                    resetEmailSelection();
+                    setEmailMode(event.target.value as "saved" | "manual");
+                  }}>
+                  <option value="saved">Saved email</option>
+                  <option value="manual">Manual email</option>
+                </Select>
+
+                {emailMode === "saved" ? (
+                  <Select
+                    aria-label="Saved administrator email"
+                    value={selectedEmail?.id ?? ""}
+                    disabled={administratorEmails.isPending || administratorEmails.isError}
+                    onChange={(event) => {
+                      resetEmailSelection();
+                      setSavedEmailId(Number(event.target.value));
+                    }}>
+                    <option value="" disabled>Select administrator email</option>
+                    {activeEmails.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.email}{entry.is_default ? " (Default)" : ""}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Input
+                    type="email"
+                    aria-label="Manual administrator email"
+                    placeholder="Enter administrator email"
+                    autoComplete="off"
+                    maxLength={254}
+                    value={manualEmail}
+                    onChange={(event) => {
+                      resetEmailSelection();
+                      setManualEmail(event.target.value);
+                    }}
+                  />
+                )}
+              </div>
+
+              {administratorEmails.isError && (
+                <p role="alert" className="text-sm text-red-700">
+                  Could not load administrator emails.
+                  <Button size="sm" variant="ghost"
+                    onClick={() => void administratorEmails.refetch()}>
+                    Retry
+                  </Button>
+                </p>
+              )}
+
+              {invalidManualEmail && (
+                <p role="alert" className="text-xs text-red-700">
+                  Enter a valid email address.
+                </p>
+              )}
+
+              {!invalidManualEmail && !supportedAdministrator && administratorEmail && (
+                <p role="status" className="text-xs text-muted">
+                  Account verification is not yet available for this email.
+                </p>
+              )}
+            </div>
+          )}
+
           {sharedView && <p id="saved-status-help" className="sr-only">
             Check connections verifies matching systems. Refresh statuses reloads saved results.
           </p>}
@@ -362,7 +481,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               {Object.entries(deploymentEnvironments).map(([value, label]) =>
                 <option key={value} value={value}>{label}</option>)}
             </Select>
-            <Select className="min-w-0" aria-label="Status" value={statusFilter} onChange={(event) => filterByStatus(event.target.value)}>
+            <Select className="min-w-0" aria-label="Status" disabled={!supportedAdministrator} value={supportedAdministrator ? statusFilter : ""} onChange={(event) => filterByStatus(event.target.value)}>
               <option value="">All statuses</option>
               <option value="attention">Needs attention</option>
               {["Not connected", ...Object.values(readinessLabels)].map((label) =>
@@ -392,7 +511,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {sharedView && selection.size > 0 && !canReview && <p role="status" className="text-xs text-amber-900">
             A selected system is no longer ready. Clear the selection or remove that system to continue.
           </p>}
-          {sharedView && shared.data && !shared.isError && eligible.length === 0 && <p role="status"
+          {sharedView && supportedAdministrator && shared.data && !shared.isError && eligible.length === 0 && <p role="status"
             className="rounded-control bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {readyCount ? "No ready systems match these filters. Choose All statuses or adjust your search."
               : "No systems are ready for a password change. Check connections or review systems that need attention."}
@@ -419,7 +538,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                       {sharedView && <td className={tableCell}><input type="checkbox" className="align-middle"
                         aria-label={`Select ${deployment.name}, ${deployment.environment_url}`}
                         checked={selection.has(deployment.id)}
-                        disabled={deployment.shared_admin?.status !== "ready" && !selection.has(deployment.id)}
+                        disabled={!supportedAdministrator || (deployment.shared_admin?.status !== "ready" && !selection.has(deployment.id))}
                         onChange={(event) => {
                           const checked = event.target.checked;
                           setSelection((previous) => {
@@ -436,13 +555,15 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                       </td>
                       <td className={tableCell}>{sharedView
                         ? <span className={`inline-flex items-center rounded-sm px-2.5 py-0.5 text-xs font-medium text-white ${
-                            deployment.shared_admin?.status === "ready"
+                            !supportedAdministrator
+                              ? "bg-gray-600"
+                              : deployment.shared_admin?.status === "ready"
                               ? "bg-green-700"
                               : deployment.last_verified_at && readiness(deployment) !== "Protected account"
                                 ? "bg-amber-800"
                                 : "bg-gray-600"
                           }`}>
-                            {readiness(deployment)}
+                            {supportedAdministrator ? readiness(deployment) : "Not verified"}
                           </span>
                         : inSettings && deployment.connection_revoked
                           ? <Badge tone="neutral">Revoked</Badge>
@@ -458,7 +579,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                             {deployment.verification.charAt(0).toUpperCase() + deployment.verification.slice(1).replaceAll("_", " ")}
                           </span>}</td>
                       <td className={`whitespace-nowrap ${tableCell}`}>
-                        {sharedView ? formatDateTime(deployment.shared_admin?.last_password_change) : formatDateTime(deployment.last_verified_at)}
+                        {sharedView ? (supportedAdministrator ? formatDateTime(deployment.shared_admin?.last_password_change) : "-") : formatDateTime(deployment.last_verified_at)}
                         {inSettings && deployment.connection_check_failed && !deployment.connection_revoked && deployment.last_connection_check &&
                           <p className="text-xs text-muted">Check failed {formatDateTime(deployment.last_connection_check)}</p>}
                       </td>
@@ -471,10 +592,14 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                             </Button>
                           ) : <span className="text-muted">Unavailable</span>
                         ) : sharedView ? (
-                          <SystemActions
+                          !supportedAdministrator ? (
+                            <span className="text-xs text-muted">
+                              Verification required
+                            </span>
+                          ) : <SystemActions
                             name={deployment.name}
-                            canRotate={deployment.shared_admin?.status === "ready"}
-                            canCheck={deployment.can_check_connection}
+                            canRotate={supportedAdministrator && deployment.shared_admin?.status === "ready"}
+                            canCheck={supportedAdministrator && deployment.can_check_connection}
                             canConnect={
                               !!access.data?.can_manage_connectors &&
                               !!deployment.can_enroll &&
@@ -518,7 +643,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           </>}
         </>
       ))}
-      {sharedView && checkTargets && <Modal title="Check connections" onClose={() => {
+      {sharedView && supportedAdministrator && checkTargets && <Modal title="Check connections" onClose={() => {
         if (checkProgress === undefined) setCheckTargets(undefined);
       }}>
         <form className="space-y-3" onSubmit={(event) => {
@@ -544,7 +669,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           <Button type="submit" disabled={checkProgress !== undefined}>Check now</Button>
         </form>
       </Modal>}
-      {sharedView && detail && <Modal title={detail.name} onClose={() => setDetailsId(undefined)}>
+      {sharedView && supportedAdministrator && detail && <Modal title={detail.name} onClose={() => setDetailsId(undefined)}>
         <div className="space-y-3 text-sm">
           <p className="break-all text-muted">{detail.environment_url || "No system address saved"}</p>
           <div>
@@ -559,7 +684,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {detail.can_check_connection && <Button size="sm" variant="secondary" onClick={() => checkConnection(detail)}>Check now</Button>}
         </div>
       </Modal>}
-      {sharedView && reviewKey && <Modal title="Change passwords" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
+      {sharedView && supportedAdministrator && reviewKey && <Modal title="Change passwords" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
         <div className="space-y-4">
 
           {shared.isFetching && <p role="status" className="text-sm text-muted">Checking readiness…</p>}
@@ -694,7 +819,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           setConnecting(undefined);
           void cache.invalidateQueries({ queryKey: ["account-management"] });
         }} />}
-      {rotation?.deployment.shared_admin?.account && <ResetDialog
+      {supportedAdministrator && rotation?.deployment.shared_admin?.account && <ResetDialog
         dialog={{ type: "request", account: rotation.deployment.shared_admin.account, key: rotation.key, rotationOnly: true }}
         deployment={rotation.deployment} onClose={() => setRotation(undefined)}
         onSaved={(message) => {
