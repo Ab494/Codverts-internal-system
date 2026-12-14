@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw, Settings, Layers, ShieldCheck, CircleAlert } from "lucide-react";
 import "./enterprise.css";
 import { SummaryCards } from "./summary-cards";
+import { AdministratorEmails } from "./administrator-emails";
 import { SystemActions } from "./system-actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -322,6 +323,9 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               ))}
             </div>
           )}
+        {inSettings && me && (
+          <AdministratorEmails operatorId={me.id} />
+        )}
         <Card className="min-w-0 space-y-3 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {sharedView ? <div>

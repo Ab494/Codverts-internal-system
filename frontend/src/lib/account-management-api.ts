@@ -228,3 +228,59 @@ export async function retryBulkRotationResult(id: string, currentPassword: strin
     current_password: currentPassword,
   })).data;
 }
+
+export type AdministratorEmail = {
+  id: number;
+  email: string;
+  label: string;
+  is_active: boolean;
+  is_default: boolean;
+  created_by: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdministratorEmailInput = {
+  email: string;
+  label: string;
+  is_active: boolean;
+  current_password: string;
+};
+
+const administratorEmailsPath =
+  "/account-management/administrator-emails/";
+
+export async function fetchAdministratorEmails(signal?: AbortSignal) {
+  return (await apiClient.get<AdministratorEmail[]>(
+    administratorEmailsPath, { signal },
+  )).data;
+}
+
+export async function createAdministratorEmail(
+  fields: AdministratorEmailInput,
+) {
+  return (await apiClient.post<AdministratorEmail>(
+    administratorEmailsPath, fields,
+  )).data;
+}
+
+export async function updateAdministratorEmail(
+  id: number,
+  fields: Partial<AdministratorEmailInput> & {
+    current_password: string;
+  },
+) {
+  return (await apiClient.patch<AdministratorEmail>(
+    `${administratorEmailsPath}${id}/`, fields,
+  )).data;
+}
+
+export async function setDefaultAdministratorEmail(
+  id: number,
+  currentPassword: string,
+) {
+  return (await apiClient.post<AdministratorEmail>(
+    `${administratorEmailsPath}${id}/set-default/`,
+    { current_password: currentPassword },
+  )).data;
+}
