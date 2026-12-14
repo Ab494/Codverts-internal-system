@@ -5,8 +5,16 @@ import { useSearchParams } from "next/navigation";
 import { isAxiosError } from "axios";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw, Settings, Layers, ShieldCheck, CircleAlert } from "lucide-react";
+import "./enterprise.css";
 import { SummaryCards } from "./summary-cards";
+import { AdministratorEmails } from "./administrator-emails";
 import { SystemActions } from "./system-actions";
+import {
+  useAccountVerification,
+  canVerifyAccount,
+  VerificationBadge,
+  verificationLabels,
+} from "./account-verification";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,13 +22,13 @@ import { Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, refreshManagedDeployment, saveBulkRotationRequest, type DeploymentAccess } from "@/lib/account-management-api";
+import { fetchAdministratorEmails, fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, refreshManagedDeployment, saveBulkRotationRequest, type DeploymentAccess } from "@/lib/account-management-api";
 import { deploymentEnvironments } from "@/lib/systems-api";
 import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
-import { DeploymentWorkspace, ResetDialog } from "./workspace";
+import { DeploymentWorkspace, ResetDialog, PasswordField } from "./workspace";
 import { BulkRotations } from "./bulk-rotations";
 import { BulkRotationWorkspace } from "./bulk-rotation-workspace";
 import { EnrollmentDialog } from "./enrollment-dialog";
@@ -93,6 +101,28 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     queryFn: ({ signal }) => fetchOperatorAccess(signal),
     enabled: !!me,
   });
+  const [emailMode, setEmailMode] = useState<"saved" | "manual">("saved");
+  const [savedEmailId, setSavedEmailId] = useState<number>();
+  const [manualEmail, setManualEmail] = useState("");
+
+  const administratorEmails = useQuery({
+    queryKey: ["account-management", "administrator-emails", me?.id],
+    queryFn: ({ signal }) => fetchAdministratorEmails(signal),
+    enabled: !!me && !!access.data?.has_access,
+  });
+
+  const activeEmails = (administratorEmails.data ?? []).filter(
+    (entry) => entry.is_active,
+  );
+
+  const selectedEmail = savedEmailId === undefined
+    ? activeEmails.find((entry) => entry.is_default)
+    : activeEmails.find((entry) => entry.id === savedEmailId);
+
+  const administratorEmail = emailMode === "saved"
+    ? selectedEmail?.email ?? ""
+    : manualEmail.trim().toLowerCase();
+
   const [search, setSearch] = useState("");
   const [environmentFilter, setEnvironmentFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("");
@@ -105,6 +135,11 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const [reviewKey, setReviewKey] = useState<string>();
   const [savingReview, setSavingReview] = useState(false);
   const [reviewError, setReviewError] = useState("");
+  const [bulkReason, setBulkReason] = useState("Routine password change");
+  const [bulkCustomReason, setBulkCustomReason] = useState("");
+  const effectiveBulkReason = bulkReason === "Other"
+    ? bulkCustomReason.trim()
+    : bulkReason;
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DeploymentAccess>();
   const [rotation, setRotation] = useState<{ deployment: DeploymentAccess; key: string }>();
@@ -114,18 +149,17 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const [settingsOverride, setSettingsOpen] = useState<boolean>();
   const needsAttention = attentionOverride ?? params.get("attention") === "1";
   const settingsOpen = settingsOverride ?? params.get("view") === "integration";
-  const [view, setView] = useState<"shared" | "all" | "bulk" | "history">("shared");
+  const [view, setView] = useState<"shared" | "history">("shared");
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
   const inSettings = settingsOpen && !!access.data?.can_manage_connectors;
   const sharedView = !inSettings && view === "shared";
   const showHistory = !inSettings && view === "history";
-  const showBulk = !inSettings && view === "bulk";
   const deployments = useQuery({
     queryKey: ["account-management", "deployments", me?.id, page, query, sharedView, inSettings && needsAttention],
     queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView, inSettings && needsAttention),
-    enabled: !!access.data?.has_access && !selected && !showHistory && !showBulk && !sharedView,
+    enabled: !!access.data?.has_access && !selected && !showHistory && !sharedView,
   });
 
   const shared = useQuery({
@@ -134,25 +168,110 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     enabled: !!access.data?.has_access && !selected && sharedView,
     refetchInterval: 60000,
   });
-  const readyCount = shared.data?.filter((row) => row.shared_admin?.status === "ready").length ?? 0;
+  const invalidManualEmail =
+    emailMode === "manual" &&
+    manualEmail.length > 0 &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(administratorEmail);
+
+  const supportedAdministrator =
+    administratorEmail === "codverts@gmail.com" &&
+    !administratorEmails.isError &&
+    !administratorEmails.isPending;
+
+  const canLookupAdministrator =
+    !!me &&
+    !!access.data?.has_access &&
+    !access.isError &&
+    !sessionError &&
+    !shared.isError &&
+    !!administratorEmail &&
+    !invalidManualEmail &&
+    !administratorEmails.isError &&
+    !administratorEmails.isPending;
+
+  const verification = useAccountVerification(
+    JSON.stringify([me?.id, administratorEmail]),
+    administratorEmail,
+    canLookupAdministrator && sharedView && !supportedAdministrator,
+  );
+
+  const readyCount = supportedAdministrator
+    ? shared.data?.filter((row) => row.shared_admin?.status === "ready").length ?? 0
+    : 0;
+
+  function resetEmailSelection() {
+    verification.clear();
+    setSelection(new Set());
+    setRotation(undefined);
+    setReviewKey(undefined);
+    setCheckTargets(undefined);
+    setDetailsId(undefined);
+    setStatusFilter("");
+    setPage(1);
+    setNotice("");
+  }
+  const administratorScope = JSON.stringify([
+    me?.id,
+    administratorEmail,
+    supportedAdministrator,
+    !!access.data?.has_access,
+    sessionError,
+    access.isError,
+  ]);
+
+  const [previousAdministratorScope, setPreviousAdministratorScope] =
+    useState(administratorScope);
+
+  if (previousAdministratorScope !== administratorScope) {
+    setPreviousAdministratorScope(administratorScope);
+    setSelection(new Set());
+    setRotation(undefined);
+    setReviewKey(undefined);
+    setCheckTargets(undefined);
+    setDetailsId(undefined);
+    setStatusFilter("");
+    setReviewError("");
+    setCheckError("");
+    setPage(1);
+    setNotice("");
+  }
+
   const searchText = query.toLowerCase();
   const matching = (shared.data ?? []).filter((row) =>
     [row.name, row.client, row.environment_url].some((value) => value.toLowerCase().includes(searchText))
-    && (!statusFilter || (statusFilter === "attention"
-      ? row.shared_admin?.status !== "ready" : readiness(row) === statusFilter))
+    && (!statusFilter || (
+      supportedAdministrator
+        ? (statusFilter === "attention"
+          ? row.shared_admin?.status !== "ready"
+          : readiness(row) === statusFilter)
+        : verification.statusFor(row) === statusFilter
+    ))
     && (environmentFilter === "all" || row.environment === environmentFilter));
   const sharedPage = Math.min(page, Math.max(1, Math.ceil(matching.length / pageSize)));
   const current = sharedView ? shared : deployments;
   const rows = sharedView ? matching.slice((sharedPage - 1) * pageSize, sharedPage * pageSize) : deployments.data?.results ?? [];
-  const eligible = matching.filter((row) => row.shared_admin?.status === "ready");
+  const eligible = supportedAdministrator
+    ? matching.filter((row) => row.shared_admin?.status === "ready")
+    : [];
   const selectedRows = matching.filter((row) => selection.has(row.id));
-  const unavailable = matching.filter((row) => row.shared_admin?.status !== "ready");
   const allSelected = eligible.length > 0 && eligible.every((row) => selection.has(row.id));
   const checkable = matching.filter((row) => row.can_check_connection);
+  const verifiable = matching.filter(canVerifyAccount);
+
+  const foundCount = (shared.data ?? []).filter(
+    (row) => verification.statusFor(row) === "found",
+  ).length;
+
+  const uncheckedCount = (shared.data ?? []).filter(
+    (row) => ["unchecked", "checking"].includes(verification.statusFor(row)),
+  ).length;
+
+  const attentionCount =
+    (shared.data?.length ?? 0) - foundCount - uncheckedCount;
   const tableCell = `border-r border-line last:border-r-0 ${sharedView ? "px-2.5 py-1.5 align-middle" : "p-3"}`;
   const visibleSelected = rows.filter((row) => selection.has(row.id)).length;
   const detail = shared.data?.find((row) => row.id === detailsId);
-  const canReview = selectedRows.length > 0 && selectedRows.length === selection.size
+  const canReview = supportedAdministrator && selectedRows.length > 0 && selectedRows.length === selection.size
     && selectedRows.every((row) => row.shared_admin?.status === "ready");
 
   function filterByStatus(status: string) {
@@ -206,7 +325,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const overview = useQuery({
     queryKey: ["account-management", "overview", me?.id],
     queryFn: ({ signal }) => fetchVerificationOverview(signal),
-    enabled: !!access.data?.has_access && !selected && !sharedView && !showHistory && !showBulk,
+    enabled: !!access.data?.has_access && !selected && !sharedView && !showHistory,
   });
 
   function showSettings(open: boolean) {
@@ -219,9 +338,8 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   }
 
   return (
-    <div className="min-w-0 space-y-4 bg-page px-4 py-3 sm:px-6">
+    <div className="account-management-enterprise min-w-0 space-y-3 bg-page px-4 py-3 sm:px-5">
       <PageHeader title={inSettings ? "Integration settings" : "Account Management"}
-        description={inSettings ? "Connect deployments and verify connector access." : "Manage administrator access across your connected systems."}
         actions={!selected && access.data?.can_manage_connectors && (
           inSettings ? (
             <Button size="sm" variant="ghost" onClick={() => showSettings(false)}>
@@ -229,7 +347,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             </Button>
           ) : (
             <Button size="sm" variant="secondary" onClick={() => showSettings(true)}>
-              <Settings size={16} /> Manage connections
+              <Settings size={16} /> Settings
             </Button>
           )
         )} />
@@ -248,12 +366,10 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {!inSettings && (
             <nav
               aria-label="Account Management views"
-              className="flex flex-wrap items-center gap-6 border-b border-line"
+              className="flex flex-wrap items-center gap-5 border-b border-line"
             >
               {([
-                ["shared", "Shared administrator"],
-                ["all", "All systems"],
-                ["bulk", "Bulk rotations"],
+                ["shared", "Systems"],
                 ["history", "Activity history"],
               ] as const).map(([key, label]) => (
                 <button
@@ -265,7 +381,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                     setPage(1);
                     setNotice("");
                   }}
-                  className={`border-b-2 px-1 py-2.5 text-sm font-medium
+                  className={`border-b-2 px-1 py-2 text-sm font-medium
                     transition-colors focus-visible:outline-2
                     focus-visible:outline-brand-600 ${
                       view === key
@@ -278,7 +394,9 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               ))}
             </nav>
           )}
-          {showBulk && me ? (
+          {showHistory && me ? (
+            <div className="space-y-4">
+              <ResetHistory operatorId={me.id} canManageConnectors={!!access.data?.can_manage_connectors} />
             <BulkRotationWorkspace
               operatorId={me.id}
               onOpen={(id) => setBulkResults({ id })}
@@ -289,13 +407,30 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                 setSelection(new Set());
                 setSearch("");
                 setEnvironmentFilter("all");
-                setStatusFilter("ready");
+                setStatusFilter("Ready");
               }}
             />
-          ) : showHistory && me ? (
-            <ResetHistory operatorId={me.id} canManageConnectors={!!access.data?.can_manage_connectors} />
+            </div>
           ) : <>
-           {sharedView && shared.data && (
+           {sharedView && !supportedAdministrator && shared.data && (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                { label: "Total systems", count: shared.data.length, color: "#17a2b8", icon: Layers },
+                { label: "Accounts found", count: foundCount, color: "#2e9b78", icon: ShieldCheck },
+                { label: "Not verified", count: uncheckedCount, color: "#64748b", icon: RefreshCw },
+                { label: "Needs attention", count: attentionCount, color: "#fd7e14", icon: CircleAlert },
+              ].map(({ label, count, color, icon: Icon }) => (
+                <div key={label}
+                  className="relative overflow-hidden rounded-card p-4 text-white shadow-sm"
+                  style={{ backgroundColor: color }}>
+                  <Icon className="absolute right-3 top-3 h-12 w-12 opacity-20" aria-hidden="true" />
+                  <p className="text-3xl font-bold">{count}</p>
+                  <p className="mt-1 text-sm">{label}</p>
+                </div>
+              ))}
+            </div>
+          )}
+          {sharedView && supportedAdministrator && shared.data && (
   <SummaryCards
     total={shared.data.length}
     ready={readyCount}
@@ -320,19 +455,37 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               ))}
             </div>
           )}
+        {inSettings && me && (
+          <AdministratorEmails operatorId={me.id} />
+        )}
         <Card className="min-w-0 space-y-3 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             {sharedView ? <div>
-              <p className="text-xs font-medium text-muted">Shared administrator</p>
-              <h2 className="font-semibold">codverts@gmail.com</h2>
+              <h2 className="font-semibold">Managed systems</h2>
+
             </div> : <h2 className="font-semibold">Deployments</h2>}
             {sharedView && <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" disabled={!checkable.length || shared.isFetching}
-                onClick={() => { setCheckTargets(checkable); setCheckError(""); }}>
-                Check connections
-              </Button>
+              {supportedAdministrator ? (
+                <Button size="sm" variant="secondary" disabled={!checkable.length || shared.isFetching}
+                  onClick={() => { setCheckTargets(checkable); setCheckError(""); }}>
+                  Check connections
+                </Button>
+              ) : (
+                <Button size="sm" variant="secondary"
+                  disabled={!canLookupAdministrator || !verifiable.length || verification.busy || shared.isFetching}
+                  onClick={() => {
+                    if (window.confirm(`Verify the selected email on ${verifiable.length} matching systems? No passwords will be changed.`)) {
+                      void verification.verify(verifiable);
+                    }
+                  }}>
+                  {verification.busy ? "Verifying…" : "Verify accounts"}
+                </Button>
+              )}
               <Button size="sm" variant="ghost" disabled={shared.isFetching}
-                aria-describedby="saved-status-help" onClick={() => void shared.refetch()}>
+                aria-describedby="saved-status-help" onClick={() => {
+                  verification.clear();
+                  void shared.refetch();
+                }}>
                 <RefreshCw size={14} aria-hidden="true" />
                 {shared.isFetching ? "Refreshing…" : "Refresh statuses"}
               </Button>
@@ -342,7 +495,79 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               {current.isFetching ? "Refreshing…" : "Refresh connections"}
             </Button>}
           </div>
-          {sharedView && <p id="saved-status-help" className="text-xs text-muted">
+          {sharedView && (
+            <div className="space-y-2 border-b border-line pb-3">
+              <p className="text-sm font-medium">Administrator email</p>
+
+              <div className="grid gap-2 sm:grid-cols-[180px_minmax(0,360px)]">
+                <Select
+                  aria-label="Administrator email source"
+                  value={emailMode}
+                  onChange={(event) => {
+                    resetEmailSelection();
+                    setEmailMode(event.target.value as "saved" | "manual");
+                  }}>
+                  <option value="saved">Saved email</option>
+                  <option value="manual">Manual email</option>
+                </Select>
+
+                {emailMode === "saved" ? (
+                  <Select
+                    aria-label="Saved administrator email"
+                    value={selectedEmail?.id ?? ""}
+                    disabled={administratorEmails.isPending || administratorEmails.isError}
+                    onChange={(event) => {
+                      resetEmailSelection();
+                      setSavedEmailId(Number(event.target.value));
+                    }}>
+                    <option value="" disabled>Select administrator email</option>
+                    {activeEmails.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.email}{entry.is_default ? " (Default)" : ""}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  <Input
+                    type="email"
+                    aria-label="Manual administrator email"
+                    placeholder="Enter administrator email"
+                    autoComplete="off"
+                    maxLength={254}
+                    value={manualEmail}
+                    onChange={(event) => {
+                      resetEmailSelection();
+                      setManualEmail(event.target.value);
+                    }}
+                  />
+                )}
+              </div>
+
+              {administratorEmails.isError && (
+                <p role="alert" className="text-sm text-red-700">
+                  Could not load administrator emails.
+                  <Button size="sm" variant="ghost"
+                    onClick={() => void administratorEmails.refetch()}>
+                    Retry
+                  </Button>
+                </p>
+              )}
+
+              {invalidManualEmail && (
+                <p role="alert" className="text-xs text-red-700">
+                  Enter a valid email address.
+                </p>
+              )}
+
+              {!invalidManualEmail && !supportedAdministrator && administratorEmail && (
+                <p role="status" className="text-xs text-muted">
+                  Verify the selected account on each system. Password changes are not yet available for this email.
+                </p>
+              )}
+            </div>
+          )}
+
+          {sharedView && <p id="saved-status-help" className="sr-only">
             Check connections verifies matching systems. Refresh statuses reloads saved results.
           </p>}
           <div className={sharedView ? "grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]" : "flex flex-wrap gap-2"}>
@@ -356,11 +581,15 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               {Object.entries(deploymentEnvironments).map(([value, label]) =>
                 <option key={value} value={value}>{label}</option>)}
             </Select>
-            <Select className="min-w-0" aria-label="Status" value={statusFilter} onChange={(event) => filterByStatus(event.target.value)}>
+            <Select className="min-w-0" aria-label="Status" value={statusFilter}
+              onChange={(event) => filterByStatus(event.target.value)}>
               <option value="">All statuses</option>
-              <option value="attention">Needs attention</option>
-              {["Not connected", ...Object.values(readinessLabels)].map((label) =>
-                <option key={label} value={label}>{label}</option>)}
+              {supportedAdministrator ? <>
+                <option value="attention">Needs attention</option>
+                {["Not connected", ...Object.values(readinessLabels)].map((label) =>
+                  <option key={label} value={label}>{label}</option>)}
+              </> : Object.entries(verificationLabels).map(([value, label]) =>
+                <option key={value} value={value}>{label}</option>)}
             </Select>
             </>}
           </div>
@@ -372,30 +601,44 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           </label>}
           {sharedView && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" disabled={!canReview} onClick={() => { setReviewError(""); setReviewKey(crypto.randomUUID()); void shared.refetch(); }}>
+              <Button size="sm" disabled={!canReview} onClick={() => { setReviewError(""); setBulkReason("Routine password change"); setBulkCustomReason(""); setReviewKey(crypto.randomUUID()); void shared.refetch(); }}>
                 Change passwords
               </Button>
               {selection.size > 0 && <Button size="sm" variant="ghost" onClick={() => setSelection(new Set())}>Clear selection</Button>}
             </div>
             <span aria-live="polite" className="text-xs text-muted">
               {selection.size
-                ? `${allSelected ? "All " : ""}${selection.size} selected across matching pages (${visibleSelected} on this page)`
-                : "Select ready systems to change their passwords."}
+                ? `${allSelected ? "All " : ""}${selection.size} selected (${visibleSelected} on this page)`
+                : "No systems selected"}
             </span>
           </div>}
           {sharedView && selection.size > 0 && !canReview && <p role="status" className="text-xs text-amber-900">
             A selected system is no longer ready. Clear the selection or remove that system to continue.
           </p>}
-          {sharedView && shared.data && !shared.isError && eligible.length === 0 && <p role="status"
+          {sharedView && supportedAdministrator && shared.data && !shared.isError && eligible.length === 0 && <p role="status"
             className="rounded-control bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {readyCount ? "No ready systems match these filters. Choose All statuses or adjust your search."
               : "No systems are ready for a password change. Check connections or review systems that need attention."}
           </p>}
+          {!supportedAdministrator && sharedView && verification.progress && (
+            <div className="flex items-center justify-between gap-2">
+              <p role="status" className="text-xs text-muted">
+                Checked {verification.progress.completed} of {verification.progress.total} systems.
+              </p>
+              <Button size="sm" variant="secondary"
+                onClick={() => verification.clear()}>
+                Cancel verification
+              </Button>
+            </div>
+          )}
+          {!supportedAdministrator && sharedView && verification.message && (
+            <p role="alert" className="text-xs text-red-700">{verification.message}</p>
+          )}
           {current.isPending && <p role="status">Loading systems…</p>}
           {current.isError && <p role="alert">Couldn’t load systems. <Button size="sm" onClick={() => void current.refetch()}>Retry</Button></p>}
           {current.data && (
             <>
-              <div className="overflow-x-auto rounded-card border border-line" role="region" aria-label={sharedView ? "Shared administrator systems" : "Deployments"} tabIndex={0}>
+              <div className="overflow-x-auto rounded-card border border-line" role="region" aria-label={sharedView ? "Managed systems" : "Deployments"} tabIndex={0}>
                 <table className="w-full min-w-[36rem] text-left text-sm">
                   <thead className="bg-gray-50 text-xs text-muted"><tr>
                     {sharedView && <th scope="col" className={tableCell}>
@@ -413,7 +656,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                       {sharedView && <td className={tableCell}><input type="checkbox" className="align-middle"
                         aria-label={`Select ${deployment.name}, ${deployment.environment_url}`}
                         checked={selection.has(deployment.id)}
-                        disabled={deployment.shared_admin?.status !== "ready" && !selection.has(deployment.id)}
+                        disabled={!supportedAdministrator || (deployment.shared_admin?.status !== "ready" && !selection.has(deployment.id))}
                         onChange={(event) => {
                           const checked = event.target.checked;
                           setSelection((previous) => {
@@ -429,19 +672,23 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                         <p className="mt-1 break-all text-xs text-muted">{deployment.environment_url || "Unconfigured"}</p>
                       </td>
                       <td className={tableCell}>{sharedView
-                        ? <span className={`inline-flex items-center rounded-sm px-2.5 py-0.5 text-xs font-medium text-white ${
-                            deployment.shared_admin?.status === "ready"
+                        ? !supportedAdministrator
+                          ? <VerificationBadge status={verification.statusFor(deployment)} />
+                          : <span className={`inline-flex items-center rounded-sm px-2.5 py-0.5 text-xs font-medium text-white ${
+                            !supportedAdministrator
+                              ? "bg-gray-600"
+                              : deployment.shared_admin?.status === "ready"
                               ? "bg-green-700"
                               : deployment.last_verified_at && readiness(deployment) !== "Protected account"
                                 ? "bg-amber-800"
                                 : "bg-gray-600"
                           }`}>
-                            {readiness(deployment)}
+                            {supportedAdministrator ? readiness(deployment) : "Not verified"}
                           </span>
                         : inSettings && deployment.connection_revoked
                           ? <Badge tone="neutral">Revoked</Badge>
                           : inSettings && deployment.connection_check_failed
-                          ? <Badge tone="warning">Needs attention</Badge>
+                          ? <span className="inline-flex rounded-sm bg-amber-800 px-2.5 py-0.5 text-xs font-medium text-white">Needs attention</span>
                           : <span className={`inline-flex rounded-sm px-2.5 py-0.5 text-xs font-medium text-white ${
                             deployment.verification === "verified"
                               ? "bg-green-700"
@@ -452,7 +699,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                             {deployment.verification.charAt(0).toUpperCase() + deployment.verification.slice(1).replaceAll("_", " ")}
                           </span>}</td>
                       <td className={`whitespace-nowrap ${tableCell}`}>
-                        {sharedView ? formatDateTime(deployment.shared_admin?.last_password_change) : formatDateTime(deployment.last_verified_at)}
+                        {sharedView ? (supportedAdministrator ? formatDateTime(deployment.shared_admin?.last_password_change) : "-") : formatDateTime(deployment.last_verified_at)}
                         {inSettings && deployment.connection_check_failed && !deployment.connection_revoked && deployment.last_connection_check &&
                           <p className="text-xs text-muted">Check failed {formatDateTime(deployment.last_connection_check)}</p>}
                       </td>
@@ -465,10 +712,22 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                             </Button>
                           ) : <span className="text-muted">Unavailable</span>
                         ) : sharedView ? (
-                          <SystemActions
+                          !supportedAdministrator ? (
+                            canVerifyAccount(deployment) ? (
+                              <Button size="sm" variant="secondary"
+                                disabled={!canLookupAdministrator || verification.busy || shared.isFetching}
+                                onClick={() => void verification.verify([deployment])}>
+                                {verification.statusFor(deployment) === "checking"
+                                  ? "Verifying…"
+                                  : verification.statusFor(deployment) === "unchecked"
+                                    ? "Verify account"
+                                    : "Verify again"}
+                              </Button>
+                            ) : <span className="text-xs text-muted">Unavailable</span>
+                          ) : <SystemActions
                             name={deployment.name}
-                            canRotate={deployment.shared_admin?.status === "ready"}
-                            canCheck={deployment.can_check_connection}
+                            canRotate={supportedAdministrator && deployment.shared_admin?.status === "ready"}
+                            canCheck={supportedAdministrator && deployment.can_check_connection}
                             canConnect={
                               !!access.data?.can_manage_connectors &&
                               !!deployment.can_enroll &&
@@ -477,6 +736,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                             onConnect={() => {
                               setCheckOnly(false);
                               setNotice("");
+                              setSettingsOpen(true);
                               setConnecting(deployment);
                             }}
                             onRotate={() => setRotation({
@@ -511,7 +771,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           </>}
         </>
       ))}
-      {sharedView && checkTargets && <Modal title="Check connections" onClose={() => {
+      {sharedView && supportedAdministrator && checkTargets && <Modal title="Check connections" onClose={() => {
         if (checkProgress === undefined) setCheckTargets(undefined);
       }}>
         <form className="space-y-3" onSubmit={(event) => {
@@ -537,7 +797,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           <Button type="submit" disabled={checkProgress !== undefined}>Check now</Button>
         </form>
       </Modal>}
-      {sharedView && detail && <Modal title={detail.name} onClose={() => setDetailsId(undefined)}>
+      {sharedView && supportedAdministrator && detail && <Modal title={detail.name} onClose={() => setDetailsId(undefined)}>
         <div className="space-y-3 text-sm">
           <p className="break-all text-muted">{detail.environment_url || "No system address saved"}</p>
           <div>
@@ -552,27 +812,55 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {detail.can_check_connection && <Button size="sm" variant="secondary" onClick={() => checkConnection(detail)}>Check now</Button>}
         </div>
       </Modal>}
-      {sharedView && reviewKey && <Modal title="Review selected systems" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
+      {sharedView && supportedAdministrator && reviewKey && <Modal title="Change passwords" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
         <div className="space-y-4">
-          <p className="text-sm text-muted">Confirm to queue a unique password change for each selected system. You can return to view the results.</p>
+
           {shared.isFetching && <p role="status" className="text-sm text-muted">Checking readiness…</p>}
           {shared.isError && <p role="alert" className="text-sm">Couldn’t refresh readiness. <Button size="sm" onClick={() => void shared.refetch()}>Retry</Button></p>}
           {selectedRows.length !== selection.size && <p role="alert" className="text-sm">Some selected systems are no longer available. Close this review and update your selection.</p>}
-          <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-control border border-line">
-            {selectedRows.map((row) => <li key={row.id} className="p-3 text-sm">
-              <p className="font-medium">{row.name}</p>
-              <p className="break-all text-muted">{deploymentEnvironments[row.environment ?? ""]} · {row.environment_url} · {readiness(row)}</p>
-            </li>)}
-          </ul>
-          {!!unavailable.length && <details className="text-sm">
-            <summary>{unavailable.length} matching systems unavailable</summary>
-            <ul className="mt-2 max-h-40 space-y-2 overflow-y-auto">
-              {unavailable.map((row) => <li key={row.id}>{row.name} · {deploymentEnvironments[row.environment ?? ""]} · {row.environment_url} · {readiness(row)}</li>)}
-            </ul>
-          </details>}
+          <div>
+            <h3 className="mb-2 text-sm font-semibold">
+              Selected systems ({selectedRows.length})
+            </h3>
+            <div className="max-h-48 overflow-auto">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th>System</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedRows.map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        <p className="font-medium">{row.name}</p>
+                        <p className="break-all text-xs text-muted">
+                          {row.environment_url}
+                        </p>
+                      </td>
+                      <td>
+                        <span className={`inline-flex rounded-sm px-2 py-0.5 text-xs font-medium text-white ${
+                          row.shared_admin?.status === "ready"
+                            ? "bg-green-700"
+                            : "bg-amber-800"
+                        }`}>
+                          {readiness(row)}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <p className="text-xs text-muted">
+            A unique password will be generated for each selected system.
+          </p>
           <form className="space-y-3" onSubmit={async (event) => {
             event.preventDefault();
-            if (savingReview || !reviewKey || selectedRows.length !== selection.size) return;
+            if (savingReview || !reviewKey || !canReview || !effectiveBulkReason || shared.isFetching || shared.isError) return;
             const form = event.currentTarget;
             const values = new FormData(form);
             const password = String(values.get("current_password") ?? "");
@@ -582,12 +870,11 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             setReviewError("");
             try {
               const result = await saveBulkRotationRequest(
-                selectedRows.map((row) => row.id), String(values.get("reason") ?? ""), password, reviewKey,
+                selectedRows.map((row) => row.id), effectiveBulkReason, password, reviewKey,
               );
               setReviewKey(undefined);
               setSelection(new Set());
               setNotice(`Password changes queued for ${result.target_count} ${result.target_count === 1 ? "system" : "systems"}.`);
-              setView("bulk");
               setBulkResults({ id: result.id });
               void cache.invalidateQueries({ queryKey: ["account-management", "bulk-requests"] });
             } catch (error) {
@@ -597,17 +884,49 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               setSavingReview(false);
             }
           }}>
-            <label className="block text-sm">Reason
-              <Input name="reason" required maxLength={500} disabled={savingReview} />
+            <label className="block space-y-1 text-sm">
+              <span>Reason for password change</span>
+              <Select name="reason" required disabled={savingReview}
+                value={bulkReason}
+                onChange={(event) => setBulkReason(event.target.value)}>
+                <option>Routine password change</option>
+                <option>Employee offboarding</option>
+                <option>Security precaution</option>
+                <option>Credential compromise</option>
+                <option>Other</option>
+              </Select>
             </label>
-            <label className="block text-sm">Your Codverts Ops password
-              <Input name="current_password" required type="password" autoComplete="current-password" maxLength={1024} disabled={savingReview} />
-            </label>
+            {bulkReason === "Other" && (
+              <label className="block space-y-1 text-sm">
+                <span>Specify reason</span>
+                <Input
+                  required
+                  maxLength={500}
+                  value={bulkCustomReason}
+                  disabled={savingReview}
+                  onChange={(event) => setBulkCustomReason(event.target.value)}
+                />
+              </label>
+            )}
+            <PasswordField
+              label="Your Codverts Ops password"
+              name="current_password"
+              autoComplete="current-password"
+              maxLength={1024}
+              disabled={savingReview}
+            />
             {reviewError && <p role="alert" className="text-sm text-red-700">{reviewError}</p>}
-            <Button type="submit" disabled={savingReview || shared.isFetching || shared.isError
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+              <Button type="button" variant="secondary"
+                disabled={savingReview}
+                onClick={() => setReviewKey(undefined)}>
+                Cancel
+              </Button>
+            <Button type="submit" disabled={savingReview || !effectiveBulkReason || shared.isFetching || shared.isError
               || !selectedRows.length || selectedRows.length !== selection.size || selectedRows.some((row) => row.shared_admin?.status !== "ready")}>
               {savingReview ? "Saving…" : "Queue password changes"}
             </Button>
+            </div>
           </form>
         </div>
       </Modal>}
@@ -628,7 +947,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           setConnecting(undefined);
           void cache.invalidateQueries({ queryKey: ["account-management"] });
         }} />}
-      {rotation?.deployment.shared_admin?.account && <ResetDialog
+      {supportedAdministrator && rotation?.deployment.shared_admin?.account && <ResetDialog
         dialog={{ type: "request", account: rotation.deployment.shared_admin.account, key: rotation.key, rotationOnly: true }}
         deployment={rotation.deployment} onClose={() => setRotation(undefined)}
         onSaved={(message) => {

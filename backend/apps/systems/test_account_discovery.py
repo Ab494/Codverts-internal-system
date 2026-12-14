@@ -187,3 +187,146 @@ class SnapshotTests(TestCase):
         with self.assertRaises(DiscoveryError):
             sync_accounts(deployment, changed)
         changed.snapshots.assert_not_called()
+
+
+class EmailLookupClientTests(SimpleTestCase):
+
+    def setUp(self):
+        self.remote = connector()
+        self.remote.capabilities = Mock(
+            return_value=["lookup_account_by_email_post"]
+        )
+        self.remote.request = Mock()
+
+    def test_lookup_uses_signed_post_transport(self):
+        self.remote.request.return_value = (
+            200,
+            {
+                "status": "found",
+                "account": {
+                    "id": "42",
+                    "email": "admin@example.test",
+                },
+            },
+        )
+
+        result = self.remote.lookup_account(
+            " ADMIN@EXAMPLE.TEST "
+        )
+
+        self.assertEqual(result["status"], "found")
+        self.assertEqual(result["account"]["id"], "42")
+
+        self.remote.capabilities.assert_called_once_with()
+
+        self.remote.request.assert_called_once_with(
+            "POST",
+            "/v1/accounts/lookup",
+            body=b'{"email":"admin@example.test"}',
+        )
+
+    def test_legacy_connector_is_unsupported(self):
+        self.remote.capabilities.return_value = [
+            "discover_accounts",
+            "admin_reset_eligibility",
+            "lookup_account_by_email",
+        ]
+
+        self.assertEqual(
+            self.remote.lookup_account("admin@example.test"),
+            {"status": "unsupported"},
+        )
+
+        self.remote.request.assert_not_called()
+
+    def test_invalid_email_does_not_contact_connector(self):
+        for email in (None, True, "", "invalid-email", "a" * 255):
+            with self.subTest(email=email):
+                with self.assertRaises(DiscoveryError):
+                    self.remote.lookup_account(email)
+
+        self.remote.capabilities.assert_not_called()
+        self.remote.request.assert_not_called()
+
+    def test_supported_lookup_statuses(self):
+        for status in (
+            "not_found",
+            "ambiguous",
+            "protected",
+            "inactive",
+            "not_eligible",
+            "unsupported",
+        ):
+            with self.subTest(status=status):
+                self.remote.request.return_value = (
+                    200, {"status": status},
+                )
+
+                self.assertEqual(
+                    self.remote.lookup_account("admin@example.test"),
+                    {"status": status},
+                )
+
+    def test_rejects_mismatched_account_email(self):
+        self.remote.request.return_value = (
+            200,
+            {
+                "status": "found",
+                "account": {
+                    "id": "42",
+                    "email": "other@example.test",
+                },
+            },
+        )
+
+        with self.assertRaises(DiscoveryError):
+            self.remote.lookup_account("admin@example.test")
+
+    def test_rejects_invalid_remote_account_ids(self):
+        for remote_id in (None, True, 42, "", "a" * 256, "a\nb"):
+            with self.subTest(remote_id=remote_id):
+                self.remote.request.return_value = (
+                    200,
+                    {
+                        "status": "found",
+                        "account": {
+                            "id": remote_id,
+                            "email": "admin@example.test",
+                        },
+                    },
+                )
+
+                with self.assertRaises(DiscoveryError):
+                    self.remote.lookup_account("admin@example.test")
+
+    def test_rejects_malformed_lookup_responses(self):
+        for result in (
+            {},
+            {"status": "ready"},
+            {"status": "found"},
+            {"status": "found", "account": []},
+            {"status": "not_found", "account": {"id": "42"}},
+            {
+                "status": "found",
+                "account": {
+                    "id": "42",
+                    "email": "admin@example.test",
+                    "protected": False,
+                },
+            },
+        ):
+            with self.subTest(result=result):
+                self.remote.request.return_value = (200, result)
+
+                with self.assertRaises(DiscoveryError):
+                    self.remote.lookup_account("admin@example.test")
+
+    def test_failed_identity_verification_stops_lookup(self):
+        self.remote.capabilities.side_effect = DiscoveryError(
+            "Connector identity mismatch."
+        )
+
+        with self.assertRaises(DiscoveryError):
+            self.remote.lookup_account("admin@example.test")
+
+        self.remote.request.assert_not_called()

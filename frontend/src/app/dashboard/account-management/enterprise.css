@@ -1,0 +1,104 @@
+.account-management-enterprise {
+  --radius-control: 3px;
+  --radius-card: 4px;
+  --shadow-card: none;
+}
+
+/* Containers */
+.account-management-enterprise .rounded-card {
+  border-radius: 4px;
+}
+
+.account-management-enterprise .rounded-control {
+  border-radius: 3px;
+}
+
+.account-management-enterprise .shadow-card {
+  box-shadow: none;
+}
+
+/* Tables */
+.account-management-enterprise table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.account-management-enterprise table th {
+  background-color: #f0f1f3;
+  color: #374151;
+  font-weight: 600;
+  font-size: 13px;
+  text-align: left;
+}
+
+.account-management-enterprise table th,
+.account-management-enterprise table td {
+  padding: 9px 12px;
+  border: 1px solid #dfe2e6;
+  vertical-align: middle;
+}
+
+.account-management-enterprise table tbody tr:nth-child(even) {
+  background-color: #f5f5f5;
+}
+
+.account-management-enterprise table tbody tr:hover {
+  background-color: #edf2f5;
+}
+
+.account-management-enterprise table .rounded-full {
+  border-radius: 3px;
+}
+
+/* Form controls */
+.account-management-enterprise input:not([type="checkbox"]):not([type="radio"]),
+.account-management-enterprise select {
+  min-height: 36px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-size: 14px;
+  background-color: #fff;
+}
+
+/* Dialogs */
+.account-management-enterprise dialog {
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+}
+
+.account-management-enterprise dialog header {
+  background-color: #f5f5f5;
+  padding: 10px 16px;
+  align-items: center;
+}
+
+.account-management-enterprise dialog header h2 {
+  font-size: 18px;
+  font-weight: 600;
+  padding: 0;
+}
+
+.account-management-enterprise dialog header button {
+  width: 30px;
+  height: 30px;
+}
+
+.account-management-enterprise dialog > div > div {
+  padding: 16px;
+  background-color: #fff;
+}
+
+.account-management-enterprise dialog footer {
+  padding: 12px 16px;
+  background-color: #f5f5f5;
+}
+
+.account-management-enterprise dialog .rounded-lg {
+  border-radius: 4px;
+}
+
+/* Disclosure panels */
+.account-management-enterprise details {
+  border-radius: 3px;
+}

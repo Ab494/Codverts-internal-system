@@ -16,6 +16,8 @@ from rest_framework.exceptions import APIException, PermissionDenied, Throttled,
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.settings import api_settings
+from rest_framework.throttling import UserRateThrottle
 
 from apps.accounts.permissions import FULL_ACCESS_ROLES, user_role_slugs
 from apps.audit.models import AuditLog
@@ -39,6 +41,18 @@ class RequestConflict(APIException):
 class DirectResetUnavailable(APIException):
     status_code = 503
     default_detail = "In-app password reset is unavailable for this deployment."
+
+
+class AccountEmailLookupThrottle(UserRateThrottle):
+    scope = "account_email_lookup"
+    rate = "60/minute"
+
+
+class AccountEmailLookupSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
+    def validate_email(self, value):
+        return value.strip().lower()
 
 
 class PasswordConfirmation(serializers.Serializer):
@@ -1040,6 +1054,54 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 changes={"deployment_id": deployment.pk},
             )
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="lookup-account",
+        throttle_classes=[
+            *api_settings.DEFAULT_THROTTLE_CLASSES,
+            AccountEmailLookupThrottle,
+        ],
+    )
+    @sensitive_variables()
+    def lookup_account(self, request, pk=None):
+        from .account_email_lookup import lookup_deployment_account
+
+        deployment = get_object_or_404(
+            operator_deployments(request.user).filter(
+                can_request=True,
+            ),
+            pk=pk,
+        )
+
+        serializer = AccountEmailLookupSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        result = lookup_deployment_account(
+            deployment,
+            serializer.validated_data["email"],
+        )
+
+        current_user = get_user_model().objects.filter(
+            pk=request.user.pk,
+            is_active=True,
+        ).first()
+
+        if current_user is None:
+            raise PermissionDenied("Account access is unavailable.")
+
+        get_object_or_404(
+            operator_deployments(current_user).filter(
+                can_request=True,
+            ),
+            pk=deployment.pk,
+        )
+
+        return Response({
+            "deployment_id": deployment.pk,
+            **result,
+        })
 
     @action(detail=True, methods=["post"], url_path="refresh-connection")
     @sensitive_variables()

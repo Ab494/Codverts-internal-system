@@ -1,11 +1,16 @@
+import json
+
 from django.core import signing
 from django.core.exceptions import ValidationError
-from django.http import JsonResponse
+from django.http import JsonResponse, UnreadablePostError
 from django.utils.module_loading import import_string
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.debug import sensitive_variables
 
 from .authentication import authenticate, configuration
+from .email_lookup import lookup_account, normalize_email
 from .operations import email_operations_enabled, operations_enabled, staff_operations_enabled
 
 
@@ -27,6 +32,12 @@ def health(request):
         capabilities.append("discover_accounts")
         if callable(getattr(import_string(config["adapter"]), "reset_admins", None)):
             capabilities.append("admin_reset_eligibility")
+        if callable(getattr(
+            import_string(config["adapter"]),
+            "email_lookup_accounts",
+            None,
+        )):
+            capabilities.append("lookup_account_by_email_post")
     if operations_enabled(config):
         if email_operations_enabled(config):
             capabilities.append("send_admin_reset")
@@ -104,3 +115,60 @@ def accounts(request):
             salt="codverts-connector-accounts-v1",
         )
     return JsonResponse({"results": results, "next_cursor": next_cursor})
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+@sensitive_variables("body", "payload", "email")
+def account_lookup(request):
+    config = configuration()
+
+    if not request.is_secure():
+        return JsonResponse({"code": "unauthorized"}, status=401)
+
+    try:
+        length = int(request.META.get("CONTENT_LENGTH", "") or 0)
+
+        if not 1 <= length <= 4096:
+            raise ValueError
+
+        body = request.read(4097)
+
+        if len(body) != length or request.content_type != "application/json":
+            raise ValueError
+
+    except (UnreadablePostError, ValueError):
+        return JsonResponse({"code": "invalid_request"}, status=400)
+
+    if not authenticate(request, config, body=body):
+        return JsonResponse({"code": "unauthorized"}, status=401)
+
+    if not config.get("adapter"):
+        return JsonResponse({"status": "unsupported"})
+
+    try:
+        def unique_fields(pairs):
+            result = {}
+
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError
+
+                result[key] = value
+
+            return result
+
+        payload = json.loads(body, object_pairs_hook=unique_fields)
+
+        if not isinstance(payload, dict) or set(payload) != {"email"}:
+            raise ValueError
+
+        email = normalize_email(payload["email"])
+
+    except (ValidationError, ValueError, RecursionError):
+        return JsonResponse({"code": "invalid_request"}, status=400)
+
+    adapter = import_string(config["adapter"])()
+
+    return JsonResponse(lookup_account(adapter, email))

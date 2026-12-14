@@ -168,3 +168,39 @@ class DeploymentConnectionCode(models.Model):
     digest = models.CharField(max_length=64)
     encrypted_credentials = models.TextField()
     expires_at = models.DateTimeField()
+
+
+class ManagedAdministratorEmail(models.Model):
+    email = models.EmailField(max_length=254)
+    label = models.CharField(max_length=100, blank=True)
+    is_active = models.BooleanField(default=True)
+    is_default = models.BooleanField(default=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-is_default", "email"]
+        constraints = [
+            models.UniqueConstraint(
+                models.functions.Lower("email"),
+                name="systems_unique_admin_email",
+            ),
+            models.UniqueConstraint(
+                fields=["is_default"],
+                condition=models.Q(is_default=True),
+                name="systems_single_default_admin_email",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(is_default=False) | models.Q(is_active=True),
+                name="systems_default_admin_email_active",
+            ),
+        ]
+
+    def __str__(self):
+        return self.email

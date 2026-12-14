@@ -10,6 +10,8 @@ import time
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -157,6 +159,79 @@ class DiscoveryClient:
         ):
             raise DiscoveryError("The connector identity, version, or capabilities did not match.")
         return capabilities
+
+    @sensitive_variables("email", "body", "result")
+    def lookup_account(self, email):
+        if not isinstance(email, str):
+            raise DiscoveryError("Invalid email address.")
+
+        email = email.strip().lower()
+
+        try:
+            if not email or len(email) > 254:
+                raise ValidationError("Invalid email address.")
+
+            validate_email(email)
+
+        except ValidationError:
+            raise DiscoveryError("Invalid email address.") from None
+
+        capabilities = self.capabilities()
+
+        if "lookup_account_by_email_post" not in capabilities:
+            return {"status": "unsupported"}
+
+        body = json.dumps(
+            {"email": email},
+            separators=(",", ":"),
+        ).encode("utf-8")
+
+        _, result = self.request(
+            "POST",
+            "/v1/accounts/lookup",
+            body=body,
+        )
+
+        lookup_status = result.get("status")
+
+        if lookup_status in (
+            "not_found",
+            "ambiguous",
+            "protected",
+            "inactive",
+            "not_eligible",
+            "unsupported",
+        ):
+            if set(result) != {"status"}:
+                raise DiscoveryError("Invalid connector lookup response.")
+
+            return {"status": lookup_status}
+
+        if lookup_status != "found" or set(result) != {"status", "account"}:
+            raise DiscoveryError("Invalid connector lookup response.")
+
+        account = result["account"]
+
+        if not isinstance(account, dict) or set(account) != {"id", "email"}:
+            raise DiscoveryError("Invalid connector account identity.")
+
+        remote_id = account["id"]
+
+        if (
+            not isinstance(remote_id, str)
+            or not 1 <= len(remote_id) <= 255
+            or any(ord(char) < 32 for char in remote_id)
+            or account["email"] != email
+        ):
+            raise DiscoveryError("Invalid connector account identity.")
+
+        return {
+            "status": "found",
+            "account": {
+                "id": remote_id,
+                "email": email,
+            },
+        }
 
     def snapshots(self):
         self.capabilities()

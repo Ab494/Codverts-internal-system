@@ -153,3 +153,86 @@ class SafgoAdapterTests(SimpleTestCase):
             adapter.status(self.user(is_active=False)),
             "suspended",
         )
+
+    @override_settings(CODVERTS_SAFGO_ACCOUNTS={
+        "company_id": 1,
+        "rotation_superuser_id": 3,
+        "discovery_only": False,
+        "email_lookup_user_ids": [5, 6],
+    })
+    def test_email_lookup_is_company_and_account_scoped(self):
+        adapter = SafgoAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.email_lookup_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=1,
+                pk__in=[3, 5, 6],
+            )
+
+    @override_settings(CODVERTS_SAFGO_ACCOUNTS={
+        "company_id": 1,
+        "rotation_superuser_id": 3,
+        "discovery_only": False,
+    })
+    def test_default_lookup_scope(self):
+        adapter = SafgoAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.email_lookup_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=1,
+                pk__in=[3],
+            )
+
+    def test_invalid_email_lookup_configuration(self):
+        for value in (None, True, "5", [0], [-1], [True], ["5"]):
+            with self.subTest(value=value), override_settings(
+                CODVERTS_SAFGO_ACCOUNTS={
+                    "company_id": 1,
+                    "rotation_superuser_id": 3,
+                    "email_lookup_user_ids": value,
+                }
+            ):
+                with self.assertRaises(ImproperlyConfigured):
+                    SafgoAccountAdapter()
+
+    @override_settings(CODVERTS_SAFGO_ACCOUNTS={
+        "company_id": 1,
+        "rotation_superuser_id": 3,
+        "discovery_only": True,
+        "email_lookup_user_ids": [5, 6],
+    })
+    def test_discovery_only_lookup_preserves_scope(self):
+        adapter = SafgoAccountAdapter()
+
+        with patch.object(adapter, "accounts") as accounts:
+            self.assertIs(
+                adapter.email_lookup_accounts(),
+                accounts.return_value,
+            )
+            accounts.assert_called_once_with()
+
+    @override_settings(CODVERTS_SAFGO_ACCOUNTS={
+        "company_id": 1,
+        "rotation_superuser_id": 3,
+        "discovery_only": False,
+        "email_lookup_user_ids": [5, 6],
+    })
+    def test_lookup_does_not_expand_rotation_permissions(self):
+        adapter = SafgoAccountAdapter()
+
+        self.assertTrue(
+            adapter.is_protected(
+                self.user(pk=5, email="admin@example.com")
+            )
+        )
+
+        with patch.object(adapter, "accounts") as accounts:
+            adapter.reset_admins()
+
+            accounts.return_value.filter.assert_called_once_with(
+                is_active=True,
+            )

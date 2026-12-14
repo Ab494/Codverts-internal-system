@@ -210,7 +210,7 @@ function ResetStatus({ status }: { status: RequestStatus }) {
     : <StatusBadge status={status} className="whitespace-nowrap" />;
 }
 
-function PasswordField({ label, name, autoComplete, maxLength, disabled }: {
+export function PasswordField({ label, name, autoComplete, maxLength, disabled }: {
   label: string;
   name: string;
   autoComplete: "new-password" | "current-password";
