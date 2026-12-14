@@ -79,3 +79,83 @@ class MurifeAdapterTests(SimpleTestCase):
             with self.subTest(option=option), override_settings(CODVERTS_CONNECTOR={option: True}):
                 with self.assertRaises(ImproperlyConfigured):
                     MurifeAccountAdapter()
+
+    @override_settings(CODVERTS_MURIFE_ACCOUNTS={
+        "company_id": 42,
+        "protected_user_ids": [7],
+        "rotation_superuser_id": 8,
+        "email_lookup_user_ids": [10, 11],
+    })
+    def test_email_lookup_is_company_and_account_scoped(self):
+        adapter = MurifeAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.email_lookup_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=42,
+                pk__in=[8, 10, 11],
+            )
+
+    def test_email_lookup_without_authorized_accounts(self):
+        adapter = MurifeAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.email_lookup_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=42,
+                pk__in=[],
+            )
+
+    def test_invalid_email_lookup_configuration(self):
+        for value in (None, True, "10", [0], [-1], [True], ["10"]):
+            with self.subTest(value=value), override_settings(
+                CODVERTS_MURIFE_ACCOUNTS={
+                    "company_id": 42,
+                    "protected_user_ids": [7],
+                    "email_lookup_user_ids": value,
+                }
+            ):
+                with self.assertRaises(ImproperlyConfigured):
+                    MurifeAccountAdapter()
+
+    @override_settings(
+        CODVERTS_MURIFE_ACCOUNTS={
+            "company_id": 42,
+            "protected_user_ids": [],
+            "rotation_superuser_id": 8,
+            "discovery_only": True,
+            "email_lookup_user_ids": [10, 11],
+        },
+        CODVERTS_CONNECTOR={},
+    )
+    def test_discovery_only_lookup_preserves_existing_scope(self):
+        adapter = MurifeAccountAdapter()
+
+        with patch.object(adapter, "accounts") as accounts:
+            self.assertIs(
+                adapter.email_lookup_accounts(),
+                accounts.return_value,
+            )
+            accounts.assert_called_once_with()
+
+    @override_settings(CODVERTS_MURIFE_ACCOUNTS={
+        "company_id": 42,
+        "protected_user_ids": [7],
+        "rotation_superuser_id": 8,
+        "email_lookup_user_ids": [10, 11],
+    })
+    def test_email_lookup_does_not_expand_reset_permissions(self):
+        adapter = MurifeAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            staff = model.return_value.objects.filter.return_value
+
+            adapter.reset_admins()
+
+            staff.filter.assert_called_once_with(
+                pk=8,
+                email__iexact="codverts@gmail.com",
+                is_superuser=True,
+            )
