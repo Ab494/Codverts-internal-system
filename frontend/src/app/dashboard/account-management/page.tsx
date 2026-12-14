@@ -4,7 +4,7 @@ import { Suspense, useDeferredValue, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { isAxiosError } from "axios";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, RefreshCw, Settings, Layers, ShieldCheck, CircleAlert, ChevronDown } from "lucide-react";
+import { ArrowLeft, RefreshCw, Settings, Layers, ShieldCheck, CircleAlert } from "lucide-react";
 import "./enterprise.css";
 import { SummaryCards } from "./summary-cards";
 import { SystemActions } from "./system-actions";
@@ -21,7 +21,7 @@ import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
 import { formatDateTime } from "@/lib/format";
 
-import { DeploymentWorkspace, ResetDialog } from "./workspace";
+import { DeploymentWorkspace, ResetDialog, PasswordField } from "./workspace";
 import { BulkRotations } from "./bulk-rotations";
 import { BulkRotationWorkspace } from "./bulk-rotation-workspace";
 import { EnrollmentDialog } from "./enrollment-dialog";
@@ -106,6 +106,11 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const [reviewKey, setReviewKey] = useState<string>();
   const [savingReview, setSavingReview] = useState(false);
   const [reviewError, setReviewError] = useState("");
+  const [bulkReason, setBulkReason] = useState("Routine password change");
+  const [bulkCustomReason, setBulkCustomReason] = useState("");
+  const effectiveBulkReason = bulkReason === "Other"
+    ? bulkCustomReason.trim()
+    : bulkReason;
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<DeploymentAccess>();
   const [rotation, setRotation] = useState<{ deployment: DeploymentAccess; key: string }>();
@@ -146,7 +151,6 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const rows = sharedView ? matching.slice((sharedPage - 1) * pageSize, sharedPage * pageSize) : deployments.data?.results ?? [];
   const eligible = matching.filter((row) => row.shared_admin?.status === "ready");
   const selectedRows = matching.filter((row) => selection.has(row.id));
-  const unavailable = matching.filter((row) => row.shared_admin?.status !== "ready");
   const allSelected = eligible.length > 0 && eligible.every((row) => selection.has(row.id));
   const checkable = matching.filter((row) => row.can_check_connection);
   const tableCell = `border-r border-line last:border-r-0 ${sharedView ? "px-2.5 py-1.5 align-middle" : "p-3"}`;
@@ -370,7 +374,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           </label>}
           {sharedView && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" disabled={!canReview} onClick={() => { setReviewError(""); setReviewKey(crypto.randomUUID()); void shared.refetch(); }}>
+              <Button size="sm" disabled={!canReview} onClick={() => { setReviewError(""); setBulkReason("Routine password change"); setBulkCustomReason(""); setReviewKey(crypto.randomUUID()); void shared.refetch(); }}>
                 Change passwords
               </Button>
               {selection.size > 0 && <Button size="sm" variant="ghost" onClick={() => setSelection(new Set())}>Clear selection</Button>}
@@ -439,7 +443,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                         : inSettings && deployment.connection_revoked
                           ? <Badge tone="neutral">Revoked</Badge>
                           : inSettings && deployment.connection_check_failed
-                          ? <Badge tone="warning">Needs attention</Badge>
+                          ? <span className="inline-flex rounded-sm bg-amber-800 px-2.5 py-0.5 text-xs font-medium text-white">Needs attention</span>
                           : <span className={`inline-flex rounded-sm px-2.5 py-0.5 text-xs font-medium text-white ${
                             deployment.verification === "verified"
                               ? "bg-green-700"
@@ -551,71 +555,55 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {detail.can_check_connection && <Button size="sm" variant="secondary" onClick={() => checkConnection(detail)}>Check now</Button>}
         </div>
       </Modal>}
-      {sharedView && reviewKey && <Modal title="Review selected systems" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
+      {sharedView && reviewKey && <Modal title="Change passwords" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
         <div className="space-y-4">
-          <p className="text-sm text-muted">Confirm to queue a unique password change for each selected system. You can return to view the results.</p>
+
           {shared.isFetching && <p role="status" className="text-sm text-muted">Checking readiness…</p>}
           {shared.isError && <p role="alert" className="text-sm">Couldn’t refresh readiness. <Button size="sm" onClick={() => void shared.refetch()}>Retry</Button></p>}
           {selectedRows.length !== selection.size && <p role="alert" className="text-sm">Some selected systems are no longer available. Close this review and update your selection.</p>}
-          <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-control border border-line">
-            {selectedRows.map((row) => <li key={row.id} className="p-3 text-sm">
-              <p className="font-medium">{row.name}</p>
-              <p className="break-all text-muted">{deploymentEnvironments[row.environment ?? ""]} · {row.environment_url} · {readiness(row)}</p>
-            </li>)}
-          </ul>
-          {!!unavailable.length && (
-            <details className="group overflow-hidden rounded-lg border border-amber-200">
-              <summary className="flex cursor-pointer list-none items-center gap-2
-                bg-amber-50 px-3 py-3 text-sm font-medium text-amber-900
-                hover:bg-amber-100 focus-visible:outline-2
-                focus-visible:outline-amber-600
-                [&::-webkit-details-marker]:hidden">
-                <CircleAlert size={16} className="shrink-0" aria-hidden="true" />
-                <span className="flex-1">
-                  {unavailable.length} matching {unavailable.length === 1 ? "system" : "systems"} unavailable
-                </span>
-                <ChevronDown size={16} aria-hidden="true"
-                  className="shrink-0 transition-transform group-open:rotate-180" />
-              </summary>
-
-              <div className="border-t border-amber-200">
-                <p className="bg-amber-50/50 px-3 py-2 text-xs text-amber-900">
-                  These systems are not included in this password change.
-                </p>
-
-                <ul className="max-h-52 divide-y divide-line overflow-y-auto">
-                  {unavailable.map((row) => (
-                    <li key={row.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium">
-                          {row.name}
-                          <span className="ml-2 text-xs font-normal text-muted">
-                            {deploymentEnvironments[row.environment ?? ""]}
-                          </span>
-                        </p>
+          <div>
+            <h3 className="mb-2 text-sm font-semibold">
+              Selected systems ({selectedRows.length})
+            </h3>
+            <div className="max-h-48 overflow-auto">
+              <table className="w-full">
+                <thead>
+                  <tr>
+                    <th>System</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedRows.map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        <p className="font-medium">{row.name}</p>
                         <p className="break-all text-xs text-muted">
-                          {row.environment_url || "No system address"}
+                          {row.environment_url}
                         </p>
-                      </div>
-
-                      <span className={`inline-flex shrink-0 rounded-sm px-2 py-1
-                        text-xs font-medium text-white ${
-                          row.last_verified_at && readiness(row) !== "Protected account"
-                            ? "bg-amber-800"
-                            : "bg-gray-600"
+                      </td>
+                      <td>
+                        <span className={`inline-flex rounded-sm px-2 py-0.5 text-xs font-medium text-white ${
+                          row.shared_admin?.status === "ready"
+                            ? "bg-green-700"
+                            : "bg-amber-800"
                         }`}>
-                        {readiness(row)}
-                      </span>
-                    </li>
+                          {readiness(row)}
+                        </span>
+                      </td>
+                    </tr>
                   ))}
-                </ul>
-              </div>
-            </details>
-          )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <p className="text-xs text-muted">
+            A unique password will be generated for each selected system.
+          </p>
           <form className="space-y-3" onSubmit={async (event) => {
             event.preventDefault();
-            if (savingReview || !reviewKey || selectedRows.length !== selection.size) return;
+            if (savingReview || !reviewKey || !canReview || !effectiveBulkReason || shared.isFetching || shared.isError) return;
             const form = event.currentTarget;
             const values = new FormData(form);
             const password = String(values.get("current_password") ?? "");
@@ -625,7 +613,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
             setReviewError("");
             try {
               const result = await saveBulkRotationRequest(
-                selectedRows.map((row) => row.id), String(values.get("reason") ?? ""), password, reviewKey,
+                selectedRows.map((row) => row.id), effectiveBulkReason, password, reviewKey,
               );
               setReviewKey(undefined);
               setSelection(new Set());
@@ -639,17 +627,49 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               setSavingReview(false);
             }
           }}>
-            <label className="block text-sm">Reason
-              <Input name="reason" required maxLength={500} disabled={savingReview} />
+            <label className="block space-y-1 text-sm">
+              <span>Reason for password change</span>
+              <Select name="reason" required disabled={savingReview}
+                value={bulkReason}
+                onChange={(event) => setBulkReason(event.target.value)}>
+                <option>Routine password change</option>
+                <option>Employee offboarding</option>
+                <option>Security precaution</option>
+                <option>Credential compromise</option>
+                <option>Other</option>
+              </Select>
             </label>
-            <label className="block text-sm">Your Codverts Ops password
-              <Input name="current_password" required type="password" autoComplete="current-password" maxLength={1024} disabled={savingReview} />
-            </label>
+            {bulkReason === "Other" && (
+              <label className="block space-y-1 text-sm">
+                <span>Specify reason</span>
+                <Input
+                  required
+                  maxLength={500}
+                  value={bulkCustomReason}
+                  disabled={savingReview}
+                  onChange={(event) => setBulkCustomReason(event.target.value)}
+                />
+              </label>
+            )}
+            <PasswordField
+              label="Your Codverts Ops password"
+              name="current_password"
+              autoComplete="current-password"
+              maxLength={1024}
+              disabled={savingReview}
+            />
             {reviewError && <p role="alert" className="text-sm text-red-700">{reviewError}</p>}
-            <Button type="submit" disabled={savingReview || shared.isFetching || shared.isError
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+              <Button type="button" variant="secondary"
+                disabled={savingReview}
+                onClick={() => setReviewKey(undefined)}>
+                Cancel
+              </Button>
+            <Button type="submit" disabled={savingReview || !effectiveBulkReason || shared.isFetching || shared.isError
               || !selectedRows.length || selectedRows.length !== selection.size || selectedRows.some((row) => row.shared_admin?.status !== "ready")}>
               {savingReview ? "Saving…" : "Queue password changes"}
             </Button>
+            </div>
           </form>
         </div>
       </Modal>}
