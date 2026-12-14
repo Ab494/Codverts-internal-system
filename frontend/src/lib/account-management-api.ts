@@ -284,3 +284,41 @@ export async function setDefaultAdministratorEmail(
     { current_password: currentPassword },
   )).data;
 }
+
+export type AccountLookupStatus =
+  | "found"
+  | "not_found"
+  | "ambiguous"
+  | "protected"
+  | "inactive"
+  | "not_eligible"
+  | "unsupported"
+  | "not_configured"
+  | "unavailable";
+
+export type AccountLookupResult = {
+  deployment_id: number;
+} & (
+  | {
+      status: "found";
+      account: {
+        id: string;
+        email: string;
+      };
+    }
+  | {
+      status: Exclude<AccountLookupStatus, "found">;
+    }
+);
+
+export async function lookupDeploymentAccount(
+  deployment: number,
+  email: string,
+  signal?: AbortSignal,
+) {
+  return (await apiClient.post<AccountLookupResult>(
+    `/account-management/${deployment}/lookup-account/`,
+    { email },
+    { signal },
+  )).data;
+}
