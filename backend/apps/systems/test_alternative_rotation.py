@@ -966,3 +966,487 @@ class AlternativeRotationCreationTests(TransactionTestCase):
             factory.assert_not_called()
 
         self.assertEqual(result, "needs_review")
+
+    def bulk_payload(self):
+        bulk_lookup = patch(
+            "apps.systems.alternative_bulk_rotation.lookup_deployment_account",
+            new=self.lookup,
+        )
+        bulk_lookup.start()
+        self.addCleanup(bulk_lookup.stop)
+
+        return {
+            "deployments": [self.deployment.pk],
+            "email": "admin@example.test",
+            "current_password": self.current_password,
+            "reason": "Scheduled bulk rotation",
+            "idempotency_key": str(uuid4()),
+        }
+
+    def bulk_url(self):
+        from django.urls import reverse
+
+        return reverse(
+            "account-management-alternative-bulk-rotation-requests",
+        )
+
+    def test_alternative_bulk_creation(self):
+        from .alternative_rotation_secrets import decrypt_rotation_password
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(),
+            self.bulk_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["target_count"], 1)
+
+        target = AlternativeRotationTarget.objects.get()
+
+        self.assertIsNotNone(target.bulk_operation_id)
+        self.assertEqual(target.state, "queued")
+        self.assertEqual(target.administrator_email, "admin@example.test")
+
+        password = decrypt_rotation_password(target)
+
+        self.assertGreaterEqual(len(password), 32)
+        self.assertNotIn(password.encode(), response.content)
+
+    def test_alternative_bulk_idempotency(self):
+        client = self.api_client(self.operator)
+        payload = self.bulk_payload()
+
+        first = client.post(self.bulk_url(), payload, format="json")
+        second = client.post(self.bulk_url(), payload, format="json")
+
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(first.data["id"], second.data["id"])
+        self.assertEqual(AlternativeRotationTarget.objects.count(), 1)
+
+    def test_alternative_bulk_rejects_duplicate_deployments(self):
+        payload = self.bulk_payload()
+        payload["deployments"] *= 2
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(), payload, format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(AlternativeRotationTarget.objects.exists())
+
+    def test_alternative_bulk_rejects_unauthorized_operator(self):
+        response = self.api_client(self.outsider).post(
+            self.bulk_url(),
+            self.bulk_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.lookup.assert_not_called()
+
+    def test_alternative_bulk_rejects_ineligible_account(self):
+        from .account_management_models import BulkRotationRequest
+
+        self.lookup.return_value = {"status": "not_eligible"}
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(),
+            self.bulk_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(BulkRotationRequest.objects.exists())
+        self.assertFalse(AlternativeRotationTarget.objects.exists())
+
+    def test_alternative_bulk_conflicts_with_individual_rotation(self):
+        self.create()
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(),
+            self.bulk_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(AlternativeRotationTarget.objects.count(), 1)
+
+    def test_alternative_bulk_hidden_from_shared_history(self):
+        from django.urls import reverse
+
+        client = self.api_client(self.operator)
+
+        created = client.post(
+            self.bulk_url(),
+            self.bulk_payload(),
+            format="json",
+        )
+
+        self.assertEqual(created.status_code, 201, created.data)
+
+        response = client.get(
+            reverse("account-management-bulk-rotation-requests"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 0)
+
+        response = client.get(
+            reverse(
+                "account-management-bulk-rotation-detail",
+                args=[created.data["id"]],
+            ),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_alternative_bulk_uses_existing_worker(self):
+        from .alternative_rotation_worker import process_next_target
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(),
+            self.bulk_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            remote = factory.return_value
+            remote.installation = "first-pos"
+            remote.get_alternative_receipt.return_value = None
+            remote.set_alternative_password.return_value = "password_changed"
+
+            self.assertTrue(process_next_target())
+            remote.set_alternative_password.assert_called_once()
+
+        target = AlternativeRotationTarget.objects.get()
+        self.assertEqual(target.state, "password_changed")
+
+    def second_bulk_deployment(self):
+        deployment = Deployment.objects.create(
+            client=self.deployment.client,
+            environment_url="https://second.example.test",
+            status=Deployment.Status.ACTIVE,
+        )
+
+        DeploymentAccountGrant.objects.create(
+            deployment=deployment,
+            user=self.operator,
+            can_request=True,
+        )
+
+        DeploymentAccountDiscoveryState.objects.create(
+            deployment=deployment,
+            environment_url=deployment.environment_url,
+            installation_id="second-pos",
+            last_started_at=timezone.now(),
+        )
+
+        DeploymentConnectorCredentials.objects.create(
+            deployment=deployment,
+            encrypted_credentials=encrypt_enrollment(
+                deployment,
+                {
+                    "installation": "second-pos",
+                    "mount": "/connect",
+                    "key_id": "read-key",
+                    "secret": "ef" * 32,
+                    "reset_key_id": "write-key",
+                    "reset_secret": "12" * 32,
+                },
+            ),
+        )
+
+        return deployment
+
+    def multi_bulk_payload(self):
+        second = self.second_bulk_deployment()
+        payload = self.bulk_payload()
+        payload["deployments"].append(second.pk)
+        return second, payload
+
+    def test_bulk_multiple_deployments_have_distinct_passwords(self):
+        second, payload = self.multi_bulk_payload()
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(), payload, format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["target_count"], 2)
+
+        targets = list(
+            AlternativeRotationTarget.objects.order_by("deployment_id"),
+        )
+
+        self.assertEqual(len(targets), 2)
+
+        self.assertCountEqual(
+            [target.deployment_id for target in targets],
+            [self.deployment.pk, second.pk],
+        )
+
+        self.assertCountEqual(
+            [target.installation_id for target in targets],
+            ["first-pos", "second-pos"],
+        )
+
+        self.assertNotEqual(
+            decrypt_rotation_password(targets[0]),
+            decrypt_rotation_password(targets[1]),
+        )
+
+        self.assertEqual(
+            targets[0].bulk_operation_id,
+            targets[1].bulk_operation_id,
+        )
+
+    def test_bulk_ineligible_deployment_rejects_entire_batch(self):
+        from .account_management_models import BulkRotationRequest
+
+        second, payload = self.multi_bulk_payload()
+
+        def lookup(deployment, *args, **kwargs):
+            if deployment.pk == second.pk:
+                return {"status": "not_eligible"}
+            return self.result
+
+        self.lookup.side_effect = lookup
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(), payload, format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.lookup.call_count, 2)
+        self.assertFalse(BulkRotationRequest.objects.exists())
+        self.assertFalse(AlternativeRotationTarget.objects.exists())
+
+    def test_bulk_revoked_permission_rejects_entire_batch(self):
+        from .account_management_models import BulkRotationRequest
+
+        second, payload = self.multi_bulk_payload()
+
+        def lookup(deployment, *args, **kwargs):
+            if deployment.pk == second.pk:
+                DeploymentAccountGrant.objects.filter(
+                    deployment=second,
+                    user=self.operator,
+                ).delete()
+
+            return self.result
+
+        self.lookup.side_effect = lookup
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(), payload, format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(BulkRotationRequest.objects.exists())
+        self.assertFalse(AlternativeRotationTarget.objects.exists())
+
+    def test_bulk_encryption_failure_rolls_back_entire_batch(self):
+        from apps.projects.vault import SecretsUnavailable
+        from .account_management_models import BulkRotationRequest
+        from .alternative_rotation_secrets import encrypt_rotation_password
+
+        second, payload = self.multi_bulk_payload()
+
+        def encrypt(target, password):
+            if target.deployment_id == second.pk:
+                raise SecretsUnavailable()
+
+            return encrypt_rotation_password(target, password)
+
+        with patch(
+            "apps.systems.alternative_bulk_rotation.encrypt_rotation_password",
+            side_effect=encrypt,
+        ) as encryption:
+            response = self.api_client(self.operator).post(
+                self.bulk_url(), payload, format="json",
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(encryption.call_count, 2)
+        self.assertFalse(BulkRotationRequest.objects.exists())
+        self.assertFalse(AlternativeRotationTarget.objects.exists())
+
+    def test_bulk_rejects_shared_operation_key(self):
+        from .account_management_models import BulkRotationRequest
+
+        payload = self.bulk_payload()
+
+        BulkRotationRequest.objects.create(
+            requester=self.operator,
+            idempotency_key=payload["idempotency_key"],
+            reason=payload["reason"],
+            targets=[{"deployment": self.deployment.pk}],
+            requires_approval=False,
+        )
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(), payload, format="json",
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertFalse(AlternativeRotationTarget.objects.exists())
+        self.lookup.assert_not_called()
+
+    def test_bulk_detail_excludes_revoked_deployment(self):
+        from django.urls import reverse
+
+        second, payload = self.multi_bulk_payload()
+        client = self.api_client(self.operator)
+
+        created = client.post(
+            self.bulk_url(), payload, format="json",
+        )
+
+        self.assertEqual(created.status_code, 201, created.data)
+
+        url = reverse(
+            "account-management-alternative-bulk-rotation-detail",
+            args=[created.data["id"]],
+        )
+
+        response = client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 2)
+
+        DeploymentAccountGrant.objects.filter(
+            deployment=second,
+            user=self.operator,
+        ).delete()
+
+        response = client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 1)
+        self.assertEqual(
+            response.data["results"][0]["deployment"],
+            self.deployment.pk,
+        )
+
+        self.grant.delete()
+
+        self.assertEqual(client.get(url).status_code, 404)
+
+    def test_bulk_mixed_execution_outcomes(self):
+        from .alternative_rotation_worker import process_next_target
+
+        second, payload = self.multi_bulk_payload()
+
+        response = self.api_client(self.operator).post(
+            self.bulk_url(), payload, format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+
+        def client_for(deployment):
+            from unittest.mock import Mock
+
+            remote = Mock()
+            remote.get_alternative_receipt.return_value = None
+
+            if deployment.pk == second.pk:
+                remote.installation = "second-pos"
+                remote.set_alternative_password.return_value = (
+                    "password_rejected"
+                )
+            else:
+                remote.installation = "first-pos"
+                remote.set_alternative_password.return_value = (
+                    "password_changed"
+                )
+
+            return remote
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+            side_effect=client_for,
+        ):
+            self.assertTrue(process_next_target())
+            self.assertTrue(process_next_target())
+            self.assertFalse(process_next_target())
+
+        self.assertEqual(
+            AlternativeRotationTarget.objects.get(
+                deployment=self.deployment,
+            ).state,
+            "password_changed",
+        )
+
+        self.assertEqual(
+            AlternativeRotationTarget.objects.get(
+                deployment=second,
+            ).state,
+            "failed",
+        )
+
+    def test_concurrent_overlapping_bulk_batches(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+
+        from .alternative_bulk_rotation import (
+            create_alternative_bulk_rotation,
+        )
+        from .account_management_models import BulkRotationRequest
+
+        second, payload = self.multi_bulk_payload()
+        barrier = Barrier(2, timeout=30)
+
+        def lookup(deployment, *args, **kwargs):
+            if deployment.pk == self.deployment.pk:
+                barrier.wait()
+
+            return self.result
+
+        self.lookup.side_effect = lookup
+
+        def submit(ids):
+            try:
+                operation, created = create_alternative_bulk_rotation(
+                    requester=self.operator,
+                    deployments=ids,
+                    email="admin@example.test",
+                    reason="Concurrent bulk rotation",
+                    idempotency_key=uuid4(),
+                    current_password=self.current_password,
+                )
+
+                return "created" if created else "existing"
+
+            except ValidationError as error:
+                if "unresolved rotation" not in str(error.detail):
+                    raise
+
+                return "blocked"
+
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(
+                submit, [self.deployment.pk, second.pk],
+            )
+
+            other = executor.submit(
+                submit, [second.pk, self.deployment.pk],
+            )
+
+            outcomes = [
+                first.result(timeout=60),
+                other.result(timeout=60),
+            ]
+
+        self.assertCountEqual(outcomes, ["created", "blocked"])
+        self.assertEqual(BulkRotationRequest.objects.count(), 1)
+        self.assertEqual(AlternativeRotationTarget.objects.count(), 2)

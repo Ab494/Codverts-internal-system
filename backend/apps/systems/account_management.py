@@ -83,6 +83,18 @@ class CreateBulkRotationRequest(PasswordConfirmation):
         return sorted(values)
 
 
+class CreateAlternativeBulkRotationRequest(CreateBulkRotationRequest):
+    email = serializers.EmailField(max_length=254)
+
+    def validate_deployments(self, values):
+        values = super().validate_deployments(values)
+        if len(values) > 100:
+            raise serializers.ValidationError(
+                "Select at most 100 deployments per operation.",
+            )
+        return values
+
+
 class CreateResetRequest(PasswordConfirmation):
     account = serializers.IntegerField(min_value=1, max_value=2**63 - 1)
     reason = serializers.CharField(max_length=500)
@@ -690,7 +702,10 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         from .bulk_rotation import queue_targets
 
         if request.method == "GET":
-            requests = BulkRotationRequest.objects.filter(requester=request.user).order_by("-created_at", "-pk")
+            requests = BulkRotationRequest.objects.filter(
+                requester=request.user,
+                alternative_jobs__isnull=True,
+            ).order_by("-created_at", "-pk")
             page = self.paginate_queryset(requests)
             return self.get_paginated_response([
                 {"id": item.pk, "reason": item.reason, "created_at": item.created_at} for item in page
@@ -749,7 +764,14 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 if getattr(getattr(error.__cause__, "diag", None), "constraint_name", None) != "systems_unique_active_bulk_target":
                     raise
                 raise ValidationError({"detail": "A selected account already has a rotation in progress or needs review."}) from None
-        if operation.reason != reason or [target["deployment"] for target in operation.targets] != ids:
+        if (
+            operation.reason != reason
+            or [target["deployment"] for target in operation.targets] != ids
+            or any(
+                target.get("mode") == "alternative"
+                for target in operation.targets
+            )
+        ):
             raise RequestConflict()
         return Response(
             {"id": operation.pk, "target_count": len(operation.targets), "requires_approval": False},
@@ -759,7 +781,12 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=False, url_path=r"bulk-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     def bulk_rotation_detail(self, request, operation_id=None):
         lookup = serializers.UUIDField().run_validation(operation_id)
-        operation = get_object_or_404(BulkRotationRequest, pk=lookup, requester=request.user)
+        operation = get_object_or_404(
+            BulkRotationRequest,
+            pk=lookup,
+            requester=request.user,
+            alternative_jobs__isnull=True,
+        )
         deployments = operator_deployments(request.user).filter(can_request=True).values("pk")
         jobs = list(operation.jobs.filter(account__deployment_id__in=deployments).select_related(
             "account__deployment__system", "account__deployment__project", "account__deployment__client",
@@ -1369,6 +1396,148 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         response = Response(self.alternative_rotation_result(target))
         response["Cache-Control"] = "no-store"
         return response
+
+    @action(
+        detail=False,
+        methods=["get", "post"],
+        url_path="alternative-bulk-rotation-requests",
+        parser_classes=[JSONParser],
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def alternative_bulk_rotation_requests(self, request):
+        from .alternative_bulk_rotation import create_alternative_bulk_rotation
+
+        if request.method == "GET":
+            allowed = operator_deployments(request.user).filter(
+                can_request=True,
+            ).values("pk")
+
+            operations = BulkRotationRequest.objects.filter(
+                requester=request.user,
+                alternative_jobs__deployment_id__in=allowed,
+            ).distinct().order_by("-created_at", "-pk")
+
+            page = self.paginate_queryset(operations)
+
+            return self.get_paginated_response([
+                {
+                    "id": operation.pk,
+                    "reason": operation.reason,
+                    "created_at": operation.created_at,
+                }
+                for operation in page
+            ])
+
+        serializer = CreateAlternativeBulkRotationRequest(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        operation, created = create_alternative_bulk_rotation(
+            requester=request.user,
+            **serializer.validated_data,
+        )
+
+        return Response(
+            {
+                "id": operation.pk,
+                "target_count": len(operation.targets),
+                "requires_approval": False,
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(
+        detail=False,
+        url_path=r"alternative-bulk-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+    )
+    @method_decorator(never_cache)
+    def alternative_bulk_rotation_detail(self, request, operation_id=None):
+        allowed = operator_deployments(request.user).filter(
+            can_request=True,
+        ).values("pk")
+
+        operation = get_object_or_404(
+            BulkRotationRequest.objects.filter(
+                requester=request.user,
+                alternative_jobs__deployment_id__in=allowed,
+            ).distinct(),
+            pk=operation_id,
+        )
+
+        jobs = operation.alternative_jobs.filter(
+            deployment_id__in=allowed,
+        ).select_related(
+            "deployment__project",
+            "deployment__system",
+            "deployment__client",
+        ).order_by("deployment_id")
+
+        return Response({
+            "id": operation.pk,
+            "reason": operation.reason,
+            "created_at": operation.created_at,
+            "results": [
+                {
+                    **self.alternative_rotation_result(job),
+                    "origin": job.environment_url,
+                    "name": (
+                        job.deployment.project
+                        or job.deployment.system
+                        or job.deployment.client
+                    ).name,
+                }
+                for job in jobs
+            ],
+        })
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path=r"alternative-bulk-rotation-result/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/check",
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def check_alternative_bulk_rotation_result(self, request, target_id=None):
+        from .account_management_models import AlternativeRotationTarget
+        from .alternative_rotation_worker import reconcile_uncertain_target
+
+        serializer = PasswordConfirmation(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        confirm_password(
+            request.user,
+            serializer.validated_data["current_password"],
+        )
+
+        allowed = operator_deployments(request.user).filter(
+            can_request=True,
+        ).values("pk")
+
+        target = get_object_or_404(
+            AlternativeRotationTarget,
+            pk=target_id,
+            requester=request.user,
+            bulk_operation__isnull=False,
+            deployment_id__in=allowed,
+        )
+
+        reconcile_uncertain_target(target)
+
+        current_user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        get_object_or_404(
+            operator_deployments(current_user).filter(can_request=True),
+            pk=target.deployment_id,
+        )
+
+        target.refresh_from_db()
+
+        return Response(self.alternative_rotation_result(target))
 
     @action(detail=True, methods=["post"], url_path="staff-access")
     @sensitive_variables("request", "serializer", "values")
