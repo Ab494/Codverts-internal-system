@@ -11,7 +11,12 @@ from django.views.decorators.debug import sensitive_variables
 
 from .authentication import authenticate, configuration
 from .email_lookup import lookup_account, normalize_email
-from .operations import email_operations_enabled, operations_enabled, staff_operations_enabled
+from .operations import (
+    alternative_operations_enabled,
+    email_operations_enabled,
+    operations_enabled,
+    staff_operations_enabled,
+)
 
 
 def authorized_configuration(request):
@@ -43,6 +48,8 @@ def health(request):
             capabilities.append("send_admin_reset")
         if config.get("enable_direct_password_reset") is True:
             capabilities.append("set_admin_password")
+        if alternative_operations_enabled(config):
+            capabilities.append("set_alternative_admin_password")
         if staff_operations_enabled(config):
             capabilities.append("set_staff_access")
     return JsonResponse({"installation_id": config["installation_id"], "version": 1, "capabilities": capabilities})

@@ -24,6 +24,8 @@ class AdminResetOperation(models.Model):
     installation_id = models.CharField(max_length=80)
     operation_id = models.UUIDField()
     remote_id = models.CharField(max_length=255)
+    action = models.CharField(max_length=40, blank=True, default="")
+    expected_email = models.EmailField(max_length=254, blank=True, default="")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.QUEUED)
     created_epoch = models.PositiveBigIntegerField()
     claimed_epoch = models.PositiveBigIntegerField(null=True)
