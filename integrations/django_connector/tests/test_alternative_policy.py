@@ -148,7 +148,7 @@ class AlternativeRuntimeEligibilityTests(SimpleTestCase):
 
         self.adapter = Mock()
         self.adapter.discovery_only = False
-        self.adapter.alternative_rotation_accounts.return_value = self.queryset
+        self.adapter.alternative_identity_accounts.return_value = self.queryset
         self.adapter.is_alternative_rotation_account.return_value = True
         self.adapter.is_privileged.return_value = True
 
@@ -221,7 +221,7 @@ class AlternativeRuntimeEligibilityTests(SimpleTestCase):
         self.adapter.discovery_only = True
         self.assertIsNone(self.resolve())
 
-        self.adapter.alternative_rotation_accounts.assert_not_called()
+        self.adapter.alternative_identity_accounts.assert_not_called()
 
     def test_unsupported_adapter(self):
         self.assertIsNone(

@@ -85,7 +85,7 @@ def eligible_alternative_admin(adapter, remote_id, expected_email, *, lock=False
     if getattr(adapter, "discovery_only", True):
         return None
 
-    scope = getattr(adapter, "alternative_rotation_accounts", None)
+    scope = getattr(adapter, "alternative_identity_accounts", None)
     authorized = getattr(adapter, "is_alternative_rotation_account", None)
 
     if not callable(scope) or not callable(authorized):

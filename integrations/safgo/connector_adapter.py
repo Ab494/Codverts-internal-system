@@ -115,6 +115,11 @@ class SafgoAccountAdapter:
             pk__in=sorted(allowed_ids),
         )
 
+    def alternative_identity_accounts(self):
+        return get_user_model().objects.filter(
+            company_id=self.company_id,
+        )
+
     def alternative_rotation_accounts(self):
         return get_user_model().objects.filter(
             company_id=self.company_id,

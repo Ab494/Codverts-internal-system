@@ -368,3 +368,14 @@ class SafgoAlternativeRotationTests(SimpleTestCase):
                 ):
                     with self.assertRaises(ImproperlyConfigured):
                         SafgoAccountAdapter()
+
+
+    def test_identity_scope_includes_all_company_accounts(self):
+        adapter = SafgoAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.alternative_identity_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=1,
+            )
