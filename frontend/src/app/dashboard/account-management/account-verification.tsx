@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import {
   lookupDeploymentAccount,
@@ -38,7 +38,7 @@ export function canVerifyAccount(deployment: DeploymentAccess) {
   );
 }
 
-function connectionKey(deployment: DeploymentAccess) {
+export function connectionKey(deployment: DeploymentAccess) {
   return JSON.stringify([
     deployment.id,
     deployment.environment_url,
@@ -90,7 +90,7 @@ export function useAccountVerification(
 
   const controller = useRef<AbortController | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
       controller.current?.abort();
       controller.current = null;
@@ -147,7 +147,7 @@ export function useAccountVerification(
       deployment: DeploymentAccess,
       status: VerificationStatus,
     ) {
-      if (request.signal.aborted) return;
+      if (request.signal.aborted || controller.current !== request) return;
 
       setResults((previous) => ({
         ...previous,
@@ -163,7 +163,7 @@ export function useAccountVerification(
 
     try {
       for (const deployment of eligible) {
-        if (request.signal.aborted) break;
+        if (request.signal.aborted || controller.current !== request) break;
 
         update(deployment, "checking");
 
@@ -174,7 +174,7 @@ export function useAccountVerification(
             request.signal,
           );
 
-          if (request.signal.aborted) break;
+          if (request.signal.aborted || controller.current !== request) break;
 
           if (
             result.deployment_id !== deployment.id ||
@@ -185,7 +185,9 @@ export function useAccountVerification(
               (
                 result.account?.email !== email ||
                 typeof result.account?.id !== "string" ||
-                !result.account.id.trim()
+                !result.account.id.trim() ||
+                result.account.id.length > 255 ||
+                /[\u0000-\u001f]/.test(result.account.id)
               )
             )
           ) {
@@ -194,7 +196,7 @@ export function useAccountVerification(
             update(deployment, result.status);
           }
         } catch (error) {
-          if (request.signal.aborted) break;
+          if (request.signal.aborted || controller.current !== request) break;
 
           const code = isAxiosError(error)
             ? error.response?.status
