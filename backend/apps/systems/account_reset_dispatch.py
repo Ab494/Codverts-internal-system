@@ -2,6 +2,8 @@ import json
 import os
 from datetime import timedelta
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -16,6 +18,7 @@ from .account_management_models import (
 from .account_reset_config import configured_reset_deployments
 from .account_reset_queue import StagingResetScope
 
+ALTERNATIVE_ACTION = "set_alternative_admin_password"
 DIRECT_RESULTS = {"password_changed", "password_rejected", "target_ineligible"}
 TERMINAL = DIRECT_RESULTS | {"link_sent", "expired"}
 REMOTE_STATES = TERMINAL | {"queued", "processing", "needs_review"}
@@ -50,6 +53,9 @@ class ResetConnectorClient(DiscoveryClient):
         return self.validate_receipt(operation_id, response)
 
     def validate_receipt(self, operation_id, value, *, states=REMOTE_STATES):
+        if not isinstance(value, dict) or value.get("action") == ALTERNATIVE_ACTION:
+            raise DiscoveryError("The connector returned an invalid legacy receipt.")
+
         state = value.get("status")
         if value.get("id") != str(operation_id) or not isinstance(state, str) or state not in states:
             raise DiscoveryError("The connector returned an invalid operation receipt.")
@@ -72,6 +78,123 @@ class ResetConnectorClient(DiscoveryClient):
         if state not in DIRECT_RESULTS:
             raise DiscoveryError("The connector returned an unexpected password change receipt.")
         return state
+
+
+    @staticmethod
+    def validate_alternative_identity(remote_id, email):
+        if (
+            not isinstance(remote_id, str)
+            or not remote_id.strip()
+            or len(remote_id) > 255
+            or any(ord(char) < 32 for char in remote_id)
+        ):
+            raise DiscoveryError("Invalid administrator identity.")
+
+        if not isinstance(email, str):
+            raise DiscoveryError("Invalid administrator email.")
+
+        email = email.strip().lower()
+
+        if len(email) > 254 or email == "codverts@gmail.com":
+            raise DiscoveryError("Invalid alternative administrator email.")
+
+        try:
+            validate_email(email)
+        except DjangoValidationError:
+            raise DiscoveryError("Invalid administrator email.") from None
+
+        return email
+
+    def validate_alternative_receipt(
+        self, operation_id, remote_id, email, value,
+    ):
+        expected = {
+            "id": str(operation_id),
+            "action": ALTERNATIVE_ACTION,
+            "account_id": remote_id,
+            "email": email,
+        }
+
+        if (
+            not isinstance(value, dict)
+            or set(value) != set(expected) | {"status"}
+            or any(value.get(key) != item for key, item in expected.items())
+        ):
+            raise DiscoveryError("The connector receipt identity does not match.")
+
+        state = value.get("status")
+
+        if not isinstance(state, str) or state not in DIRECT_RESULTS:
+            raise DiscoveryError("Invalid alternative password change outcome.")
+
+        return state
+
+    @sensitive_variables("password", "body")
+    def set_alternative_password(
+        self, operation_id, remote_id, email, password,
+    ):
+        email = self.validate_alternative_identity(remote_id, email)
+
+        if (
+            not isinstance(password, str)
+            or not 1 <= len(password) <= 256
+            or chr(0) in password
+        ):
+            raise DiscoveryError("Invalid replacement password.")
+
+        try:
+            body = json.dumps({
+                "id": str(operation_id),
+                "action": ALTERNATIVE_ACTION,
+                "account_id": remote_id,
+                "email": email,
+                "password": password,
+            }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        except UnicodeError:
+            raise DiscoveryError("Invalid replacement password.") from None
+
+        _, value = self.request(
+            "POST", "/v1/operations",
+            body=body, accepted_statuses=(200,),
+        )
+
+        return self.validate_alternative_receipt(
+            operation_id, remote_id, email, value,
+        )
+
+    def get_alternative_receipt(self, operation_id, remote_id, email):
+        email = self.validate_alternative_identity(remote_id, email)
+
+        status, value = self.request(
+            "GET", f"/v1/operations/{operation_id}",
+            accepted_statuses=(200, 404),
+        )
+
+        if status == 404:
+            if value == {"code": "operation_not_found"}:
+                return None
+
+            raise DiscoveryError("The connector did not confirm a missing operation.")
+
+        return self.validate_alternative_receipt(
+            operation_id, remote_id, email, value,
+        )
+
+
+@sensitive_variables()
+def alternative_reset_client(deployment):
+    saved = saved_connector_credentials(deployment)
+
+    if not saved or not saved["reset_key_id"] or not saved["reset_secret"]:
+        raise DiscoveryError("Alternative password changes require saved write credentials.")
+
+    return ResetConnectorClient(
+        deployment.environment_url,
+        saved["mount"],
+        saved["installation"],
+        saved["reset_key_id"],
+        saved["reset_secret"],
+    )
 
 
 @sensitive_variables()

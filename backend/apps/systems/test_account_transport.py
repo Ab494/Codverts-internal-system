@@ -310,3 +310,131 @@ class EmailLookupTransportTests(SimpleTestCase):
                     )
 
                 self.assertEqual(requests, [])
+
+
+class AlternativePasswordTransportTests(SimpleTestCase):
+    def test_alternative_password_submission_and_reconciliation(self):
+        operation = uuid4()
+        email = "admin@example.test"
+        password = "synthetic-fixture-password"
+
+        receipt = {
+            "id": str(operation),
+            "action": "set_alternative_admin_password",
+            "account_id": "42",
+            "email": email,
+            "status": "password_changed",
+        }
+
+        exchanges = [
+            (200, receipt, {}),
+            (200, receipt, {}),
+        ]
+
+        with tls_peer(HOST, exchanges) as (port, cert, requests):
+            with route_test_socket(port, cert) as connected:
+                client = reset_client()
+
+                self.assertEqual(
+                    client.set_alternative_password(
+                        operation, "42", email, password,
+                    ),
+                    "password_changed",
+                )
+
+                self.assertEqual(
+                    client.get_alternative_receipt(
+                        operation, "42", email,
+                    ),
+                    "password_changed",
+                )
+
+                self.assertEqual(
+                    connected, [(VALIDATED_ADDRESS, 443)] * 2,
+                )
+
+        self.assertEqual(len(requests), 2)
+
+        method, path, headers, body = requests[0]
+
+        self.assertEqual(method, "POST")
+        self.assertEqual(path, "/connect/v1/operations")
+
+        self.assertEqual(json.loads(body), {
+            "id": str(operation),
+            "action": "set_alternative_admin_password",
+            "account_id": "42",
+            "email": email,
+            "password": password,
+        })
+
+        message = "\n".join((
+            "codverts-connector-v1",
+            "fixture-installation",
+            "write-key",
+            method,
+            path,
+            headers["X-Codverts-Timestamp"],
+            headers["X-Codverts-Nonce"],
+            hashlib.sha256(body).hexdigest(),
+        ))
+
+        self.assertEqual(
+            headers["X-Codverts-Signature"],
+            hmac.digest(
+                bytes.fromhex(KEY),
+                message.encode(),
+                "sha256",
+            ).hex(),
+        )
+
+        self.assertEqual(requests[1][0], "GET")
+        self.assertEqual(
+            requests[1][1],
+            f"/connect/v1/operations/{operation}",
+        )
+        self.assertEqual(requests[1][3], b"")
+
+        self.assertNotEqual(
+            requests[0][2]["X-Codverts-Nonce"],
+            requests[1][2]["X-Codverts-Nonce"],
+        )
+
+    def test_alternative_receipt_rejects_wrong_account(self):
+        operation = uuid4()
+
+        receipt = {
+            "id": str(operation),
+            "action": "set_alternative_admin_password",
+            "account_id": "99",
+            "email": "admin@example.test",
+            "status": "password_changed",
+        }
+
+        with tls_peer(HOST, [(200, receipt, {})]) as (port, cert, requests):
+            with route_test_socket(port, cert):
+                with self.assertRaises(DiscoveryError):
+                    reset_client().get_alternative_receipt(
+                        operation, "42", "admin@example.test",
+                    )
+
+        self.assertEqual(len(requests), 1)
+        self.assertEqual(requests[0][0], "GET")
+
+    def test_alternative_password_rejects_invalid_tls(self):
+        for hostname, trust in (
+            (HOST, False),
+            ("other.example.test", True),
+        ):
+            with self.subTest(hostname=hostname, trust=trust):
+                with tls_peer(hostname, []) as (port, cert, requests):
+                    with route_test_socket(port, cert if trust else None):
+                        with self.assertRaises(DiscoveryError):
+                            reset_client().set_alternative_password(
+                                uuid4(),
+                                "42",
+                                "admin@example.test",
+                                "synthetic-fixture-password",
+                            )
+
+                self.assertEqual(requests, [])
