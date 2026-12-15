@@ -369,3 +369,133 @@ class AccountEmailLookupAPITests(APITestCase):
 
         self.assertEqual(response.data["status"], "unavailable")
         self.connector.assert_not_called()
+
+
+class AlternativeAccountLookupAPITests(AccountEmailLookupAPITests):
+    def setUp(self):
+        super().setUp()
+
+        self.url = reverse(
+            "account-management-lookup-alternative-account",
+            args=[self.deployment.pk],
+        )
+
+        token = encrypt_enrollment(
+            self.deployment,
+            {
+                "installation": "first-pos",
+                "mount": "/connect",
+                "key_id": "read-key",
+                "secret": "ab" * 32,
+                "reset_key_id": "write-key",
+                "reset_secret": "cd" * 32,
+            },
+        )
+
+        DeploymentConnectorCredentials.objects.filter(
+            deployment=self.deployment,
+        ).update(encrypted_credentials=token)
+
+        self.remote.lookup_alternative_account = (
+            self.remote.lookup_account
+        )
+
+    def test_authorized_lookup_uses_correct_credentials(self):
+        from unittest.mock import call
+
+        response = self.lookup(" ADMIN@EXAMPLE.TEST ")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {
+            "deployment_id": self.deployment.pk,
+            **self.result,
+        })
+
+        self.assertEqual(self.connector.call_args_list, [
+            call(
+                self.deployment.environment_url,
+                "/connect",
+                "first-pos",
+                "write-key",
+                "cd" * 32,
+            ),
+            call(
+                self.deployment.environment_url,
+                "/connect",
+                "first-pos",
+                "read-key",
+                "ab" * 32,
+            ),
+        ])
+
+        self.remote.lookup_alternative_account.assert_called_once_with(
+            "admin@example.test",
+        )
+
+        self.assertIn("no-store", response.headers["Cache-Control"])
+
+    def test_cross_deployment_lookup_is_blocked(self):
+        url = reverse(
+            "account-management-lookup-alternative-account",
+            args=[self.other.pk],
+        )
+
+        self.assertEqual(self.lookup(url=url).status_code, 404)
+        self.connector.assert_not_called()
+
+    def test_missing_write_credentials(self):
+        token = encrypt_enrollment(
+            self.deployment,
+            {
+                "installation": "first-pos",
+                "mount": "/connect",
+                "key_id": "read-key",
+                "secret": "ab" * 32,
+            },
+        )
+
+        DeploymentConnectorCredentials.objects.filter(
+            deployment=self.deployment,
+        ).update(encrypted_credentials=token)
+
+        self.assertEqual(
+            self.lookup().data["status"],
+            "not_configured",
+        )
+
+        self.connector.assert_not_called()
+
+    def test_ineligible_administrator(self):
+        self.remote.lookup_alternative_account.return_value = {
+            "status": "not_eligible",
+        }
+
+        response = self.lookup()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], "not_eligible")
+        self.assertNotIn("account", response.data)
+
+    def test_shared_read_and_write_credentials_rejected(self):
+        token = encrypt_enrollment(
+            self.deployment,
+            {
+                "installation": "first-pos",
+                "mount": "/connect",
+                "key_id": "read-key",
+                "secret": "ab" * 32,
+                "reset_key_id": "read-key",
+                "reset_secret": "ab" * 32,
+            },
+        )
+
+        DeploymentConnectorCredentials.objects.filter(
+            deployment=self.deployment,
+        ).update(encrypted_credentials=token)
+
+        self.assertEqual(
+            self.lookup().data["status"],
+            "unavailable",
+        )
+
+        self.connector.assert_not_called()

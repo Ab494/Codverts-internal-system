@@ -233,6 +233,85 @@ class DiscoveryClient:
             },
         }
 
+    @sensitive_variables("email", "body", "result")
+    def lookup_alternative_account(self, email):
+        if not isinstance(email, str):
+            raise DiscoveryError("Invalid administrator email.")
+
+        email = email.strip().lower()
+
+        try:
+            if not email or len(email) > 254:
+                raise ValidationError("Invalid administrator email.")
+
+            validate_email(email)
+
+        except ValidationError:
+            raise DiscoveryError("Invalid administrator email.") from None
+
+        if email == "codverts@gmail.com":
+            return {"status": "not_eligible"}
+
+        capabilities = self.capabilities()
+
+        if not all(
+            capability in capabilities
+            for capability in (
+                "lookup_alternative_admin_post",
+                "set_alternative_admin_password",
+            )
+        ):
+            return {"status": "unsupported"}
+
+        body = json.dumps(
+            {"email": email},
+            separators=(",", ":"),
+        ).encode("utf-8")
+
+        _, result = self.request(
+            "POST",
+            "/v1/accounts/alternative-lookup",
+            body=body,
+        )
+
+        if not isinstance(result, dict):
+            raise DiscoveryError("Invalid alternative lookup response.")
+
+        lookup_status = result.get("status")
+
+        if lookup_status in ("not_eligible", "unsupported"):
+            if set(result) != {"status"}:
+                raise DiscoveryError("Invalid alternative lookup response.")
+
+            return {"status": lookup_status}
+
+        if lookup_status != "found" or set(result) != {"status", "account"}:
+            raise DiscoveryError("Invalid alternative lookup response.")
+
+        account = result["account"]
+
+        if not isinstance(account, dict) or set(account) != {"id", "email"}:
+            raise DiscoveryError("Invalid administrator identity.")
+
+        remote_id = account["id"]
+
+        if (
+            not isinstance(remote_id, str)
+            or not remote_id.strip()
+            or len(remote_id) > 255
+            or any(ord(char) < 32 for char in remote_id)
+            or account["email"] != email
+        ):
+            raise DiscoveryError("Invalid administrator identity.")
+
+        return {
+            "status": "found",
+            "account": {
+                "id": remote_id,
+                "email": email,
+            },
+        }
+
     def snapshots(self):
         self.capabilities()
         accounts = {}

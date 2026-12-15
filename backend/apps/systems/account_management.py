@@ -1103,6 +1103,55 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             **result,
         })
 
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="lookup-alternative-account",
+        throttle_classes=[
+            *api_settings.DEFAULT_THROTTLE_CLASSES,
+            AccountEmailLookupThrottle,
+        ],
+    )
+    @sensitive_variables()
+    def lookup_alternative_account(self, request, pk=None):
+        from .account_email_lookup import lookup_deployment_account
+
+        deployment = get_object_or_404(
+            operator_deployments(request.user).filter(
+                can_request=True,
+            ),
+            pk=pk,
+        )
+
+        serializer = AccountEmailLookupSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        result = lookup_deployment_account(
+            deployment,
+            serializer.validated_data["email"],
+            alternative=True,
+        )
+
+        current_user = get_user_model().objects.filter(
+            pk=request.user.pk,
+            is_active=True,
+        ).first()
+
+        if current_user is None:
+            raise PermissionDenied("Account access is unavailable.")
+
+        get_object_or_404(
+            operator_deployments(current_user).filter(
+                can_request=True,
+            ),
+            pk=deployment.pk,
+        )
+
+        return Response({
+            "deployment_id": deployment.pk,
+            **result,
+        })
+
     @action(detail=True, methods=["post"], url_path="refresh-connection")
     @sensitive_variables()
     def refresh_connection(self, request, pk=None):
