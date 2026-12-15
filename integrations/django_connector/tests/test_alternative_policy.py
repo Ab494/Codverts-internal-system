@@ -124,3 +124,118 @@ class AlternativeRotationPolicyTests(SimpleTestCase):
     def test_missing_fields_rejected(self):
         with self.assertRaises(ImproperlyConfigured):
             self.validate([{"user_id": 10}])
+
+
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from codverts_connector.alternative_policy import eligible_alternative_admin
+
+
+class AlternativeRuntimeEligibilityTests(SimpleTestCase):
+    def setUp(self):
+        self.user = SimpleNamespace(
+            pk=10,
+            email="admin@example.test",
+            is_active=True,
+            has_usable_password=Mock(return_value=True),
+        )
+
+        self.queryset = Mock()
+        self.queryset.filter.return_value = self.queryset
+        self.queryset.order_by.return_value = [self.user]
+        self.queryset.select_for_update.return_value = self.queryset
+
+        self.adapter = Mock()
+        self.adapter.discovery_only = False
+        self.adapter.alternative_rotation_accounts.return_value = self.queryset
+        self.adapter.is_alternative_rotation_account.return_value = True
+        self.adapter.is_privileged.return_value = True
+
+    def resolve(self, remote_id="10", email="admin@example.test", **options):
+        return eligible_alternative_admin(
+            self.adapter,
+            remote_id,
+            email,
+            **options,
+        )
+
+    def test_authorized_identity(self):
+        self.assertIs(self.resolve(), self.user)
+
+    def test_normalized_email(self):
+        self.assertIs(
+            self.resolve(email=" Admin@Example.test "),
+            self.user,
+        )
+
+    def test_wrong_remote_id(self):
+        self.assertIsNone(self.resolve(remote_id="11"))
+
+    def test_invalid_remote_id(self):
+        for value in (None, 10, "", "x" * 256, "10\x00"):
+            with self.subTest(value=value):
+                self.assertIsNone(self.resolve(remote_id=value))
+
+    def test_wrong_email(self):
+        self.assertIsNone(
+            self.resolve(email="other@example.test")
+        )
+
+    def test_invalid_email(self):
+        self.assertIsNone(self.resolve(email="invalid"))
+
+    def test_shared_email_rejected(self):
+        self.assertIsNone(
+            self.resolve(email="codverts@gmail.com")
+        )
+
+    def test_missing_account(self):
+        self.queryset.order_by.return_value = []
+        self.assertIsNone(self.resolve())
+
+    def test_ambiguous_account(self):
+        self.queryset.order_by.return_value = [
+            self.user,
+            SimpleNamespace(pk=11),
+        ]
+        self.assertIsNone(self.resolve())
+
+    def test_inactive_account(self):
+        self.user.is_active = False
+        self.assertIsNone(self.resolve())
+
+    def test_revoked_authorization(self):
+        self.adapter.is_alternative_rotation_account.return_value = False
+        self.assertIsNone(self.resolve())
+
+    def test_unprivileged_account(self):
+        self.adapter.is_privileged.return_value = False
+        self.assertIsNone(self.resolve())
+
+    def test_unusable_password(self):
+        self.user.has_usable_password.return_value = False
+        self.assertIsNone(self.resolve())
+
+    def test_discovery_only(self):
+        self.adapter.discovery_only = True
+        self.assertIsNone(self.resolve())
+
+        self.adapter.alternative_rotation_accounts.assert_not_called()
+
+    def test_unsupported_adapter(self):
+        self.assertIsNone(
+            eligible_alternative_admin(
+                SimpleNamespace(discovery_only=False),
+                "10",
+                "admin@example.test",
+            )
+        )
+
+    def test_execution_requests_row_lock(self):
+        self.assertIs(
+            self.resolve(lock=True),
+            self.user,
+        )
+
+        self.queryset.select_for_update.assert_called_once_with()

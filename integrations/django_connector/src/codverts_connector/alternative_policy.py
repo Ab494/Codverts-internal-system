@@ -77,3 +77,60 @@ def validate_alternative_rotation_accounts(
         emails.add(email)
 
     return authorized
+
+
+def eligible_alternative_admin(adapter, remote_id, expected_email, *, lock=False):
+    """Resolve an explicitly authorized administrator without changing legacy policy."""
+
+    if getattr(adapter, "discovery_only", True):
+        return None
+
+    scope = getattr(adapter, "alternative_rotation_accounts", None)
+    authorized = getattr(adapter, "is_alternative_rotation_account", None)
+
+    if not callable(scope) or not callable(authorized):
+        return None
+
+    if (
+        not isinstance(remote_id, str)
+        or not 1 <= len(remote_id) <= 255
+        or any(ord(char) < 32 for char in remote_id)
+    ):
+        return None
+
+    try:
+        email = normalize_email(expected_email)
+
+        if email == SHARED_ADMIN_EMAIL:
+            return None
+
+        queryset = scope()
+
+        if lock:
+            queryset = queryset.select_for_update()
+
+        accounts = list(
+            queryset.filter(email__iexact=email)
+            .order_by("pk")[:2]
+        )
+
+    except (ValidationError, ValueError, TypeError):
+        return None
+
+    if len(accounts) != 1:
+        return None
+
+    user = accounts[0]
+
+    if (
+        str(user.pk) != remote_id
+        or not isinstance(user.email, str)
+        or user.email.lower() != email
+        or not user.is_active
+        or not authorized(user)
+        or not adapter.is_privileged(user)
+        or not user.has_usable_password()
+    ):
+        return None
+
+    return user
