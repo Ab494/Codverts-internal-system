@@ -11,6 +11,7 @@ import { AdministratorEmails } from "./administrator-emails";
 import { SystemActions } from "./system-actions";
 import {
   useAccountVerification,
+  connectionKey,
   canVerifyAccount,
   VerificationBadge,
   verificationLabels,
@@ -100,6 +101,8 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     queryKey: operatorAccessKey(me?.id),
     queryFn: ({ signal }) => fetchOperatorAccess(signal),
     enabled: !!me,
+    refetchInterval: 60000,
+    refetchOnWindowFocus: true,
   });
   const [emailMode, setEmailMode] = useState<"saved" | "manual">("saved");
   const [savedEmailId, setSavedEmailId] = useState<number>();
@@ -109,6 +112,8 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     queryKey: ["account-management", "administrator-emails", me?.id],
     queryFn: ({ signal }) => fetchAdministratorEmails(signal),
     enabled: !!me && !!access.data?.has_access,
+    refetchInterval: 60000,
+    refetchOnWindowFocus: true,
   });
 
   const activeEmails = (administratorEmails.data ?? []).filter(
@@ -167,6 +172,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     queryFn: ({ signal }) => fetchSharedDeployments(signal),
     enabled: !!access.data?.has_access && !selected && sharedView,
     refetchInterval: 60000,
+    refetchOnWindowFocus: true,
   });
   const invalidManualEmail =
     emailMode === "manual" &&
@@ -174,6 +180,10 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(administratorEmail);
 
   const supportedAdministrator =
+    !!me &&
+    !!access.data?.has_access &&
+    !access.isError &&
+    !sessionError &&
     administratorEmail === "codverts@gmail.com" &&
     !administratorEmails.isError &&
     !administratorEmails.isPending;
@@ -189,8 +199,14 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     !administratorEmails.isError &&
     !administratorEmails.isPending;
 
+  const verificationScope = JSON.stringify([
+    me?.id,
+    administratorEmail,
+    (shared.data ?? []).map(connectionKey).sort(),
+  ]);
+
   const verification = useAccountVerification(
-    JSON.stringify([me?.id, administratorEmail]),
+    verificationScope,
     administratorEmail,
     canLookupAdministrator && sharedView && !supportedAdministrator,
   );
