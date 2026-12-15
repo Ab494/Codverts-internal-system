@@ -545,3 +545,424 @@ class AlternativeRotationCreationTests(TransactionTestCase):
         self.assertFalse(
             AlternativeRotationTarget.objects.exists(),
         )
+
+    def test_worker_executes_password_change(self):
+        from .alternative_rotation_worker import process_next_target
+
+        target, _ = self.create()
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            remote = factory.return_value
+            remote.installation = "first-pos"
+            remote.get_alternative_receipt.return_value = None
+            remote.set_alternative_password.return_value = "password_changed"
+
+            self.assertTrue(process_next_target())
+
+            remote.set_alternative_password.assert_called_once_with(
+                target.pk,
+                target.remote_id,
+                target.administrator_email,
+                self.password,
+            )
+
+        target.refresh_from_db()
+
+        self.assertEqual(target.state, "password_changed")
+        self.assertIsNotNone(target.submitted_at)
+        self.assertIsNotNone(target.completed_at)
+        self.assertIsNone(target.lease_token)
+        self.assertIsNone(target.next_attempt_at)
+
+    def test_worker_reconciles_without_resubmission(self):
+        from .account_discovery import DiscoveryError
+        from .alternative_rotation_worker import process_next_target
+
+        target, _ = self.create()
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            remote = factory.return_value
+            remote.installation = "first-pos"
+            remote.get_alternative_receipt.return_value = None
+            remote.set_alternative_password.side_effect = DiscoveryError(
+                "Simulated transport failure.",
+            )
+
+            process_next_target()
+
+            target.refresh_from_db()
+
+            self.assertEqual(target.state, "checking")
+            self.assertIsNotNone(target.submitted_at)
+
+            AlternativeRotationTarget.objects.filter(
+                pk=target.pk,
+            ).update(next_attempt_at=timezone.now())
+
+            remote.get_alternative_receipt.return_value = "password_changed"
+
+            process_next_target()
+
+            self.assertEqual(
+                remote.set_alternative_password.call_count, 1,
+            )
+
+        target.refresh_from_db()
+        self.assertEqual(target.state, "password_changed")
+
+    def test_worker_blocks_revoked_permission(self):
+        from .alternative_rotation_worker import process_next_target
+
+        target, _ = self.create()
+        self.grant.delete()
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            remote = factory.return_value
+            remote.installation = "first-pos"
+            remote.get_alternative_receipt.return_value = None
+
+            process_next_target()
+
+            remote.set_alternative_password.assert_not_called()
+
+        target.refresh_from_db()
+        self.assertEqual(target.state, "unavailable")
+
+    def test_worker_blocks_revoked_connection(self):
+        from .alternative_rotation_worker import process_next_target
+
+        target, _ = self.create()
+
+        self.credentials.encrypted_credentials = ""
+        self.credentials.save(update_fields=["encrypted_credentials"])
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            process_next_target()
+            factory.assert_not_called()
+
+        target.refresh_from_db()
+        self.assertEqual(target.state, "unavailable")
+
+    def test_worker_rejects_expired_authorization(self):
+        from datetime import timedelta
+
+        from .alternative_rotation_worker import process_next_target
+
+        target, _ = self.create()
+
+        AlternativeRotationTarget.objects.filter(
+            pk=target.pk,
+        ).update(
+            authorized_at=timezone.now() - timedelta(hours=2),
+        )
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            remote = factory.return_value
+            remote.installation = "first-pos"
+            remote.get_alternative_receipt.return_value = None
+
+            process_next_target()
+
+            remote.set_alternative_password.assert_not_called()
+
+        target.refresh_from_db()
+        self.assertEqual(target.state, "unavailable")
+
+    def test_worker_rejects_unexpected_existing_receipt(self):
+        from .alternative_rotation_worker import process_next_target
+
+        target, _ = self.create()
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            remote = factory.return_value
+            remote.installation = "first-pos"
+            remote.get_alternative_receipt.return_value = "password_changed"
+
+            process_next_target()
+
+            remote.set_alternative_password.assert_not_called()
+
+        target.refresh_from_db()
+        self.assertEqual(target.state, "needs_review")
+
+    def test_worker_returns_false_when_queue_is_empty(self):
+        from .alternative_rotation_worker import process_next_target
+
+        self.assertFalse(process_next_target())
+
+    def test_worker_stale_lease_cannot_submit(self):
+        from .alternative_rotation_worker import (
+            claim_target,
+            authorize_submission,
+        )
+
+        target, _ = self.create()
+        claimed = claim_target()
+
+        AlternativeRotationTarget.objects.filter(
+            pk=target.pk,
+        ).update(lease_token=uuid4())
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            "The execution claim is unavailable.",
+        ):
+            authorize_submission(
+                claimed,
+                self.credentials.encrypted_credentials,
+            )
+
+        target.refresh_from_db()
+        self.assertIsNone(target.submitted_at)
+
+    def test_worker_stale_lease_cannot_complete(self):
+        from .alternative_rotation_worker import (
+            claim_target,
+            finish_target,
+        )
+
+        target, _ = self.create()
+        claimed = claim_target()
+        new_lease = uuid4()
+
+        AlternativeRotationTarget.objects.filter(
+            pk=target.pk,
+        ).update(lease_token=new_lease)
+
+        finish_target(claimed, "password_changed")
+
+        target.refresh_from_db()
+
+        self.assertEqual(target.state, "checking")
+        self.assertEqual(target.lease_token, new_lease)
+        self.assertIsNone(target.completed_at)
+
+    def test_worker_missing_receipt_never_resubmits(self):
+        from .alternative_rotation_worker import process_next_target
+
+        target, _ = self.create()
+
+        AlternativeRotationTarget.objects.filter(
+            pk=target.pk,
+        ).update(
+            submitted_at=timezone.now(),
+            state="checking",
+        )
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            remote = factory.return_value
+            remote.installation = "first-pos"
+            remote.get_alternative_receipt.return_value = None
+
+            process_next_target()
+
+            remote.set_alternative_password.assert_not_called()
+
+        target.refresh_from_db()
+        self.assertEqual(target.state, "checking")
+
+    def test_worker_rejects_changed_deployment_address(self):
+        from .alternative_rotation_worker import process_next_target
+
+        target, _ = self.create()
+
+        self.deployment.environment_url = "https://changed.example.test"
+        self.deployment.save(update_fields=["environment_url"])
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            process_next_target()
+            factory.assert_not_called()
+
+        target.refresh_from_db()
+        self.assertEqual(target.state, "unavailable")
+
+    def api_client(self, user):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    def api_create_url(self):
+        from django.urls import reverse
+
+        return reverse(
+            "account-management-alternative-rotation",
+            args=[self.deployment.pk],
+        )
+
+    def api_payload(self):
+        return {
+            "email": "admin@example.test",
+            "new_password": self.password,
+            "current_password": self.current_password,
+            "reason": "Scheduled rotation",
+            "idempotency_key": str(self.key),
+        }
+
+    def test_api_creates_rotation_without_exposing_password(self):
+        client = self.api_client(self.operator)
+
+        response = client.post(
+            self.api_create_url(),
+            self.api_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["state"], "queued")
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertNotIn(self.password.encode(), response.content)
+        self.assertNotIn(self.current_password.encode(), response.content)
+        self.assertNotIn("encrypted_password", response.data)
+
+    def test_api_idempotent_creation(self):
+        client = self.api_client(self.operator)
+
+        first = client.post(
+            self.api_create_url(),
+            self.api_payload(),
+            format="json",
+        )
+
+        second = client.post(
+            self.api_create_url(),
+            self.api_payload(),
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(first.data["id"], second.data["id"])
+
+    def test_api_rejects_unauthorized_operator(self):
+        response = self.api_client(self.outsider).post(
+            self.api_create_url(),
+            self.api_payload(),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.lookup.assert_not_called()
+
+    def test_api_rejects_incorrect_password(self):
+        payload = self.api_payload()
+        payload["current_password"] = "incorrect-password"
+
+        response = self.api_client(self.operator).post(
+            self.api_create_url(),
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.lookup.assert_not_called()
+
+    def test_api_lists_own_rotations(self):
+        from django.urls import reverse
+
+        target, _ = self.create()
+
+        response = self.api_client(self.operator).get(
+            reverse("account-management-alternative-rotation-requests"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            str(response.data["results"][0]["id"]),
+            str(target.pk),
+        )
+
+    def test_api_hides_operation_from_other_operator(self):
+        from django.urls import reverse
+
+        target, _ = self.create()
+
+        DeploymentAccountGrant.objects.create(
+            deployment=self.deployment,
+            user=self.outsider,
+            can_request=True,
+        )
+
+        response = self.api_client(self.outsider).get(
+            reverse(
+                "account-management-alternative-rotation-detail",
+                args=[target.pk],
+            ),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_api_revoked_grant_hides_operation(self):
+        from django.urls import reverse
+
+        target, _ = self.create()
+        self.grant.delete()
+
+        response = self.api_client(self.operator).get(
+            reverse(
+                "account-management-alternative-rotation-detail",
+                args=[target.pk],
+            ),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_manual_reconciliation_never_resubmits(self):
+        from .alternative_rotation_worker import reconcile_uncertain_target
+
+        target, _ = self.create()
+        target.state = "needs_review"
+        target.submitted_at = timezone.now()
+        target.next_attempt_at = None
+
+        target.save(update_fields=[
+            "state", "submitted_at", "next_attempt_at",
+        ])
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            remote = factory.return_value
+            remote.installation = "first-pos"
+            remote.get_alternative_receipt.return_value = "password_changed"
+
+            result = reconcile_uncertain_target(target)
+
+            self.assertEqual(result, "password_changed")
+            remote.set_alternative_password.assert_not_called()
+
+        target.refresh_from_db()
+        self.assertIsNotNone(target.completed_at)
+
+    def test_manual_reconciliation_rejects_unsubmitted_operation(self):
+        from .alternative_rotation_worker import reconcile_uncertain_target
+
+        target, _ = self.create()
+        target.state = "needs_review"
+        target.save(update_fields=["state"])
+
+        with patch(
+            "apps.systems.alternative_rotation_worker.alternative_reset_client",
+        ) as factory:
+            result = reconcile_uncertain_target(target)
+            factory.assert_not_called()
+
+        self.assertEqual(result, "needs_review")

@@ -59,6 +59,17 @@ class PasswordConfirmation(serializers.Serializer):
     current_password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=1024)
 
 
+class CreateAlternativeRotationRequest(PasswordConfirmation):
+    email = serializers.EmailField(max_length=254)
+    new_password = serializers.CharField(
+        max_length=256,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    reason = serializers.CharField(max_length=500)
+    idempotency_key = serializers.UUIDField()
+
+
 class CreateBulkRotationRequest(PasswordConfirmation):
     deployments = serializers.ListField(
         child=serializers.IntegerField(min_value=1, max_value=2**63 - 1), min_length=1, max_length=1000,
@@ -1223,6 +1234,141 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "reset_configured": reset_configured,
             },
         ).data)
+
+    @staticmethod
+    def alternative_rotation_result(target):
+        return {
+            "id": target.pk,
+            "deployment": target.deployment_id,
+            "email": target.administrator_email,
+            "state": target.state,
+            "reason": target.reason,
+            "created_at": target.created_at,
+            "submitted_at": target.submitted_at,
+            "completed_at": target.completed_at,
+            "checked_at": target.checked_at,
+        }
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="alternative-rotation",
+        parser_classes=[JSONParser],
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def alternative_rotation(self, request, pk=None):
+        from .alternative_rotation import create_alternative_rotation
+
+        deployment = get_object_or_404(
+            operator_deployments(request.user).filter(can_request=True),
+            pk=pk,
+        )
+
+        serializer = CreateAlternativeRotationRequest(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+
+        target, created = create_alternative_rotation(
+            requester=request.user,
+            deployment_id=deployment.pk,
+            email=values["email"],
+            password=values["new_password"],
+            reason=values["reason"],
+            idempotency_key=values["idempotency_key"],
+            current_password=values["current_password"],
+        )
+
+        response = Response(
+            self.alternative_rotation_result(target),
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=False, url_path="alternative-rotation-requests")
+    def alternative_rotation_requests(self, request):
+        from .account_management_models import AlternativeRotationTarget
+
+        targets = AlternativeRotationTarget.objects.filter(
+            requester=request.user,
+            deployment_id__in=operator_deployments(request.user).filter(
+                can_request=True,
+            ).values("pk"),
+            bulk_operation__isnull=True,
+        ).order_by("-created_at", "-pk")
+
+        page = self.paginate_queryset(targets)
+
+        response = self.get_paginated_response([
+            self.alternative_rotation_result(target)
+            for target in page
+        ])
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(
+        detail=False,
+        url_path=r"alternative-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+    )
+    def alternative_rotation_detail(self, request, operation_id=None):
+        from .account_management_models import AlternativeRotationTarget
+
+        target = get_object_or_404(
+            AlternativeRotationTarget.objects.filter(
+                requester=request.user,
+                bulk_operation__isnull=True,
+                deployment_id__in=operator_deployments(request.user).filter(
+                    can_request=True,
+                ).values("pk"),
+            ),
+            pk=operation_id,
+        )
+
+        response = Response(self.alternative_rotation_result(target))
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path=r"alternative-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/check",
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    def check_alternative_rotation(self, request, operation_id=None):
+        from .account_management_models import AlternativeRotationTarget
+        from .alternative_rotation_worker import reconcile_uncertain_target
+
+        target = get_object_or_404(
+            AlternativeRotationTarget.objects.filter(
+                requester=request.user,
+                bulk_operation__isnull=True,
+                deployment_id__in=operator_deployments(request.user).filter(
+                    can_request=True,
+                ).values("pk"),
+            ),
+            pk=operation_id,
+        )
+
+        reconcile_uncertain_target(target)
+
+        current_user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        get_object_or_404(
+            operator_deployments(current_user).filter(can_request=True),
+            pk=target.deployment_id,
+        )
+
+        target.refresh_from_db()
+
+        response = Response(self.alternative_rotation_result(target))
+        response["Cache-Control"] = "no-store"
+        return response
 
     @action(detail=True, methods=["post"], url_path="staff-access")
     @sensitive_variables("request", "serializer", "values")
