@@ -25,14 +25,15 @@ class AlternativeAdapter(TestAdapter):
 
     @property
     def alternative_rotation_policy(self):
-        return dict(
-            self.accounts()
+        return {
+            account_id: EMAIL
+            for account_id in get_user_model().objects
             .filter(username="alternative")
-            .values_list("pk", "email")
-        )
+            .values_list("pk", flat=True)
+        }
 
     def alternative_identity_accounts(self):
-        return self.accounts()
+        return get_user_model().objects.all()
 
     def is_alternative_rotation_account(self, user):
         return (
@@ -384,5 +385,218 @@ class AlternativeOperationTests(TestCase):
 
         self.assertIn(
             ACTION,
+            response.json()["capabilities"],
+        )
+
+    def lookup(self, email=EMAIL, *, body=None, secure=True,
+               headers=None, path="/v1/accounts/alternative-lookup"):
+        if body is None:
+            body = json.dumps({"email": email}).encode()
+
+        if headers is None:
+            headers = self.headers(
+                path, "POST", body,
+                key="test-key", secret=SECRET,
+            )
+
+        return self.client.post(
+            path,
+            body,
+            content_type="application/json",
+            secure=secure,
+            headers=headers,
+        )
+
+    def test_alternative_lookup_authorized(self):
+        response = self.lookup()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            "status": "found",
+            "account": {
+                "id": str(self.admin.pk),
+                "email": EMAIL,
+            },
+        })
+
+        self.assertFalse(AdminResetOperation.objects.exists())
+        self.assert_password_unchanged()
+
+    def test_alternative_lookup_normalizes_email(self):
+        response = self.lookup(f"  {EMAIL.upper()}  ")
+
+        self.assertEqual(response.json()["status"], "found")
+        self.assertEqual(response.json()["account"]["email"], EMAIL)
+
+    def test_alternative_lookup_unauthorized_accounts(self):
+        for email in (
+            self.protected.email,
+            "unknown@allowed.test",
+            "codverts@gmail.com",
+        ):
+            with self.subTest(email=email):
+                self.assertEqual(
+                    self.lookup(email).json(),
+                    {"status": "not_eligible"},
+                )
+
+    def test_alternative_lookup_duplicate_email(self):
+        get_user_model().objects.create_user(
+            username="duplicate",
+            email=EMAIL.upper(),
+            is_active=False,
+            password=OLD_PASSWORD,
+        )
+
+        self.assertEqual(
+            self.lookup().json(),
+            {"status": "not_eligible"},
+        )
+
+    def test_alternative_lookup_changed_email(self):
+        get_user_model().objects.filter(
+            pk=self.admin.pk,
+        ).update(email="changed@allowed.test")
+
+        for email in (EMAIL, "changed@allowed.test"):
+            self.assertEqual(
+                self.lookup(email).json(),
+                {"status": "not_eligible"},
+            )
+
+    def test_alternative_lookup_inactive_account(self):
+        get_user_model().objects.filter(
+            pk=self.admin.pk,
+        ).update(is_active=False)
+
+        self.assertEqual(
+            self.lookup().json(),
+            {"status": "not_eligible"},
+        )
+
+    def test_alternative_lookup_demoted_account(self):
+        get_user_model().objects.filter(
+            pk=self.admin.pk,
+        ).update(is_staff=False)
+
+        self.assertEqual(
+            self.lookup().json(),
+            {"status": "not_eligible"},
+        )
+
+    def test_alternative_lookup_revoked_policy(self):
+        from unittest.mock import PropertyMock, patch
+
+        with patch.object(
+            AlternativeAdapter,
+            "alternative_rotation_policy",
+            new_callable=PropertyMock,
+            return_value={},
+        ):
+            self.assertEqual(
+                self.lookup().json(),
+                {"status": "unsupported"},
+            )
+
+    def test_alternative_lookup_disabled(self):
+        with override_settings(CODVERTS_CONNECTOR={
+            **CONFIG,
+            "enable_alternative_password_reset": False,
+        }):
+            self.assertEqual(
+                self.lookup().json(),
+                {"status": "unsupported"},
+            )
+
+    def test_alternative_lookup_discovery_only(self):
+        from unittest.mock import patch
+
+        with patch.object(
+            AlternativeAdapter, "discovery_only", True,
+        ):
+            self.assertEqual(
+                self.lookup().json(),
+                {"status": "unsupported"},
+            )
+
+    def test_alternative_lookup_invalid_signature(self):
+        path = "/v1/accounts/alternative-lookup"
+        body = json.dumps({"email": EMAIL}).encode()
+
+        headers = self.headers(
+            path, "POST", body,
+            key="test-key", secret=SECRET,
+        )
+
+        headers["X-Codverts-Signature"] = "0" * 64
+
+        self.assertEqual(
+            self.lookup(body=body, headers=headers).status_code,
+            401,
+        )
+
+    def test_alternative_lookup_replay_rejected(self):
+        path = "/v1/accounts/alternative-lookup"
+        body = json.dumps({"email": EMAIL}).encode()
+
+        headers = self.headers(
+            path, "POST", body,
+            key="test-key", secret=SECRET,
+        )
+
+        self.assertEqual(
+            self.lookup(body=body, headers=headers).status_code,
+            200,
+        )
+
+        self.assertEqual(
+            self.lookup(body=body, headers=headers).status_code,
+            401,
+        )
+
+    def test_alternative_lookup_invalid_payload(self):
+        for body in (
+            b"{",
+            b"[]",
+            b'{"email":"invalid"}',
+            b'{"email":null}',
+            b'{"email":"a@example.test","email":"b@example.test"}',
+            b'{"email":"a@example.test","extra":true}',
+            b"\xff",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(
+                    self.lookup(body=body).status_code,
+                    400,
+                )
+
+    def test_alternative_lookup_insecure_request(self):
+        self.assertEqual(
+            self.lookup(secure=False).status_code,
+            401,
+        )
+
+    def test_alternative_lookup_rejects_query_string(self):
+        self.assertEqual(
+            self.lookup(
+                path="/v1/accounts/alternative-lookup?extra=1",
+            ).status_code,
+            400,
+        )
+
+    def test_alternative_lookup_capability_advertised(self):
+        path = "/v1/health"
+
+        response = self.client.get(
+            path,
+            secure=True,
+            headers=self.headers(
+                path, "GET",
+                key="test-key", secret=SECRET,
+            ),
+        )
+
+        self.assertIn(
+            "lookup_alternative_admin_post",
             response.json()["capabilities"],
         )

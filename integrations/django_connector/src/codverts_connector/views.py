@@ -11,6 +11,8 @@ from django.views.decorators.debug import sensitive_variables
 
 from .authentication import authenticate, configuration
 from .email_lookup import lookup_account, normalize_email
+from .alternative_policy import lookup_alternative_admin
+from .operations import unique_fields
 from .operations import (
     alternative_operations_enabled,
     email_operations_enabled,
@@ -50,6 +52,7 @@ def health(request):
             capabilities.append("set_admin_password")
         if alternative_operations_enabled(config):
             capabilities.append("set_alternative_admin_password")
+            capabilities.append("lookup_alternative_admin_post")
         if staff_operations_enabled(config):
             capabilities.append("set_staff_access")
     return JsonResponse({"installation_id": config["installation_id"], "version": 1, "capabilities": capabilities})
@@ -179,3 +182,60 @@ def account_lookup(request):
     adapter = import_string(config["adapter"])()
 
     return JsonResponse(lookup_account(adapter, email))
+
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+@sensitive_variables("body", "payload", "email")
+def alternative_account_lookup(request):
+    import json
+
+    config = configuration()
+
+    if not request.is_secure():
+        return JsonResponse({"code": "unauthorized"}, status=401)
+
+    try:
+        length = int(request.META.get("CONTENT_LENGTH", "") or 0)
+
+        if not 1 <= length <= 4096:
+            raise ValueError
+
+        body = request.read(4097)
+
+        if len(body) != length or request.content_type != "application/json":
+            raise ValueError
+
+    except (UnreadablePostError, ValueError):
+        return JsonResponse({"code": "invalid_request"}, status=400)
+
+    if not authenticate(request, config, body=body):
+        return JsonResponse({"code": "unauthorized"}, status=401)
+
+    if not alternative_operations_enabled(config):
+        return JsonResponse({"status": "unsupported"})
+
+    try:
+        if request.META.get("QUERY_STRING"):
+            raise ValueError
+
+        payload = json.loads(
+            body.decode("utf-8"),
+            object_pairs_hook=unique_fields,
+        )
+
+        if not isinstance(payload, dict) or set(payload) != {"email"}:
+            raise ValueError
+
+        email = normalize_email(payload["email"])
+
+    except (ValidationError, ValueError, TypeError, RecursionError):
+        return JsonResponse({"code": "invalid_request"}, status=400)
+
+    adapter = import_string(config["adapter"])()
+
+    return JsonResponse(
+        lookup_alternative_admin(adapter, email)
+    )

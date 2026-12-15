@@ -134,3 +134,39 @@ def eligible_alternative_admin(adapter, remote_id, expected_email, *, lock=False
         return None
 
     return user
+
+
+
+def lookup_alternative_admin(adapter, email):
+    """Resolve an explicitly authorized alternative administrator."""
+
+    email = normalize_email(email)
+
+    if email == SHARED_ADMIN_EMAIL:
+        return {"status": "not_eligible"}
+
+    policy = getattr(adapter, "alternative_rotation_policy", {})
+
+    candidates = [
+        str(account_id)
+        for account_id, expected_email in policy.items()
+        if expected_email == email
+    ]
+
+    if len(candidates) != 1:
+        return {"status": "not_eligible"}
+
+    user = eligible_alternative_admin(
+        adapter, candidates[0], email,
+    )
+
+    if user is None:
+        return {"status": "not_eligible"}
+
+    return {
+        "status": "found",
+        "account": {
+            "id": str(user.pk),
+            "email": email,
+        },
+    }
