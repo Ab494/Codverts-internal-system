@@ -10,10 +10,18 @@ from .account_discovery import ConnectorAuthorizationError, DiscoveryError
 from .account_management_models import DeploymentAccountDiscoveryState, ManagedDeploymentAccount, StaffAccessOperation
 from .account_reset_dispatch import STAFF_OUTCOMES, direct_reset_client
 from .models import Deployment
+from .rotation_concurrency import (
+    lock_rotation_deployments,
+    ensure_no_alternative_rotation,
+)
 
 
 def change_staff_access(deployment, actor, *, account, operation_id, enabled, reason):
     with transaction.atomic():
+        deployment = lock_rotation_deployments(
+            [deployment.pk],
+        )[deployment.pk]
+
         target = ManagedDeploymentAccount.objects.select_for_update().filter(deployment=deployment, pk=account).first()
         if target is None:
             raise ValidationError("The account is not available on this deployment.")
@@ -42,6 +50,8 @@ def change_staff_access(deployment, actor, *, account, operation_id, enabled, re
             ):
                 raise ValidationError("The verified connector changed. Review the original operation.")
         else:
+            ensure_no_alternative_rotation([deployment.pk])
+
             if not reason:
                 raise ValidationError("Enter a reason for changing account access.")
             if (

@@ -12,10 +12,22 @@ from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
 from .account_discovery import DiscoveryError
 from .account_management_models import AdminResetDispatch, BulkRotationTarget, ManagedDeploymentAccount
 from .models import Deployment
+from .rotation_concurrency import (
+    lock_rotation_deployments,
+    ensure_no_alternative_rotation,
+)
 
 
 @sensitive_variables()
 def queue_targets(operation):
+    deployment_ids = [
+        target["deployment"]
+        for target in operation.targets
+    ]
+
+    lock_rotation_deployments(deployment_ids)
+    ensure_no_alternative_rotation(deployment_ids)
+
     now = timezone.now()
     account_ids = [target["account"] for target in operation.targets]
     list(ManagedDeploymentAccount.objects.select_for_update().filter(pk__in=account_ids).order_by("pk"))

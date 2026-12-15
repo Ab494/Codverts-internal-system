@@ -224,6 +224,10 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
     @sensitive_variables("request", "serializer", "values", "password")
     def create(self, request):
         from .account_reset_dispatch import apply_direct_reset, direct_reset_client
+        from .rotation_concurrency import (
+            lock_rotation_deployments,
+            ensure_no_alternative_rotation,
+        )
 
         serializer = CreateResetRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -238,6 +242,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         password = values.get("new_password")
         dispatch = None
         with transaction.atomic():
+            lock_rotation_deployments([account.deployment_id])
             account = ManagedDeploymentAccount.objects.select_for_update().get(pk=account.pk)
             require_grant(request.user, account.deployment_id, "request")
             if values["rotation_only"] and (password is None or not account.is_rotation_account):
@@ -248,6 +253,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                         or existing.events.filter(action="direct_pending").exists() != (password is not None)):
                     raise RequestConflict()
                 return Response(self.get_serializer(existing).data)
+            ensure_no_alternative_rotation([account.deployment_id])
             verify_target(account, check_connection=True)
             if BulkRotationTarget.objects.filter(
                 account=account, state__in=["queued", "checking", "needs_review"],
@@ -285,6 +291,11 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     @action(detail=True, methods=["post"])
     def decision(self, request, pk=None):
+        from .rotation_concurrency import (
+            lock_rotation_deployments,
+            ensure_no_alternative_rotation,
+        )
+
         serializer = Decision(data=request.data)
         serializer.is_valid(raise_exception=True)
         visible = self.get_object()
@@ -294,6 +305,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             raise PermissionDenied("You do not have permission to approve for this deployment.")
         confirm_password(request.user, serializer.validated_data["current_password"])
         with transaction.atomic():
+            lock_rotation_deployments([visible.account.deployment_id])
             account = ManagedDeploymentAccount.objects.select_for_update().get(pk=visible.account_id)
             reset = AdminResetRequest.objects.select_for_update().get(pk=visible.pk)
             require_grant(request.user, account.deployment_id, "approve")
@@ -303,6 +315,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                     return Response(self.get_serializer(reset).data)
                 raise RequestConflict("This request already has a decision.")
             if target_status == AdminResetRequest.Status.APPROVED:
+                ensure_no_alternative_rotation([account.deployment_id])
                 verify_target(account)
                 if not reset.requester.is_active or not operator_deployments(reset.requester).filter(
                     pk=account.deployment_id, can_request=True,
@@ -784,6 +797,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @sensitive_variables()
     def retry_bulk_rotation_result(self, request, target_id=None):
         from .bulk_rotation import queue_targets, receipt_client
+        from .rotation_concurrency import lock_rotation_deployments
 
         serializer = PasswordConfirmation(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -794,6 +808,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         )
         key = uuid5(NAMESPACE_URL, f"codverts:bulk-rotation-retry:{target.pk}")
         with transaction.atomic():
+            lock_rotation_deployments([target.account.deployment_id])
             account = ManagedDeploymentAccount.objects.select_for_update().get(pk=target.account_id)
             require_grant(request.user, account.deployment_id, "request")
             existing = BulkRotationRequest.objects.filter(requester=request.user, idempotency_key=key).first()

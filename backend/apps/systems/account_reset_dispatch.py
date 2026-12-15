@@ -243,6 +243,17 @@ def apply_direct_reset(dispatch, client, password):
 
 @transaction.atomic
 def prepare_dispatch(operation_id):
+    from .rotation_concurrency import (
+        lock_rotation_deployments,
+        ensure_no_alternative_rotation,
+    )
+
+    deployment_id = AdminResetRequest.objects.values_list(
+        "account__deployment_id", flat=True,
+    ).get(pk=operation_id)
+
+    lock_rotation_deployments([deployment_id])
+
     reset = AdminResetRequest.objects.select_for_update().select_related(
         "account__deployment", "requester",
     ).get(pk=operation_id)
@@ -264,6 +275,7 @@ def prepare_dispatch(operation_id):
         ):
             raise DiscoveryError("The verified target changed after the operation was prepared.")
         return existing
+    ensure_no_alternative_rotation([deployment_id])
     verify_dispatch_authorization(reset)
     return AdminResetDispatch.objects.create(
         request=reset, installation_id=binding.installation_id,
