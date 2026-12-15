@@ -5,6 +5,10 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import Q
 
+from codverts_connector.alternative_policy import (
+    validate_alternative_rotation_accounts,
+)
+
 
 ROTATION_EMAIL = "codverts@gmail.com"
 
@@ -57,6 +61,38 @@ class SafgoAccountAdapter:
 
         self.email_lookup_user_ids = frozenset(lookup_ids)
 
+        protected_ids = config.get("protected_user_ids", [])
+
+        if not isinstance(protected_ids, (list, tuple)) or any(
+            type(user_id) is not int or user_id < 1
+            for user_id in protected_ids
+        ):
+            raise ImproperlyConfigured(
+                "Invalid protected account configuration."
+            )
+
+        self.protected_ids = frozenset(protected_ids)
+
+        if self.rotation_user_id in self.protected_ids:
+            raise ImproperlyConfigured(
+                "The shared administrator cannot be a protected account."
+            )
+
+        self.alternative_rotation_policy = (
+            validate_alternative_rotation_accounts(
+                config.get("alternative_rotation_accounts", []),
+                protected_ids=self.protected_ids,
+                rotation_user_id=self.rotation_user_id,
+                lookup_ids=self.email_lookup_user_ids,
+                discovery_only=self.discovery_only,
+            )
+        )
+
+        if self.alternative_rotation_policy and not self.protected_ids:
+            raise ImproperlyConfigured(
+                "Alternative rotation requires protected recovery accounts."
+            )
+
     def accounts(self):
         return get_user_model().objects.filter(
             pk=self.rotation_user_id,
@@ -77,6 +113,31 @@ class SafgoAccountAdapter:
         return get_user_model().objects.filter(
             company_id=self.company_id,
             pk__in=sorted(allowed_ids),
+        )
+
+    def alternative_rotation_accounts(self):
+        return get_user_model().objects.filter(
+            company_id=self.company_id,
+            pk__in=sorted(self.alternative_rotation_policy),
+            is_active=True,
+            is_staff=True,
+            is_superuser=True,
+        )
+
+    def is_alternative_rotation_account(self, user):
+        expected_email = self.alternative_rotation_policy.get(user.pk)
+
+        return (
+            not self.discovery_only
+            and expected_email is not None
+            and user.pk not in self.protected_ids
+            and user.pk != self.rotation_user_id
+            and user.company_id == self.company_id
+            and user.is_active
+            and user.is_staff
+            and user.is_superuser
+            and isinstance(user.email, str)
+            and user.email.lower() == expected_email
         )
 
     def reset_admins(self):
