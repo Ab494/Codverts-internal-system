@@ -86,7 +86,7 @@ export type StaffAccessHistoryEntry = {
 export const operatorAccessKey = (userId: number | undefined) => ["account-management", "access", userId];
 
 export async function fetchOperatorAccess(signal?: AbortSignal) {
-  return (await apiClient.get<{ has_access: boolean; can_manage_connectors: boolean }>(
+  return (await apiClient.get<{ has_access: boolean; can_manage_connectors: boolean; can_view_password_vault: boolean }>(
     "/account-management/context/", { signal },
   )).data;
 }
@@ -504,5 +504,36 @@ export async function recoverRotation(
   >("/account-management/rotation-recovery/", {
     params: { key, mode },
     signal,
+  })).data;
+}
+
+export type PasswordVaultRecord = {
+  account: number | null;
+  deployment: number;
+  name: string;
+  administrator: string;
+  origin: string;
+  source: "shared-individual" | "shared-bulk" | "alternative";
+  operation_id: string;
+  changed_at: string;
+};
+
+export async function fetchPasswordVault() {
+  return (await apiClient.get<{
+    results: PasswordVaultRecord[];
+  }>("/account-management/password-vault/")).data;
+}
+
+export async function revealVaultPassword(
+  record: PasswordVaultRecord,
+  currentPassword: string,
+) {
+  return (await sensitiveClient.post<{
+    password: string;
+  }>("/account-management/password-vault/reveal/", {
+    account: record.account,
+    operation_id: record.operation_id,
+    source: record.source,
+    current_password: currentPassword,
   })).data;
 }

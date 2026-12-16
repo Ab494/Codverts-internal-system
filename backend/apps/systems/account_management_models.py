@@ -138,6 +138,7 @@ class BulkRotationTarget(models.Model):
     account = models.ForeignKey(ManagedDeploymentAccount, on_delete=models.PROTECT)
     origin = models.URLField()
     installation = models.CharField(max_length=80)
+    remote_id = models.CharField(max_length=255, blank=True, default="", editable=False)
     encrypted_password = models.TextField(editable=False)
     state = models.CharField(max_length=24, choices=State.choices, default=State.QUEUED)
     next_attempt_at = models.DateTimeField(null=True, db_index=True)

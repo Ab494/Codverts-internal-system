@@ -631,6 +631,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         return Response({
             "has_access": can_manage_connectors or operator_deployments(request.user).exists(),
             "can_manage_connectors": can_manage_connectors,
+            "can_view_password_vault": can_manage_connectors,
         })
 
     @action(detail=False)
@@ -901,47 +902,99 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["post"], url_path=r"bulk-rotation-password/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     @sensitive_variables()
     def bulk_rotation_password(self, request, target_id=None):
-        from apps.projects.vault import decrypt
+        from .password_vault import (
+            shared_vault_record,
+            reveal_operation_password,
+            verify_live_vault_identity,
+            require_vault_connector_snapshot,
+        )
+        from .rotation_concurrency import lock_rotation_deployments
 
         lookup = serializers.UUIDField().run_validation(target_id)
         serializer = PasswordConfirmation(data=request.data)
         serializer.is_valid(raise_exception=True)
-        confirm_password(request.user, serializer.validated_data["current_password"])
+
+        user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        target = get_object_or_404(
+            BulkRotationTarget.objects.select_related("account__deployment"),
+            pk=lookup,
+            operation__requester=user,
+            state=BulkRotationTarget.State.CHANGED,
+        )
+
+        confirm_password(user, serializer.validated_data["current_password"])
+
         with transaction.atomic():
-            target = get_object_or_404(
-                BulkRotationTarget.objects.select_related("account__deployment"), pk=lookup,
-                operation__requester=request.user, state=BulkRotationTarget.State.CHANGED,
+            require_grant(user, target.account.deployment_id, "request")
+
+        account = target.account
+        source, latest, _ = shared_vault_record(account)
+
+        if source != "shared-bulk" or latest.pk != target.pk:
+            raise ValidationError("A newer password operation exists.")
+
+        connector_snapshot = verify_live_vault_identity(
+            account.deployment,
+            "codverts@gmail.com",
+            target.remote_id,
+        )
+
+        with transaction.atomic():
+            lock_rotation_deployments([account.deployment_id])
+            require_vault_connector_snapshot(
+                account.deployment_id, connector_snapshot,
             )
-            account = ManagedDeploymentAccount.objects.select_for_update().get(pk=target.account_id)
-            deployment = account.deployment
-            require_grant(request.user, deployment.pk, "request")
+
+            user = get_object_or_404(
+                get_user_model().objects.filter(is_active=True),
+                pk=user.pk,
+            )
+
+            current = ManagedDeploymentAccount.objects.select_for_update().get(
+                pk=account.pk,
+            )
+
+            require_grant(user, current.deployment_id, "request")
+
             if (
-                deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin
-                or not DeploymentAccountDiscoveryState.objects.filter(
-                    deployment=deployment, environment_url=target.origin, installation_id=target.installation,
-                ).exists()
-                or DeploymentConnectorCredentials.objects.filter(deployment=deployment, encrypted_credentials="").exists()
+                current.remote_id != account.remote_id
+                or current.deployment_id != account.deployment_id
             ):
-                raise PermissionDenied("The deployment connection has changed or is unavailable.")
-            created_at = target.operation.created_at
-            newer_bulk = BulkRotationTarget.objects.filter(
-                account=account, operation__created_at__gt=created_at,
-                state__in=["queued", "checking", "needs_review", "password_changed"],
-            ).exists()
-            newer_individual = AdminResetDispatch.objects.filter(
-                request__account=account, request__created_at__gt=created_at,
-                remote_status__in=["scheduled", "direct_pending", "queued", "processing", "receipt_pending",
-                                   "needs_review", "link_sent", "password_changed"],
-            ).exists()
-            if newer_bulk or newer_individual:
-                raise ValidationError("A newer password change exists. Open the latest result for this deployment.")
-            password = decrypt(target.encrypted_password)
+                raise ValidationError("The administrator identity has changed.")
+
+            source, latest, _ = shared_vault_record(current)
+
+            if (
+                source != "shared-bulk"
+                or latest.pk != target.pk
+                or latest.remote_id != target.remote_id
+                or latest.installation != target.installation
+                or latest.origin != target.origin
+            ):
+                raise ValidationError("The password record has changed.")
+
+            password = reveal_operation_password(source, latest)
+
             AuditLog.objects.create(
-                actor=request.user, action=AuditLog.Action.UPDATE, model_label="systems.BulkRotationTarget",
-                object_id=str(target.pk), object_repr="Bulk rotation password retrieved",
-                changes={"operation_id": str(target.operation_id), "deployment_id": deployment.pk},
+                actor=user,
+                action=AuditLog.Action.UPDATE,
+                model_label="systems.BulkRotationTarget",
+                object_id=str(latest.pk),
+                object_repr="Bulk rotation password retrieved",
+                changes={
+                    "operation_id": str(latest.operation_id),
+                    "deployment_id": current.deployment_id,
+                },
             )
-            return Response({"password": password})
+
+        response = Response({"password": password})
+        response["Cache-Control"] = "no-store"
+        return response
+
 
     @action(detail=True, url_path="connection-summary")
     @sensitive_variables()
@@ -1340,6 +1393,299 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             "id": operation_id,
             "mode": mode,
         })
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="password-vault",
+    )
+    @method_decorator(never_cache)
+    def password_vault(self, request):
+        from .account_management_models import AlternativeRotationTarget
+        from .password_vault import (
+            shared_vault_record,
+            alternative_vault_record,
+        )
+
+        user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        if not has_full_account_access(user):
+            raise PermissionDenied("Password vault access is restricted.")
+
+        accounts = ManagedDeploymentAccount.objects.filter(
+            is_rotation_account=True,
+            enabled=True,
+            protected=False,
+            eligible_admin=True,
+        ).select_related(
+            "deployment__project",
+            "deployment__system",
+            "deployment__client",
+        ).order_by("deployment_id", "pk")
+
+        records = []
+
+        for account in accounts:
+            try:
+                source, operation, changed_at = shared_vault_record(account)
+            except ValidationError:
+                continue
+
+            deployment = account.deployment
+            records.append({
+                "account": account.pk,
+                "deployment": deployment.pk,
+                "name": (
+                    deployment.project
+                    or deployment.system
+                    or deployment.client
+                ).name,
+                "administrator": "codverts@gmail.com",
+                "origin": deployment.environment_url,
+                "source": source,
+                "operation_id": str(
+                    operation.request_id
+                    if source == "shared-individual"
+                    else operation.pk
+                ),
+                "changed_at": changed_at,
+            })
+
+        alternatives = AlternativeRotationTarget.objects.filter(
+            state="password_changed",
+        ).exclude(encrypted_password="").select_related(
+            "deployment__project",
+            "deployment__system",
+            "deployment__client",
+        ).order_by("-created_at", "-pk")
+
+        for operation in alternatives:
+            try:
+                alternative_vault_record(operation)
+            except ValidationError:
+                continue
+
+            deployment = operation.deployment
+
+            records.append({
+                "account": None,
+                "deployment": deployment.pk,
+                "name": (
+                    deployment.project
+                    or deployment.system
+                    or deployment.client
+                ).name,
+                "administrator": operation.administrator_email,
+                "origin": deployment.environment_url,
+                "source": "alternative",
+                "operation_id": str(operation.pk),
+                "changed_at": operation.completed_at or operation.created_at,
+            })
+
+        records.sort(key=lambda record: (
+            record["name"].lower(),
+            record["administrator"].lower(),
+        ))
+
+        return Response({"results": records})
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="password-vault/reveal",
+        parser_classes=[JSONParser],
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def reveal_vault_password(self, request):
+        from .account_management_models import AlternativeRotationTarget
+        from .password_vault import (
+            shared_vault_record,
+            alternative_vault_record,
+            reveal_operation_password,
+            verify_live_vault_identity,
+            require_vault_connector_snapshot,
+        )
+        from .rotation_concurrency import lock_rotation_deployments
+
+        class RevealPasswordSerializer(PasswordConfirmation):
+            account = serializers.IntegerField(
+                min_value=1, required=False, allow_null=True,
+            )
+            operation_id = serializers.UUIDField()
+            source = serializers.ChoiceField(
+                choices=["shared-individual", "shared-bulk", "alternative"],
+            )
+
+            def validate(self, values):
+                if values["source"] != "alternative" and not values.get("account"):
+                    raise serializers.ValidationError("An account is required.")
+                return values
+
+        serializer = RevealPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+
+        user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        if not has_full_account_access(user):
+            raise PermissionDenied("Password vault access is restricted.")
+
+        confirm_password(user, values["current_password"])
+
+        if values["source"] == "alternative":
+            visible = get_object_or_404(
+                AlternativeRotationTarget,
+                pk=values["operation_id"],
+            )
+
+            alternative_vault_record(visible)
+            connector_snapshot = verify_live_vault_identity(
+                visible.deployment,
+                visible.administrator_email,
+                visible.remote_id,
+                alternative=True,
+            )
+
+            with transaction.atomic():
+                lock_rotation_deployments([visible.deployment_id])
+                require_vault_connector_snapshot(
+                    visible.deployment_id, connector_snapshot,
+                )
+
+                user = get_object_or_404(
+                    get_user_model().objects.filter(is_active=True),
+                    pk=user.pk,
+                )
+
+                if not has_full_account_access(user):
+                    raise PermissionDenied("Password vault access is restricted.")
+
+                operation = AlternativeRotationTarget.objects.select_for_update().get(
+                    pk=visible.pk,
+                )
+
+                alternative_vault_record(operation)
+
+                if (
+                    operation.deployment_id != visible.deployment_id
+                    or operation.remote_id != visible.remote_id
+                    or operation.administrator_email != visible.administrator_email
+                    or operation.installation_id != visible.installation_id
+                    or operation.environment_url != visible.environment_url
+                ):
+                    raise ValidationError("The administrator identity has changed.")
+
+                password = reveal_operation_password("alternative", operation)
+
+                AuditLog.objects.create(
+                    actor=user,
+                    action=AuditLog.Action.UPDATE,
+                    model_label="systems.AlternativeRotationTarget",
+                    object_id=str(operation.pk),
+                    object_repr="Administrator vault password retrieved",
+                    changes={
+                        "deployment_id": operation.deployment_id,
+                        "operation_id": str(operation.pk),
+                        "source": "alternative",
+                    },
+                )
+
+            response = Response({"password": password})
+            response["Cache-Control"] = "no-store"
+            return response
+
+        visible = get_object_or_404(
+            ManagedDeploymentAccount,
+            pk=values["account"],
+        )
+
+        source, candidate, _ = shared_vault_record(visible)
+
+        candidate_id = (
+            candidate.request_id
+            if source == "shared-individual"
+            else candidate.pk
+        )
+
+        if (
+            source != values["source"]
+            or str(candidate_id) != str(values["operation_id"])
+        ):
+            raise ValidationError(
+                "The password record has changed. Refresh the vault."
+            )
+
+        connector_snapshot = verify_live_vault_identity(
+            visible.deployment,
+            "codverts@gmail.com",
+            visible.remote_id,
+        )
+
+        with transaction.atomic():
+            lock_rotation_deployments([visible.deployment_id])
+            require_vault_connector_snapshot(
+                visible.deployment_id, connector_snapshot,
+            )
+
+            user = get_object_or_404(
+                get_user_model().objects.filter(is_active=True),
+                pk=user.pk,
+            )
+
+            if not has_full_account_access(user):
+                raise PermissionDenied("Password vault access is restricted.")
+
+            account = ManagedDeploymentAccount.objects.select_for_update().get(
+                pk=visible.pk,
+            )
+
+            if (
+                account.remote_id != visible.remote_id
+                or account.deployment_id != visible.deployment_id
+            ):
+                raise ValidationError("The administrator identity has changed.")
+
+            source, operation, changed_at = shared_vault_record(account)
+
+            if (
+                source != values["source"]
+                or str(
+                    operation.request_id
+                    if source == "shared-individual"
+                    else operation.pk
+                ) != str(values["operation_id"])
+            ):
+                raise ValidationError(
+                    "The password record has changed. Refresh the vault.",
+                )
+
+            password = reveal_operation_password(source, operation)
+
+            AuditLog.objects.create(
+                actor=user,
+                action=AuditLog.Action.UPDATE,
+                model_label="systems.ManagedDeploymentAccount",
+                object_id=str(account.pk),
+                object_repr="Administrator vault password retrieved",
+                changes={
+                    "deployment_id": account.deployment_id,
+                    "operation_id": str(values["operation_id"]),
+                    "source": source,
+                },
+            )
+
+        response = Response({"password": password})
+        response["Cache-Control"] = "no-store"
+        return response
+
 
     @staticmethod
     def alternative_rotation_result(target):

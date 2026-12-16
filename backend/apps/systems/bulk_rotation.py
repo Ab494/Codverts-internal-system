@@ -7,7 +7,8 @@ from django.views.decorators.debug import sensitive_variables
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from apps.audit.models import AuditLog
-from apps.projects.vault import SecretsUnavailable, decrypt, encrypt
+from apps.projects.vault import SecretsUnavailable
+from .bulk_rotation_secrets import encrypt_bulk_password, decrypt_bulk_password
 
 from .account_discovery import DiscoveryError
 from .account_management_models import AdminResetDispatch, BulkRotationTarget, ManagedDeploymentAccount
@@ -30,20 +31,33 @@ def queue_targets(operation):
 
     now = timezone.now()
     account_ids = [target["account"] for target in operation.targets]
-    list(ManagedDeploymentAccount.objects.select_for_update().filter(pk__in=account_ids).order_by("pk"))
+    accounts = {
+        account.pk: account
+        for account in ManagedDeploymentAccount.objects.select_for_update()
+        .filter(pk__in=account_ids).order_by("pk")
+    }
     if AdminResetDispatch.objects.filter(
         request__account_id__in=account_ids,
         remote_status__in=["direct_pending", "scheduled", "queued", "processing", "receipt_pending"],
     ).exists():
         raise ValidationError({"detail": "A selected account already has a password change in progress."})
-    BulkRotationTarget.objects.bulk_create([
-        BulkRotationTarget(
-            operation=operation, account_id=target["account"], origin=target["origin"],
-            installation=target["installation"], next_attempt_at=now,
-            encrypted_password=encrypt("Aa1!" + secrets.token_urlsafe(32)),
+    jobs = []
+
+    for target in operation.targets:
+        job = BulkRotationTarget(
+            operation=operation,
+            account=accounts[target["account"]],
+            origin=target["origin"],
+            installation=target["installation"],
+            next_attempt_at=now,
+            remote_id=accounts[target["account"]].remote_id,
         )
-        for target in operation.targets
-    ])
+        job.encrypted_password = encrypt_bulk_password(
+            job, "Aa1!" + secrets.token_urlsafe(32),
+        )
+        jobs.append(job)
+
+    BulkRotationTarget.objects.bulk_create(jobs)
 
 
 @transaction.atomic
@@ -100,7 +114,7 @@ def process_next_target():
                     raise ValidationError("The rotation target is no longer eligible.")
         client = receipt_client(target)
         receipt = (
-            client.set_password(target.pk, target.account.remote_id, decrypt(target.encrypted_password))
+            client.set_password(target.pk, target.remote_id, decrypt_bulk_password(target))
             if submit else client.get_receipt(target.pk)
         )
         if confirmed := receipt_outcome(receipt):
@@ -120,6 +134,10 @@ def receipt_client(target):
     from .account_reset_dispatch import direct_reset_client
 
     deployment = target.account.deployment
+
+    if not target.remote_id or target.remote_id != target.account.remote_id:
+        raise ValidationError("The administrator identity is unavailable or has changed.")
+
     if deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin:
         raise ValidationError("The deployment changed.")
     client = direct_reset_client(deployment)

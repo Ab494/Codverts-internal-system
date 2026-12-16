@@ -37,6 +37,7 @@ import { EnrollmentDialog } from "./enrollment-dialog";
 import { ResetHistory } from "./reset-history";
 import { recoverRotation } from "@/lib/account-management-api";
 import { AlternativeRotationHistory } from "./alternative-rotation-history";
+import { PasswordVault } from "./password-vault";
 import {
   readPendingRotation,
   recordPendingRotation,
@@ -257,7 +258,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const [settingsOverride, setSettingsOpen] = useState<boolean>();
   const needsAttention = attentionOverride ?? params.get("attention") === "1";
   const settingsOpen = settingsOverride ?? params.get("view") === "integration";
-  const [view, setView] = useState<"shared" | "history">("shared");
+  const [view, setView] = useState<"shared" | "history" | "vault">("shared");
   const [historyMode, setHistoryMode] = useState<
     "shared" | "alternative"
   >("shared");
@@ -267,10 +268,13 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const inSettings = settingsOpen && !!access.data?.can_manage_connectors;
   const sharedView = !inSettings && view === "shared";
   const showHistory = !inSettings && view === "history";
+  const showVault = !inSettings && view === "vault";
+  const canAccessVault =
+    hasAccountAccess && access.data?.can_view_password_vault === true;
   const deployments = useQuery({
     queryKey: ["account-management", "deployments", me?.id, page, query, sharedView, inSettings && needsAttention],
     queryFn: ({ signal }) => fetchManagedDeployments(page, query, signal, sharedView, inSettings && needsAttention),
-    enabled: !!access.data?.has_access && !selected && !showHistory && !sharedView,
+    enabled: !!access.data?.has_access && !selected && !showHistory && !showVault && !sharedView,
   });
 
   const shared = useQuery({
@@ -580,7 +584,10 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               {([
                 ["shared", "Systems"],
                 ["history", "Activity history"],
-              ] as const).map(([key, label]) => (
+                ["vault", "Password vault"],
+              ] as const)
+                .filter(([key]) => key !== "vault" || canAccessVault)
+                .map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
@@ -603,7 +610,13 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
               ))}
             </nav>
           )}
-          {showHistory && me ? (
+          {showVault ? (
+            canAccessVault && me ? (
+              <PasswordVault key={me.id} operatorId={me.id} />
+            ) : (
+              <Card>Password vault access is restricted.</Card>
+            )
+          ) : showHistory && me ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-semibold">Account history</h2>
