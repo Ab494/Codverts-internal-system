@@ -243,11 +243,11 @@ class AdminResetWorkflowTests(APITestCase):
         overview = reverse("account-management-overview")
         listing = reverse("account-management-list")
         accounts = reverse("account-management-accounts", args=[self.deployment.pk])
-        self.assertEqual(self.client.get(context).data, {"has_access": False, "can_manage_connectors": False})
+        self.assertEqual(self.client.get(context).data, {"has_access": False, "can_manage_connectors": False, "can_view_password_vault": False})
         self.assertEqual(self.client.get(listing).data["count"], 0)
         self.assertEqual(self.client.get(accounts).status_code, 404)
         self.client.force_authenticate(self.requester)
-        self.assertEqual(self.client.get(context).data, {"has_access": True, "can_manage_connectors": False})
+        self.assertEqual(self.client.get(context).data, {"has_access": True, "can_manage_connectors": False, "can_view_password_vault": False})
         counts = self.client.get(overview)
         self.assertEqual(counts.data, {"total": 1, "verified": 1, "needs_verification": 0})
         self.assertEqual(self.client.get(listing, {"search": "two.example.test"}).data["count"], 0)
@@ -272,7 +272,7 @@ class AdminResetWorkflowTests(APITestCase):
             with self.subTest(operator=operator.pk):
                 self.client.force_authenticate(operator)
                 self.assertEqual(self.client.get(reverse("account-management-context")).data, {
-                    "has_access": True, "can_manage_connectors": True,
+                    "has_access": True, "can_manage_connectors": True, "can_view_password_vault": True,
                 })
                 deployments = self.client.get(reverse("account-management-list")).data["results"]
                 self.assertEqual({entry["id"] for entry in deployments}, {
@@ -384,7 +384,27 @@ class AdminResetWorkflowTests(APITestCase):
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.post(endpoint, {"current_password": "fixture-outside-password"}, format="json").status_code, 404)
         self.client.force_authenticate(self.requester)
-        reveal = self.client.post(endpoint, payload, format="json")
+        from .account_management_models import DeploymentConnectorCredentials
+
+        DeploymentConnectorCredentials.objects.update_or_create(
+            deployment=self.deployment,
+            defaults={
+                "encrypted_credentials": "mock-connector-credentials",
+                "check_failed": False,
+            },
+        )
+
+        with patch(
+            "apps.systems.account_email_lookup.lookup_deployment_account",
+            return_value={
+                "status": "found",
+                "account": {
+                    "id": self.account.remote_id,
+                    "email": "codverts@gmail.com",
+                },
+            },
+        ):
+            reveal = self.client.post(endpoint, payload, format="json")
         self.assertEqual(reveal.status_code, 200, reveal.data)
         self.assertEqual(reveal.data["password"], connector.set_password.call_args.args[2])
         self.assertIn("no-store", reveal["Cache-Control"])
@@ -405,7 +425,7 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(listing.data["results"][0]["shared_admin"]["last_password_change"], result["completed_at"])
         binding = DeploymentAccountDiscoveryState.objects.filter(deployment=self.deployment)
         binding.update(installation_id="replacement-pos")
-        self.assertEqual(self.client.post(endpoint, payload, format="json").status_code, 403)
+        self.assertEqual(self.client.post(endpoint, payload, format="json").status_code, 400)
         binding.update(installation_id="first-pos")
         later = BulkRotationRequest.objects.create(
             requester=self.requester, idempotency_key=uuid4(), reason="Superseding rotation",

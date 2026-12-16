@@ -59,6 +59,17 @@ class PasswordConfirmation(serializers.Serializer):
     current_password = serializers.CharField(write_only=True, trim_whitespace=False, max_length=1024)
 
 
+class CreateAlternativeRotationRequest(PasswordConfirmation):
+    email = serializers.EmailField(max_length=254)
+    new_password = serializers.CharField(
+        max_length=256,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    reason = serializers.CharField(max_length=500)
+    idempotency_key = serializers.UUIDField()
+
+
 class CreateBulkRotationRequest(PasswordConfirmation):
     deployments = serializers.ListField(
         child=serializers.IntegerField(min_value=1, max_value=2**63 - 1), min_length=1, max_length=1000,
@@ -70,6 +81,18 @@ class CreateBulkRotationRequest(PasswordConfirmation):
         if len(values) != len(set(values)):
             raise serializers.ValidationError("Each deployment can be selected only once.")
         return sorted(values)
+
+
+class CreateAlternativeBulkRotationRequest(CreateBulkRotationRequest):
+    email = serializers.EmailField(max_length=254)
+
+    def validate_deployments(self, values):
+        values = super().validate_deployments(values)
+        if len(values) > 100:
+            raise serializers.ValidationError(
+                "Select at most 100 deployments per operation.",
+            )
+        return values
 
 
 class CreateResetRequest(PasswordConfirmation):
@@ -224,6 +247,10 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
     @sensitive_variables("request", "serializer", "values", "password")
     def create(self, request):
         from .account_reset_dispatch import apply_direct_reset, direct_reset_client
+        from .rotation_concurrency import (
+            lock_rotation_deployments,
+            ensure_no_alternative_rotation,
+        )
 
         serializer = CreateResetRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -238,6 +265,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         password = values.get("new_password")
         dispatch = None
         with transaction.atomic():
+            lock_rotation_deployments([account.deployment_id])
             account = ManagedDeploymentAccount.objects.select_for_update().get(pk=account.pk)
             require_grant(request.user, account.deployment_id, "request")
             if values["rotation_only"] and (password is None or not account.is_rotation_account):
@@ -248,6 +276,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                         or existing.events.filter(action="direct_pending").exists() != (password is not None)):
                     raise RequestConflict()
                 return Response(self.get_serializer(existing).data)
+            ensure_no_alternative_rotation([account.deployment_id])
             verify_target(account, check_connection=True)
             if BulkRotationTarget.objects.filter(
                 account=account, state__in=["queued", "checking", "needs_review"],
@@ -278,6 +307,15 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                 dispatch = enqueue_staging_reset(reset, account, direct_scope=direct_scope)
                 if password is not None and dispatch is None:
                     raise DirectResetUnavailable()
+
+                if password is not None and dispatch is not None:
+                    from .shared_rotation_secrets import encrypt_dispatch_password
+
+                    dispatch.encrypted_password = encrypt_dispatch_password(
+                        dispatch, password,
+                    )
+                    dispatch.save(update_fields=["encrypted_password"])
+
         if password is not None and dispatch is not None:
             apply_direct_reset(dispatch, client, password)
             reset.refresh_from_db()
@@ -285,6 +323,11 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     @action(detail=True, methods=["post"])
     def decision(self, request, pk=None):
+        from .rotation_concurrency import (
+            lock_rotation_deployments,
+            ensure_no_alternative_rotation,
+        )
+
         serializer = Decision(data=request.data)
         serializer.is_valid(raise_exception=True)
         visible = self.get_object()
@@ -294,6 +337,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             raise PermissionDenied("You do not have permission to approve for this deployment.")
         confirm_password(request.user, serializer.validated_data["current_password"])
         with transaction.atomic():
+            lock_rotation_deployments([visible.account.deployment_id])
             account = ManagedDeploymentAccount.objects.select_for_update().get(pk=visible.account_id)
             reset = AdminResetRequest.objects.select_for_update().get(pk=visible.pk)
             require_grant(request.user, account.deployment_id, "approve")
@@ -303,6 +347,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                     return Response(self.get_serializer(reset).data)
                 raise RequestConflict("This request already has a decision.")
             if target_status == AdminResetRequest.Status.APPROVED:
+                ensure_no_alternative_rotation([account.deployment_id])
                 verify_target(account)
                 if not reset.requester.is_active or not operator_deployments(reset.requester).filter(
                     pk=account.deployment_id, can_request=True,
@@ -586,6 +631,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         return Response({
             "has_access": can_manage_connectors or operator_deployments(request.user).exists(),
             "can_manage_connectors": can_manage_connectors,
+            "can_view_password_vault": can_manage_connectors,
         })
 
     @action(detail=False)
@@ -666,7 +712,10 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         from .bulk_rotation import queue_targets
 
         if request.method == "GET":
-            requests = BulkRotationRequest.objects.filter(requester=request.user).order_by("-created_at", "-pk")
+            requests = BulkRotationRequest.objects.filter(
+                requester=request.user,
+                alternative_jobs__isnull=True,
+            ).order_by("-created_at", "-pk")
             page = self.paginate_queryset(requests)
             return self.get_paginated_response([
                 {"id": item.pk, "reason": item.reason, "created_at": item.created_at} for item in page
@@ -725,7 +774,14 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 if getattr(getattr(error.__cause__, "diag", None), "constraint_name", None) != "systems_unique_active_bulk_target":
                     raise
                 raise ValidationError({"detail": "A selected account already has a rotation in progress or needs review."}) from None
-        if operation.reason != reason or [target["deployment"] for target in operation.targets] != ids:
+        if (
+            operation.reason != reason
+            or [target["deployment"] for target in operation.targets] != ids
+            or any(
+                target.get("mode") == "alternative"
+                for target in operation.targets
+            )
+        ):
             raise RequestConflict()
         return Response(
             {"id": operation.pk, "target_count": len(operation.targets), "requires_approval": False},
@@ -735,7 +791,12 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=False, url_path=r"bulk-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     def bulk_rotation_detail(self, request, operation_id=None):
         lookup = serializers.UUIDField().run_validation(operation_id)
-        operation = get_object_or_404(BulkRotationRequest, pk=lookup, requester=request.user)
+        operation = get_object_or_404(
+            BulkRotationRequest,
+            pk=lookup,
+            requester=request.user,
+            alternative_jobs__isnull=True,
+        )
         deployments = operator_deployments(request.user).filter(can_request=True).values("pk")
         jobs = list(operation.jobs.filter(account__deployment_id__in=deployments).select_related(
             "account__deployment__system", "account__deployment__project", "account__deployment__client",
@@ -784,6 +845,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @sensitive_variables()
     def retry_bulk_rotation_result(self, request, target_id=None):
         from .bulk_rotation import queue_targets, receipt_client
+        from .rotation_concurrency import lock_rotation_deployments
 
         serializer = PasswordConfirmation(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -794,6 +856,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         )
         key = uuid5(NAMESPACE_URL, f"codverts:bulk-rotation-retry:{target.pk}")
         with transaction.atomic():
+            lock_rotation_deployments([target.account.deployment_id])
             account = ManagedDeploymentAccount.objects.select_for_update().get(pk=target.account_id)
             require_grant(request.user, account.deployment_id, "request")
             existing = BulkRotationRequest.objects.filter(requester=request.user, idempotency_key=key).first()
@@ -838,48 +901,100 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, methods=["post"], url_path=r"bulk-rotation-password/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     @sensitive_variables()
-    @transaction.atomic
     def bulk_rotation_password(self, request, target_id=None):
-        from apps.projects.vault import decrypt
+        from .password_vault import (
+            shared_vault_record,
+            reveal_operation_password,
+            verify_live_vault_identity,
+            require_vault_connector_snapshot,
+        )
+        from .rotation_concurrency import lock_rotation_deployments
 
         lookup = serializers.UUIDField().run_validation(target_id)
         serializer = PasswordConfirmation(data=request.data)
         serializer.is_valid(raise_exception=True)
-        confirm_password(request.user, serializer.validated_data["current_password"])
+
+        user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
         target = get_object_or_404(
-            BulkRotationTarget.objects.select_related("account__deployment"), pk=lookup,
-            operation__requester=request.user, state=BulkRotationTarget.State.CHANGED,
+            BulkRotationTarget.objects.select_related("account__deployment"),
+            pk=lookup,
+            operation__requester=user,
+            state=BulkRotationTarget.State.CHANGED,
         )
-        account = ManagedDeploymentAccount.objects.select_for_update().get(pk=target.account_id)
-        deployment = account.deployment
-        require_grant(request.user, deployment.pk, "request")
-        if (
-            deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin
-            or not DeploymentAccountDiscoveryState.objects.filter(
-                deployment=deployment, environment_url=target.origin, installation_id=target.installation,
-            ).exists()
-            or DeploymentConnectorCredentials.objects.filter(deployment=deployment, encrypted_credentials="").exists()
-        ):
-            raise PermissionDenied("The deployment connection has changed or is unavailable.")
-        created_at = target.operation.created_at
-        newer_bulk = BulkRotationTarget.objects.filter(
-            account=account, operation__created_at__gt=created_at,
-            state__in=["queued", "checking", "needs_review", "password_changed"],
-        ).exists()
-        newer_individual = AdminResetDispatch.objects.filter(
-            request__account=account, request__created_at__gt=created_at,
-            remote_status__in=["scheduled", "direct_pending", "queued", "processing", "receipt_pending",
-                               "needs_review", "link_sent", "password_changed"],
-        ).exists()
-        if newer_bulk or newer_individual:
-            raise ValidationError("A newer password change exists. Open the latest result for this deployment.")
-        password = decrypt(target.encrypted_password)
-        AuditLog.objects.create(
-            actor=request.user, action=AuditLog.Action.UPDATE, model_label="systems.BulkRotationTarget",
-            object_id=str(target.pk), object_repr="Bulk rotation password retrieved",
-            changes={"operation_id": str(target.operation_id), "deployment_id": deployment.pk},
+
+        confirm_password(user, serializer.validated_data["current_password"])
+
+        with transaction.atomic():
+            require_grant(user, target.account.deployment_id, "request")
+
+        account = target.account
+        source, latest, _ = shared_vault_record(account)
+
+        if source != "shared-bulk" or latest.pk != target.pk:
+            raise ValidationError("A newer password operation exists.")
+
+        connector_snapshot = verify_live_vault_identity(
+            account.deployment,
+            "codverts@gmail.com",
+            target.remote_id,
         )
-        return Response({"password": password})
+
+        with transaction.atomic():
+            lock_rotation_deployments([account.deployment_id])
+            require_vault_connector_snapshot(
+                account.deployment_id, connector_snapshot,
+            )
+
+            user = get_object_or_404(
+                get_user_model().objects.filter(is_active=True),
+                pk=user.pk,
+            )
+
+            current = ManagedDeploymentAccount.objects.select_for_update().get(
+                pk=account.pk,
+            )
+
+            require_grant(user, current.deployment_id, "request")
+
+            if (
+                current.remote_id != account.remote_id
+                or current.deployment_id != account.deployment_id
+            ):
+                raise ValidationError("The administrator identity has changed.")
+
+            source, latest, _ = shared_vault_record(current)
+
+            if (
+                source != "shared-bulk"
+                or latest.pk != target.pk
+                or latest.remote_id != target.remote_id
+                or latest.installation != target.installation
+                or latest.origin != target.origin
+            ):
+                raise ValidationError("The password record has changed.")
+
+            password = reveal_operation_password(source, latest)
+
+            AuditLog.objects.create(
+                actor=user,
+                action=AuditLog.Action.UPDATE,
+                model_label="systems.BulkRotationTarget",
+                object_id=str(latest.pk),
+                object_repr="Bulk rotation password retrieved",
+                changes={
+                    "operation_id": str(latest.operation_id),
+                    "deployment_id": current.deployment_id,
+                },
+            )
+
+        response = Response({"password": password})
+        response["Cache-Control"] = "no-store"
+        return response
+
 
     @action(detail=True, url_path="connection-summary")
     @sensitive_variables()
@@ -1103,6 +1218,55 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
             **result,
         })
 
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="lookup-alternative-account",
+        throttle_classes=[
+            *api_settings.DEFAULT_THROTTLE_CLASSES,
+            AccountEmailLookupThrottle,
+        ],
+    )
+    @sensitive_variables()
+    def lookup_alternative_account(self, request, pk=None):
+        from .account_email_lookup import lookup_deployment_account
+
+        deployment = get_object_or_404(
+            operator_deployments(request.user).filter(
+                can_request=True,
+            ),
+            pk=pk,
+        )
+
+        serializer = AccountEmailLookupSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        result = lookup_deployment_account(
+            deployment,
+            serializer.validated_data["email"],
+            alternative=True,
+        )
+
+        current_user = get_user_model().objects.filter(
+            pk=request.user.pk,
+            is_active=True,
+        ).first()
+
+        if current_user is None:
+            raise PermissionDenied("Account access is unavailable.")
+
+        get_object_or_404(
+            operator_deployments(current_user).filter(
+                can_request=True,
+            ),
+            pk=deployment.pk,
+        )
+
+        return Response({
+            "deployment_id": deployment.pk,
+            **result,
+        })
+
     @action(detail=True, methods=["post"], url_path="refresh-connection")
     @sensitive_variables()
     def refresh_connection(self, request, pk=None):
@@ -1159,6 +1323,646 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "reset_configured": reset_configured,
             },
         ).data)
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="rotation-recovery",
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    def rotation_recovery(self, request):
+        from .account_management_models import AlternativeRotationTarget
+
+        key = serializers.UUIDField().run_validation(
+            request.query_params.get("key"),
+        )
+        mode = serializers.ChoiceField(choices=[
+            "shared-bulk",
+            "alternative-bulk",
+            "alternative-individual",
+        ]).run_validation(request.query_params.get("mode"))
+
+        user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        allowed = operator_deployments(user).filter(
+            can_request=True,
+        ).values("pk")
+
+        if mode == "alternative-individual":
+            matches = list(
+                AlternativeRotationTarget.objects.filter(
+                    requester=user,
+                    idempotency_key=key,
+                    bulk_operation__isnull=True,
+                    deployment_id__in=allowed,
+                ).values_list("pk", flat=True)[:2]
+            )
+            if len(matches) != 1:
+                return Response({"status": "unresolved"})
+
+            operation_id = matches[0]
+        else:
+            operations = BulkRotationRequest.objects.filter(
+                requester=user,
+                idempotency_key=key,
+            )
+
+            if mode == "alternative-bulk":
+                operations = operations.filter(
+                    alternative_jobs__deployment_id__in=allowed,
+                )
+            else:
+                operations = operations.filter(
+                    alternative_jobs__isnull=True,
+                    jobs__account__deployment_id__in=allowed,
+                )
+
+            operation_id = operations.values_list(
+                "pk", flat=True,
+            ).distinct().first()
+
+            if operation_id is None:
+                return Response({"status": "unresolved"})
+
+        return Response({
+            "status": "found",
+            "id": operation_id,
+            "mode": mode,
+        })
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="password-vault",
+    )
+    @method_decorator(never_cache)
+    def password_vault(self, request):
+        from .account_management_models import AlternativeRotationTarget
+        from .password_vault import (
+            shared_vault_record,
+            alternative_vault_record,
+        )
+
+        user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        if not has_full_account_access(user):
+            raise PermissionDenied("Password vault access is restricted.")
+
+        accounts = ManagedDeploymentAccount.objects.filter(
+            is_rotation_account=True,
+            enabled=True,
+            protected=False,
+            eligible_admin=True,
+        ).select_related(
+            "deployment__project",
+            "deployment__system",
+            "deployment__client",
+        ).order_by("deployment_id", "pk")
+
+        records = []
+
+        for account in accounts:
+            try:
+                source, operation, changed_at = shared_vault_record(account)
+            except ValidationError:
+                continue
+
+            deployment = account.deployment
+            records.append({
+                "account": account.pk,
+                "deployment": deployment.pk,
+                "name": (
+                    deployment.project
+                    or deployment.system
+                    or deployment.client
+                ).name,
+                "administrator": "codverts@gmail.com",
+                "origin": deployment.environment_url,
+                "source": source,
+                "operation_id": str(
+                    operation.request_id
+                    if source == "shared-individual"
+                    else operation.pk
+                ),
+                "changed_at": changed_at,
+            })
+
+        alternatives = AlternativeRotationTarget.objects.filter(
+            state="password_changed",
+        ).exclude(encrypted_password="").select_related(
+            "deployment__project",
+            "deployment__system",
+            "deployment__client",
+        ).order_by("-created_at", "-pk")
+
+        for operation in alternatives:
+            try:
+                alternative_vault_record(operation)
+            except ValidationError:
+                continue
+
+            deployment = operation.deployment
+
+            records.append({
+                "account": None,
+                "deployment": deployment.pk,
+                "name": (
+                    deployment.project
+                    or deployment.system
+                    or deployment.client
+                ).name,
+                "administrator": operation.administrator_email,
+                "origin": deployment.environment_url,
+                "source": "alternative",
+                "operation_id": str(operation.pk),
+                "changed_at": operation.completed_at or operation.created_at,
+            })
+
+        records.sort(key=lambda record: (
+            record["name"].lower(),
+            record["administrator"].lower(),
+        ))
+
+        return Response({"results": records})
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="password-vault/reveal",
+        parser_classes=[JSONParser],
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def reveal_vault_password(self, request):
+        from .account_management_models import AlternativeRotationTarget
+        from .password_vault import (
+            shared_vault_record,
+            alternative_vault_record,
+            reveal_operation_password,
+            verify_live_vault_identity,
+            require_vault_connector_snapshot,
+        )
+        from .rotation_concurrency import lock_rotation_deployments
+
+        class RevealPasswordSerializer(PasswordConfirmation):
+            account = serializers.IntegerField(
+                min_value=1, required=False, allow_null=True,
+            )
+            operation_id = serializers.UUIDField()
+            source = serializers.ChoiceField(
+                choices=["shared-individual", "shared-bulk", "alternative"],
+            )
+
+            def validate(self, values):
+                if values["source"] != "alternative" and not values.get("account"):
+                    raise serializers.ValidationError("An account is required.")
+                return values
+
+        serializer = RevealPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+
+        user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        if not has_full_account_access(user):
+            raise PermissionDenied("Password vault access is restricted.")
+
+        confirm_password(user, values["current_password"])
+
+        if values["source"] == "alternative":
+            visible = get_object_or_404(
+                AlternativeRotationTarget,
+                pk=values["operation_id"],
+            )
+
+            alternative_vault_record(visible)
+            connector_snapshot = verify_live_vault_identity(
+                visible.deployment,
+                visible.administrator_email,
+                visible.remote_id,
+                alternative=True,
+            )
+
+            with transaction.atomic():
+                lock_rotation_deployments([visible.deployment_id])
+                require_vault_connector_snapshot(
+                    visible.deployment_id, connector_snapshot,
+                )
+
+                user = get_object_or_404(
+                    get_user_model().objects.filter(is_active=True),
+                    pk=user.pk,
+                )
+
+                if not has_full_account_access(user):
+                    raise PermissionDenied("Password vault access is restricted.")
+
+                operation = AlternativeRotationTarget.objects.select_for_update().get(
+                    pk=visible.pk,
+                )
+
+                alternative_vault_record(operation)
+
+                if (
+                    operation.deployment_id != visible.deployment_id
+                    or operation.remote_id != visible.remote_id
+                    or operation.administrator_email != visible.administrator_email
+                    or operation.installation_id != visible.installation_id
+                    or operation.environment_url != visible.environment_url
+                ):
+                    raise ValidationError("The administrator identity has changed.")
+
+                password = reveal_operation_password("alternative", operation)
+
+                AuditLog.objects.create(
+                    actor=user,
+                    action=AuditLog.Action.UPDATE,
+                    model_label="systems.AlternativeRotationTarget",
+                    object_id=str(operation.pk),
+                    object_repr="Administrator vault password retrieved",
+                    changes={
+                        "deployment_id": operation.deployment_id,
+                        "operation_id": str(operation.pk),
+                        "source": "alternative",
+                    },
+                )
+
+            response = Response({"password": password})
+            response["Cache-Control"] = "no-store"
+            return response
+
+        visible = get_object_or_404(
+            ManagedDeploymentAccount,
+            pk=values["account"],
+        )
+
+        source, candidate, _ = shared_vault_record(visible)
+
+        candidate_id = (
+            candidate.request_id
+            if source == "shared-individual"
+            else candidate.pk
+        )
+
+        if (
+            source != values["source"]
+            or str(candidate_id) != str(values["operation_id"])
+        ):
+            raise ValidationError(
+                "The password record has changed. Refresh the vault."
+            )
+
+        connector_snapshot = verify_live_vault_identity(
+            visible.deployment,
+            "codverts@gmail.com",
+            visible.remote_id,
+        )
+
+        with transaction.atomic():
+            lock_rotation_deployments([visible.deployment_id])
+            require_vault_connector_snapshot(
+                visible.deployment_id, connector_snapshot,
+            )
+
+            user = get_object_or_404(
+                get_user_model().objects.filter(is_active=True),
+                pk=user.pk,
+            )
+
+            if not has_full_account_access(user):
+                raise PermissionDenied("Password vault access is restricted.")
+
+            account = ManagedDeploymentAccount.objects.select_for_update().get(
+                pk=visible.pk,
+            )
+
+            if (
+                account.remote_id != visible.remote_id
+                or account.deployment_id != visible.deployment_id
+            ):
+                raise ValidationError("The administrator identity has changed.")
+
+            source, operation, changed_at = shared_vault_record(account)
+
+            if (
+                source != values["source"]
+                or str(
+                    operation.request_id
+                    if source == "shared-individual"
+                    else operation.pk
+                ) != str(values["operation_id"])
+            ):
+                raise ValidationError(
+                    "The password record has changed. Refresh the vault.",
+                )
+
+            password = reveal_operation_password(source, operation)
+
+            AuditLog.objects.create(
+                actor=user,
+                action=AuditLog.Action.UPDATE,
+                model_label="systems.ManagedDeploymentAccount",
+                object_id=str(account.pk),
+                object_repr="Administrator vault password retrieved",
+                changes={
+                    "deployment_id": account.deployment_id,
+                    "operation_id": str(values["operation_id"]),
+                    "source": source,
+                },
+            )
+
+        response = Response({"password": password})
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+    @staticmethod
+    def alternative_rotation_result(target):
+        return {
+            "id": target.pk,
+            "deployment": target.deployment_id,
+            "email": target.administrator_email,
+            "state": target.state,
+            "reason": target.reason,
+            "created_at": target.created_at,
+            "submitted_at": target.submitted_at,
+            "completed_at": target.completed_at,
+            "checked_at": target.checked_at,
+        }
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="alternative-rotation",
+        parser_classes=[JSONParser],
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def alternative_rotation(self, request, pk=None):
+        from .alternative_rotation import create_alternative_rotation
+
+        deployment = get_object_or_404(
+            operator_deployments(request.user).filter(can_request=True),
+            pk=pk,
+        )
+
+        serializer = CreateAlternativeRotationRequest(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+
+        target, created = create_alternative_rotation(
+            requester=request.user,
+            deployment_id=deployment.pk,
+            email=values["email"],
+            password=values["new_password"],
+            reason=values["reason"],
+            idempotency_key=values["idempotency_key"],
+            current_password=values["current_password"],
+        )
+
+        response = Response(
+            self.alternative_rotation_result(target),
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(detail=False, url_path="alternative-rotation-requests")
+    def alternative_rotation_requests(self, request):
+        from .account_management_models import AlternativeRotationTarget
+
+        targets = AlternativeRotationTarget.objects.filter(
+            requester=request.user,
+            deployment_id__in=operator_deployments(request.user).filter(
+                can_request=True,
+            ).values("pk"),
+            bulk_operation__isnull=True,
+        ).order_by("-created_at", "-pk")
+
+        page = self.paginate_queryset(targets)
+
+        response = self.get_paginated_response([
+            self.alternative_rotation_result(target)
+            for target in page
+        ])
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(
+        detail=False,
+        url_path=r"alternative-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+    )
+    def alternative_rotation_detail(self, request, operation_id=None):
+        from .account_management_models import AlternativeRotationTarget
+
+        target = get_object_or_404(
+            AlternativeRotationTarget.objects.filter(
+                requester=request.user,
+                bulk_operation__isnull=True,
+                deployment_id__in=operator_deployments(request.user).filter(
+                    can_request=True,
+                ).values("pk"),
+            ),
+            pk=operation_id,
+        )
+
+        response = Response(self.alternative_rotation_result(target))
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path=r"alternative-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/check",
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    def check_alternative_rotation(self, request, operation_id=None):
+        from .account_management_models import AlternativeRotationTarget
+        from .alternative_rotation_worker import reconcile_uncertain_target
+
+        target = get_object_or_404(
+            AlternativeRotationTarget.objects.filter(
+                requester=request.user,
+                bulk_operation__isnull=True,
+                deployment_id__in=operator_deployments(request.user).filter(
+                    can_request=True,
+                ).values("pk"),
+            ),
+            pk=operation_id,
+        )
+
+        reconcile_uncertain_target(target)
+
+        current_user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        get_object_or_404(
+            operator_deployments(current_user).filter(can_request=True),
+            pk=target.deployment_id,
+        )
+
+        target.refresh_from_db()
+
+        response = Response(self.alternative_rotation_result(target))
+        response["Cache-Control"] = "no-store"
+        return response
+
+    @action(
+        detail=False,
+        methods=["get", "post"],
+        url_path="alternative-bulk-rotation-requests",
+        parser_classes=[JSONParser],
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def alternative_bulk_rotation_requests(self, request):
+        from .alternative_bulk_rotation import create_alternative_bulk_rotation
+
+        if request.method == "GET":
+            allowed = operator_deployments(request.user).filter(
+                can_request=True,
+            ).values("pk")
+
+            operations = BulkRotationRequest.objects.filter(
+                requester=request.user,
+                alternative_jobs__deployment_id__in=allowed,
+            ).distinct().order_by("-created_at", "-pk")
+
+            page = self.paginate_queryset(operations)
+
+            return self.get_paginated_response([
+                {
+                    "id": operation.pk,
+                    "reason": operation.reason,
+                    "created_at": operation.created_at,
+                }
+                for operation in page
+            ])
+
+        serializer = CreateAlternativeBulkRotationRequest(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        operation, created = create_alternative_bulk_rotation(
+            requester=request.user,
+            **serializer.validated_data,
+        )
+
+        return Response(
+            {
+                "id": operation.pk,
+                "target_count": len(operation.targets),
+                "requires_approval": False,
+            },
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    @action(
+        detail=False,
+        url_path=r"alternative-bulk-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
+    )
+    @method_decorator(never_cache)
+    def alternative_bulk_rotation_detail(self, request, operation_id=None):
+        allowed = operator_deployments(request.user).filter(
+            can_request=True,
+        ).values("pk")
+
+        operation = get_object_or_404(
+            BulkRotationRequest.objects.filter(
+                requester=request.user,
+                alternative_jobs__deployment_id__in=allowed,
+            ).distinct(),
+            pk=operation_id,
+        )
+
+        jobs = operation.alternative_jobs.filter(
+            deployment_id__in=allowed,
+        ).select_related(
+            "deployment__project",
+            "deployment__system",
+            "deployment__client",
+        ).order_by("deployment_id")
+
+        return Response({
+            "id": operation.pk,
+            "reason": operation.reason,
+            "created_at": operation.created_at,
+            "results": [
+                {
+                    **self.alternative_rotation_result(job),
+                    "origin": job.environment_url,
+                    "name": (
+                        job.deployment.project
+                        or job.deployment.system
+                        or job.deployment.client
+                    ).name,
+                }
+                for job in jobs
+            ],
+        })
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path=r"alternative-bulk-rotation-result/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/check",
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def check_alternative_bulk_rotation_result(self, request, target_id=None):
+        from .account_management_models import AlternativeRotationTarget
+        from .alternative_rotation_worker import reconcile_uncertain_target
+
+        serializer = PasswordConfirmation(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        confirm_password(
+            request.user,
+            serializer.validated_data["current_password"],
+        )
+
+        allowed = operator_deployments(request.user).filter(
+            can_request=True,
+        ).values("pk")
+
+        target = get_object_or_404(
+            AlternativeRotationTarget,
+            pk=target_id,
+            requester=request.user,
+            bulk_operation__isnull=False,
+            deployment_id__in=allowed,
+        )
+
+        reconcile_uncertain_target(target)
+
+        current_user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        get_object_or_404(
+            operator_deployments(current_user).filter(can_request=True),
+            pk=target.deployment_id,
+        )
+
+        target.refresh_from_db()
+
+        return Response(self.alternative_rotation_result(target))
 
     @action(detail=True, methods=["post"], url_path="staff-access")
     @sensitive_variables("request", "serializer", "values")

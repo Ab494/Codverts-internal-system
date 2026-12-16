@@ -5,6 +5,10 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.db.models import Q
 
+from codverts_connector.alternative_policy import (
+    validate_alternative_rotation_accounts,
+)
+
 
 PRIVILEGED_FLAGS = (
     "is_staff",
@@ -74,6 +78,16 @@ class MurifeAccountAdapter:
 
         self.email_lookup_user_ids = frozenset(lookup_ids)
 
+        self.alternative_rotation_policy = (
+            validate_alternative_rotation_accounts(
+                config.get("alternative_rotation_accounts", []),
+                protected_ids=self.protected_ids,
+                rotation_user_id=self.rotation_user_id,
+                lookup_ids=self.email_lookup_user_ids,
+                discovery_only=self.discovery_only,
+            )
+        )
+
     def accounts(self):
         users = get_user_model().objects.filter(company_id=self.company_id)
         if self.discovery_only:
@@ -92,6 +106,34 @@ class MurifeAccountAdapter:
         return get_user_model().objects.filter(
             company_id=self.company_id,
             pk__in=sorted(allowed_ids),
+        )
+
+    def alternative_identity_accounts(self):
+        return get_user_model().objects.filter(
+            company_id=self.company_id,
+        )
+
+    def alternative_rotation_accounts(self):
+        return get_user_model().objects.filter(
+            company_id=self.company_id,
+            pk__in=sorted(self.alternative_rotation_policy),
+            is_active=True,
+            is_staff=True,
+        )
+
+    def is_alternative_rotation_account(self, user):
+        expected_email = self.alternative_rotation_policy.get(user.pk)
+
+        return (
+            not self.discovery_only
+            and expected_email is not None
+            and user.pk not in self.protected_ids
+            and user.pk != self.rotation_user_id
+            and user.company_id == self.company_id
+            and user.is_active
+            and user.is_staff
+            and isinstance(user.email, str)
+            and user.email.lower() == expected_email
         )
 
     def reset_admins(self):

@@ -83,6 +83,7 @@ class DeploymentConnectorCredentials(models.Model):
 
 class AdminResetDispatch(models.Model):
     request = models.OneToOneField(AdminResetRequest, on_delete=models.PROTECT, related_name="dispatch")
+    encrypted_password = models.TextField(blank=True, default="", editable=False)
     installation_id = models.CharField(max_length=80)
     environment_url = models.URLField()
     remote_id = models.CharField(max_length=255)
@@ -137,6 +138,7 @@ class BulkRotationTarget(models.Model):
     account = models.ForeignKey(ManagedDeploymentAccount, on_delete=models.PROTECT)
     origin = models.URLField()
     installation = models.CharField(max_length=80)
+    remote_id = models.CharField(max_length=255, blank=True, default="", editable=False)
     encrypted_password = models.TextField(editable=False)
     state = models.CharField(max_length=24, choices=State.choices, default=State.QUEUED)
     next_attempt_at = models.DateTimeField(null=True, db_index=True)
@@ -204,3 +206,135 @@ class ManagedAdministratorEmail(models.Model):
 
     def __str__(self):
         return self.email
+
+
+class AlternativeRotationTarget(models.Model):
+    class State(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        CHECKING = "checking", "Checking result"
+        CHANGED = "password_changed", "Password changed"
+        FAILED = "failed", "Failed"
+        UNAVAILABLE = "unavailable", "Unavailable"
+        UNCERTAIN = "needs_review", "Needs review"
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+
+    deployment = models.ForeignKey(
+        "systems.Deployment",
+        on_delete=models.PROTECT,
+    )
+
+    requester = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="+",
+    )
+
+    bulk_operation = models.ForeignKey(
+        BulkRotationRequest,
+        on_delete=models.PROTECT,
+        related_name="alternative_jobs",
+        null=True,
+        blank=True,
+    )
+
+    idempotency_key = models.UUIDField(editable=False)
+
+    installation_id = models.CharField(
+        max_length=80,
+        editable=False,
+    )
+
+    environment_url = models.URLField(editable=False)
+
+    remote_id = models.CharField(
+        max_length=255,
+        editable=False,
+    )
+
+    administrator_email = models.EmailField(
+        max_length=254,
+        editable=False,
+    )
+
+    encrypted_password = models.TextField(editable=False)
+
+    reason = models.CharField(max_length=500)
+
+    authorized_at = models.DateTimeField(editable=False)
+
+    state = models.CharField(
+        max_length=24,
+        choices=State.choices,
+        default=State.QUEUED,
+    )
+
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    checked_at = models.DateTimeField(null=True, blank=True)
+
+    next_attempt_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+    )
+
+    lease_token = models.UUIDField(null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    ~models.Q(installation_id="")
+                    & ~models.Q(environment_url="")
+                    & ~models.Q(remote_id="")
+                    & ~models.Q(administrator_email="")
+                ),
+                name="systems_alt_identity_required",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(
+                    administrator_email__iexact="codverts@gmail.com",
+                ),
+                name="systems_alt_excludes_shared_admin",
+            ),
+            models.UniqueConstraint(
+                fields=[
+                    "requester",
+                    "idempotency_key",
+                    "deployment",
+                ],
+                name="systems_unique_alt_rotation_key",
+            ),
+            models.UniqueConstraint(
+                fields=["deployment", "remote_id"],
+                condition=models.Q(
+                    state__in=[
+                        "queued",
+                        "checking",
+                        "needs_review",
+                    ],
+                ),
+                name="systems_unique_active_alt_target",
+            ),
+            models.UniqueConstraint(
+                models.F("deployment"),
+                models.functions.Lower("administrator_email"),
+                condition=models.Q(
+                    state__in=[
+                        "queued",
+                        "checking",
+                        "needs_review",
+                    ],
+                ),
+                name="systems_unique_active_alt_email",
+            ),
+        ]

@@ -10,7 +10,7 @@ from .models import Deployment
 
 
 @sensitive_variables()
-def lookup_deployment_account(deployment, email):
+def lookup_deployment_account(deployment, email, *, alternative=False):
     if deployment.status != Deployment.Status.ACTIVE:
         return {"status": "unavailable"}
 
@@ -31,6 +31,26 @@ def lookup_deployment_account(deployment, email):
         if saved is None:
             return {"status": "not_configured"}
 
+        if alternative:
+            if not saved.get("reset_key_id") or not saved.get("reset_secret"):
+                return {"status": "not_configured"}
+
+            if (
+                saved["reset_key_id"] == saved["key_id"]
+                or saved["reset_secret"] == saved["secret"]
+            ):
+                return {"status": "unavailable"}
+
+            # Validate the saved write credential format without
+            # transmitting it or performing a password operation.
+            DiscoveryClient(
+                deployment.environment_url,
+                saved["mount"],
+                saved["installation"],
+                saved["reset_key_id"],
+                saved["reset_secret"],
+            )
+
         connector = DiscoveryClient(
             deployment.environment_url,
             saved["mount"],
@@ -39,7 +59,11 @@ def lookup_deployment_account(deployment, email):
             saved["secret"],
         )
 
-        result = connector.lookup_account(email)
+        result = (
+            connector.lookup_alternative_account(email)
+            if alternative
+            else connector.lookup_account(email)
+        )
 
     except (DiscoveryError, KeyError, TypeError, ValueError):
         return {"status": "unavailable"}

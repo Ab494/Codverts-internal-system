@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import {
   lookupDeploymentAccount,
+  lookupAlternativeAccount,
   type AccountLookupStatus,
   type DeploymentAccess,
 } from "@/lib/account-management-api";
@@ -61,6 +62,7 @@ export function useAccountVerification(
   scope: string,
   email: string,
   enabled: boolean,
+  alternative = false,
 ) {
   const [results, setResults] = useState<
     Record<number, VerificationEntry>
@@ -95,7 +97,7 @@ export function useAccountVerification(
       controller.current?.abort();
       controller.current = null;
     };
-  }, [scope, enabled]);
+  }, [scope, enabled, alternative]);
 
   function clear() {
     controller.current?.abort();
@@ -168,7 +170,11 @@ export function useAccountVerification(
         update(deployment, "checking");
 
         try {
-          const result = await lookupDeploymentAccount(
+          const lookup = alternative
+            ? lookupAlternativeAccount
+            : lookupDeploymentAccount;
+
+          const result = await lookup(
             deployment.id,
             email,
             request.signal,

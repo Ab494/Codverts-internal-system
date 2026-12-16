@@ -53,6 +53,31 @@ def validate_configuration():
                 if not callable(getattr(adapter, method, None)):
                     errors.append(f"Account adapter is missing {method}().")
 
+            if config.get("enable_alternative_password_reset") is True:
+                if config.get("enable_direct_password_reset") is not True:
+                    errors.append(
+                        "Alternative rotation requires direct password reset."
+                    )
+
+                if getattr(adapter, "discovery_only", True):
+                    errors.append(
+                        "Discovery-only adapters cannot enable alternative rotation."
+                    )
+
+                if not getattr(adapter, "alternative_rotation_policy", {}):
+                    errors.append(
+                        "Alternative rotation requires explicitly authorized accounts."
+                    )
+
+                for method in (
+                    "alternative_identity_accounts",
+                    "is_alternative_rotation_account",
+                ):
+                    if not callable(getattr(adapter, method, None)):
+                        errors.append(
+                            f"Alternative rotation requires {method}()."
+                        )
+
             if config.get("enable_direct_password_reset") is True:
                 for method in ("reset_admins", "is_rotation_account"):
                     if not callable(getattr(adapter, method, None)):

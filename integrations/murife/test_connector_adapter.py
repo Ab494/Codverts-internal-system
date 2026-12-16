@@ -159,3 +159,157 @@ class MurifeAdapterTests(SimpleTestCase):
                 email__iexact="codverts@gmail.com",
                 is_superuser=True,
             )
+
+
+@override_settings(
+    CODVERTS_MURIFE_ACCOUNTS={
+        "company_id": 42,
+        "protected_user_ids": [7],
+        "rotation_superuser_id": 8,
+        "email_lookup_user_ids": [10, 11],
+        "alternative_rotation_accounts": [
+            {"user_id": 10, "email": "admin@example.test"},
+        ],
+    },
+    CODVERTS_CONNECTOR={},
+)
+class MurifeAlternativeRotationTests(SimpleTestCase):
+    def user(self, **changes):
+        values = {
+            "pk": 10,
+            "company_id": 42,
+            "email": "admin@example.test",
+            "is_active": True,
+            "is_staff": True,
+            "is_superuser": True,
+        }
+        values.update(changes)
+        return SimpleNamespace(**values)
+
+    def test_explicitly_authorized_account(self):
+        adapter = MurifeAccountAdapter()
+
+        self.assertTrue(
+            adapter.is_alternative_rotation_account(self.user())
+        )
+
+    def test_case_insensitive_email(self):
+        adapter = MurifeAccountAdapter()
+
+        self.assertTrue(
+            adapter.is_alternative_rotation_account(
+                self.user(email="Admin@Example.test")
+            )
+        )
+
+    def test_unauthorized_accounts(self):
+        adapter = MurifeAccountAdapter()
+
+        for changes in (
+            {"pk": 7},
+            {"pk": 8},
+            {"pk": 11},
+            {"pk": 99},
+            {"company_id": 43},
+            {"email": "other@example.test"},
+            {"email": None},
+            {"is_active": False},
+            {"is_staff": False},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(
+                    adapter.is_alternative_rotation_account(
+                        self.user(**changes)
+                    )
+                )
+
+    def test_alternative_rotation_queryset_is_scoped(self):
+        adapter = MurifeAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.alternative_rotation_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=42,
+                pk__in=[10],
+                is_active=True,
+                is_staff=True,
+            )
+
+    def test_existing_protection_remains_unchanged(self):
+        adapter = MurifeAccountAdapter()
+
+        self.assertTrue(adapter.is_protected(self.user()))
+        self.assertFalse(adapter.is_rotation_account(self.user()))
+
+    def test_existing_reset_scope_remains_unchanged(self):
+        adapter = MurifeAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.reset_admins()
+
+            staff = model.return_value.objects.filter.return_value
+
+            staff.filter.assert_called_once_with(
+                pk=8,
+                email__iexact="codverts@gmail.com",
+                is_superuser=True,
+            )
+
+    def test_default_policy_denies_alternative_rotation(self):
+        with override_settings(
+            CODVERTS_MURIFE_ACCOUNTS={
+                "company_id": 42,
+                "protected_user_ids": [7],
+                "rotation_superuser_id": 8,
+                "email_lookup_user_ids": [10],
+            }
+        ):
+            adapter = MurifeAccountAdapter()
+
+            self.assertEqual(adapter.alternative_rotation_policy, {})
+            self.assertFalse(
+                adapter.is_alternative_rotation_account(self.user())
+            )
+
+    def test_protected_account_configuration_rejected(self):
+        with override_settings(
+            CODVERTS_MURIFE_ACCOUNTS={
+                "company_id": 42,
+                "protected_user_ids": [7],
+                "rotation_superuser_id": 8,
+                "email_lookup_user_ids": [7],
+                "alternative_rotation_accounts": [
+                    {"user_id": 7, "email": "admin@example.test"},
+                ],
+            }
+        ):
+            with self.assertRaises(ImproperlyConfigured):
+                MurifeAccountAdapter()
+
+    def test_discovery_only_configuration_rejected(self):
+        with override_settings(
+            CODVERTS_MURIFE_ACCOUNTS={
+                "company_id": 42,
+                "protected_user_ids": [7],
+                "rotation_superuser_id": 8,
+                "discovery_only": True,
+                "email_lookup_user_ids": [10],
+                "alternative_rotation_accounts": [
+                    {"user_id": 10, "email": "admin@example.test"},
+                ],
+            }
+        ):
+            with self.assertRaises(ImproperlyConfigured):
+                MurifeAccountAdapter()
+
+
+    def test_identity_scope_includes_all_company_accounts(self):
+        adapter = MurifeAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.alternative_identity_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=42,
+            )

@@ -236,3 +236,146 @@ class SafgoAdapterTests(SimpleTestCase):
             accounts.return_value.filter.assert_called_once_with(
                 is_active=True,
             )
+
+
+@override_settings(
+    CODVERTS_SAFGO_ACCOUNTS={
+        "company_id": 1,
+        "rotation_superuser_id": 3,
+        "discovery_only": False,
+        "protected_user_ids": [4],
+        "email_lookup_user_ids": [5, 6],
+        "alternative_rotation_accounts": [
+            {"user_id": 5, "email": "admin@example.test"},
+        ],
+    },
+    CODVERTS_CONNECTOR={},
+)
+class SafgoAlternativeRotationTests(SimpleTestCase):
+    def user(self, **changes):
+        values = {
+            "pk": 5,
+            "company_id": 1,
+            "email": "admin@example.test",
+            "is_active": True,
+            "is_staff": True,
+            "is_superuser": True,
+        }
+        values.update(changes)
+        return SimpleNamespace(**values)
+
+    def test_authorized_account(self):
+        adapter = SafgoAccountAdapter()
+
+        self.assertTrue(
+            adapter.is_alternative_rotation_account(self.user())
+        )
+
+        self.assertTrue(
+            adapter.is_alternative_rotation_account(
+                self.user(email="Admin@Example.test")
+            )
+        )
+
+    def test_unauthorized_accounts(self):
+        adapter = SafgoAccountAdapter()
+
+        for changes in (
+            {"pk": 3},
+            {"pk": 4},
+            {"pk": 6},
+            {"pk": 99},
+            {"company_id": 2},
+            {"email": "other@example.test"},
+            {"email": None},
+            {"is_active": False},
+            {"is_staff": False},
+            {"is_superuser": False},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(
+                    adapter.is_alternative_rotation_account(
+                        self.user(**changes)
+                    )
+                )
+
+    def test_queryset_is_scoped(self):
+        adapter = SafgoAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.alternative_rotation_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=1,
+                pk__in=[5],
+                is_active=True,
+                is_staff=True,
+                is_superuser=True,
+            )
+
+    def test_legacy_protection_remains_unchanged(self):
+        adapter = SafgoAccountAdapter()
+
+        self.assertTrue(adapter.is_protected(self.user()))
+        self.assertFalse(adapter.is_rotation_account(self.user()))
+
+        with patch.object(adapter, "accounts") as accounts:
+            adapter.reset_admins()
+
+            accounts.return_value.filter.assert_called_once_with(
+                is_active=True,
+            )
+
+    def test_default_policy_denies_alternative_rotation(self):
+        with override_settings(
+            CODVERTS_SAFGO_ACCOUNTS={
+                "company_id": 1,
+                "rotation_superuser_id": 3,
+                "discovery_only": False,
+                "email_lookup_user_ids": [5],
+            }
+        ):
+            adapter = SafgoAccountAdapter()
+
+            self.assertFalse(
+                adapter.is_alternative_rotation_account(self.user())
+            )
+
+    def test_invalid_policy_configuration(self):
+        base = {
+            "company_id": 1,
+            "rotation_superuser_id": 3,
+            "discovery_only": False,
+            "protected_user_ids": [4],
+            "email_lookup_user_ids": [4, 5],
+            "alternative_rotation_accounts": [
+                {"user_id": 5, "email": "admin@example.test"},
+            ],
+        }
+
+        for changes in (
+            {"protected_user_ids": []},
+            {"protected_user_ids": [3]},
+            {"protected_user_ids": [5]},
+            {"protected_user_ids": [True]},
+            {"protected_user_ids": None},
+            {"discovery_only": True},
+            {"email_lookup_user_ids": []},
+        ):
+            with self.subTest(changes=changes):
+                with override_settings(
+                    CODVERTS_SAFGO_ACCOUNTS=base | changes
+                ):
+                    with self.assertRaises(ImproperlyConfigured):
+                        SafgoAccountAdapter()
+
+
+    def test_identity_scope_includes_all_company_accounts(self):
+        adapter = SafgoAccountAdapter()
+
+        with patch("connector_adapter.get_user_model") as model:
+            adapter.alternative_identity_accounts()
+
+            model.return_value.objects.filter.assert_called_once_with(
+                company_id=1,
+            )
