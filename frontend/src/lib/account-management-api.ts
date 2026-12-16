@@ -1,4 +1,22 @@
+import axios from "axios";
 import { apiClient } from "./api-client";
+
+const sensitiveClient = axios.create({
+  baseURL: process.env.NEXT_PUBLIC_API_BASE_URL,
+});
+
+sensitiveClient.interceptors.request.use((config) => {
+  const access = typeof window !== "undefined"
+    ? localStorage.getItem("access_token")
+    : null;
+
+  if (!access) {
+    throw new Error("Your session is unavailable. Sign in again.");
+  }
+
+  config.headers.Authorization = `Bearer ${access}`;
+  return config;
+});
 import type { PaginatedResponse } from "./types";
 
 export type DeploymentAccess = {
@@ -155,7 +173,7 @@ export async function fetchStaffAccessHistory(page: number, search: string, outc
 }
 
 export async function requestReset(account: number, reason: string, key: string, password: string, newPassword: string, rotationOnly = false) {
-  return (await apiClient.post<ResetRequest>("/admin-reset-requests/", {
+  return (await sensitiveClient.post<ResetRequest>("/admin-reset-requests/", {
     account, reason, idempotency_key: key, current_password: password, new_password: newPassword, rotation_only: rotationOnly,
   })).data;
 }
@@ -169,7 +187,7 @@ export async function changeStaffAccess(deployment: number, account: number, ope
 
 
 export async function saveBulkRotationRequest(deployments: number[], reason: string, currentPassword: string, key: string) {
-  return (await apiClient.post<{ id: string; target_count: number }>(
+  return (await sensitiveClient.post<{ id: string; target_count: number }>(
     "/account-management/bulk-rotation-requests/",
     { deployments, reason, current_password: currentPassword, idempotency_key: key },
   )).data;
@@ -191,7 +209,7 @@ export async function fetchBulkRotation(id: string, signal?: AbortSignal) {
 }
 
 export async function revealBulkPassword(id: string, currentPassword: string) {
-  return (await apiClient.post<{ password: string }>(`/account-management/bulk-rotation-password/${id}/`, {
+  return (await sensitiveClient.post<{ password: string }>(`/account-management/bulk-rotation-password/${id}/`, {
     current_password: currentPassword,
   })).data.password;
 }
@@ -321,4 +339,170 @@ export async function lookupDeploymentAccount(
     { email },
     { signal },
   )).data;
+}
+
+export type AlternativeRotationState =
+  | "queued"
+  | "checking"
+  | "password_changed"
+  | "failed"
+  | "unavailable"
+  | "needs_review";
+
+export type AlternativeRotationResult = {
+  id: string;
+  deployment: number;
+  email: string;
+  state: AlternativeRotationState;
+  reason: string;
+  created_at: string;
+  submitted_at: string | null;
+  completed_at: string | null;
+  checked_at: string | null;
+};
+
+export type AlternativeBulkRotationResult = {
+  id: string;
+  reason: string;
+  created_at: string;
+  results: (AlternativeRotationResult & {
+    origin: string;
+    name: string;
+  })[];
+};
+
+export async function lookupAlternativeAccount(
+  deployment: number,
+  email: string,
+  signal?: AbortSignal,
+) {
+  return (await apiClient.post<AccountLookupResult>(
+    `/account-management/${deployment}/lookup-alternative-account/`,
+    { email },
+    { signal },
+  )).data;
+}
+
+export async function requestAlternativeRotation(
+  deployment: number,
+  email: string,
+  newPassword: string,
+  reason: string,
+  currentPassword: string,
+  key: string,
+) {
+  return (await sensitiveClient.post<AlternativeRotationResult>(
+    `/account-management/${deployment}/alternative-rotation/`,
+    {
+      email,
+      new_password: newPassword,
+      reason,
+      current_password: currentPassword,
+      idempotency_key: key,
+    },
+  )).data;
+}
+
+export async function fetchAlternativeRotations(
+  page: number,
+  signal?: AbortSignal,
+) {
+  return (await apiClient.get<
+    PaginatedResponse<AlternativeRotationResult>
+  >(
+    "/account-management/alternative-rotation-requests/",
+    { params: { page }, signal },
+  )).data;
+}
+
+export async function fetchAlternativeRotation(
+  id: string,
+  signal?: AbortSignal,
+) {
+  return (await apiClient.get<AlternativeRotationResult>(
+    `/account-management/alternative-rotation-requests/${id}/`,
+    { signal },
+  )).data;
+}
+
+export async function checkAlternativeRotation(id: string) {
+  return (await sensitiveClient.post<AlternativeRotationResult>(
+    `/account-management/alternative-rotation-requests/${id}/check/`,
+    {},
+  )).data;
+}
+
+export async function saveAlternativeBulkRotation(
+  deployments: number[],
+  email: string,
+  reason: string,
+  currentPassword: string,
+  key: string,
+) {
+  return (await sensitiveClient.post<{
+    id: string;
+    target_count: number;
+    requires_approval: boolean;
+  }>(
+    "/account-management/alternative-bulk-rotation-requests/",
+    {
+      deployments,
+      email,
+      reason,
+      current_password: currentPassword,
+      idempotency_key: key,
+    },
+  )).data;
+}
+
+export async function fetchAlternativeBulkRotations(
+  page: number,
+  signal?: AbortSignal,
+) {
+  return (await apiClient.get<PaginatedResponse<{
+    id: string;
+    reason: string;
+    created_at: string;
+  }>>(
+    "/account-management/alternative-bulk-rotation-requests/",
+    { params: { page }, signal },
+  )).data;
+}
+
+export async function fetchAlternativeBulkRotation(
+  id: string,
+  signal?: AbortSignal,
+) {
+  return (await apiClient.get<AlternativeBulkRotationResult>(
+    `/account-management/alternative-bulk-rotation-requests/${id}/`,
+    { signal },
+  )).data;
+}
+
+export async function checkAlternativeBulkRotationResult(
+  id: string,
+  currentPassword: string,
+) {
+  return (await sensitiveClient.post<AlternativeRotationResult>(
+    `/account-management/alternative-bulk-rotation-result/${id}/check/`,
+    { current_password: currentPassword },
+  )).data;
+}
+
+export async function recoverRotation(
+  key: string,
+  mode: "shared-bulk" | "alternative-bulk" | "alternative-individual",
+  signal?: AbortSignal,
+) {
+  return (await apiClient.get<
+    | { status: "unresolved" }
+    | {
+        status: "found";
+        id: string;
+        mode: "shared-bulk" | "alternative-bulk" | "alternative-individual";
+      }
+  >("/account-management/rotation-recovery/", {
+    params: { key, mode },
+    signal,
+  })).data;
 }

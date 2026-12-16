@@ -83,6 +83,7 @@ class DeploymentConnectorCredentials(models.Model):
 
 class AdminResetDispatch(models.Model):
     request = models.OneToOneField(AdminResetRequest, on_delete=models.PROTECT, related_name="dispatch")
+    encrypted_password = models.TextField(blank=True, default="", editable=False)
     installation_id = models.CharField(max_length=80)
     environment_url = models.URLField()
     remote_id = models.CharField(max_length=255)

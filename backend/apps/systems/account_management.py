@@ -307,6 +307,15 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
                 dispatch = enqueue_staging_reset(reset, account, direct_scope=direct_scope)
                 if password is not None and dispatch is None:
                     raise DirectResetUnavailable()
+
+                if password is not None and dispatch is not None:
+                    from .shared_rotation_secrets import encrypt_dispatch_password
+
+                    dispatch.encrypted_password = encrypt_dispatch_password(
+                        dispatch, password,
+                    )
+                    dispatch.save(update_fields=["encrypted_password"])
+
         if password is not None and dispatch is not None:
             apply_direct_reset(dispatch, client, password)
             reset.refresh_from_db()
@@ -891,7 +900,6 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, methods=["post"], url_path=r"bulk-rotation-password/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     @sensitive_variables()
-    @transaction.atomic
     def bulk_rotation_password(self, request, target_id=None):
         from apps.projects.vault import decrypt
 
@@ -899,40 +907,41 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         serializer = PasswordConfirmation(data=request.data)
         serializer.is_valid(raise_exception=True)
         confirm_password(request.user, serializer.validated_data["current_password"])
-        target = get_object_or_404(
-            BulkRotationTarget.objects.select_related("account__deployment"), pk=lookup,
-            operation__requester=request.user, state=BulkRotationTarget.State.CHANGED,
-        )
-        account = ManagedDeploymentAccount.objects.select_for_update().get(pk=target.account_id)
-        deployment = account.deployment
-        require_grant(request.user, deployment.pk, "request")
-        if (
-            deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin
-            or not DeploymentAccountDiscoveryState.objects.filter(
-                deployment=deployment, environment_url=target.origin, installation_id=target.installation,
+        with transaction.atomic():
+            target = get_object_or_404(
+                BulkRotationTarget.objects.select_related("account__deployment"), pk=lookup,
+                operation__requester=request.user, state=BulkRotationTarget.State.CHANGED,
+            )
+            account = ManagedDeploymentAccount.objects.select_for_update().get(pk=target.account_id)
+            deployment = account.deployment
+            require_grant(request.user, deployment.pk, "request")
+            if (
+                deployment.status != Deployment.Status.ACTIVE or deployment.environment_url != target.origin
+                or not DeploymentAccountDiscoveryState.objects.filter(
+                    deployment=deployment, environment_url=target.origin, installation_id=target.installation,
+                ).exists()
+                or DeploymentConnectorCredentials.objects.filter(deployment=deployment, encrypted_credentials="").exists()
+            ):
+                raise PermissionDenied("The deployment connection has changed or is unavailable.")
+            created_at = target.operation.created_at
+            newer_bulk = BulkRotationTarget.objects.filter(
+                account=account, operation__created_at__gt=created_at,
+                state__in=["queued", "checking", "needs_review", "password_changed"],
             ).exists()
-            or DeploymentConnectorCredentials.objects.filter(deployment=deployment, encrypted_credentials="").exists()
-        ):
-            raise PermissionDenied("The deployment connection has changed or is unavailable.")
-        created_at = target.operation.created_at
-        newer_bulk = BulkRotationTarget.objects.filter(
-            account=account, operation__created_at__gt=created_at,
-            state__in=["queued", "checking", "needs_review", "password_changed"],
-        ).exists()
-        newer_individual = AdminResetDispatch.objects.filter(
-            request__account=account, request__created_at__gt=created_at,
-            remote_status__in=["scheduled", "direct_pending", "queued", "processing", "receipt_pending",
-                               "needs_review", "link_sent", "password_changed"],
-        ).exists()
-        if newer_bulk or newer_individual:
-            raise ValidationError("A newer password change exists. Open the latest result for this deployment.")
-        password = decrypt(target.encrypted_password)
-        AuditLog.objects.create(
-            actor=request.user, action=AuditLog.Action.UPDATE, model_label="systems.BulkRotationTarget",
-            object_id=str(target.pk), object_repr="Bulk rotation password retrieved",
-            changes={"operation_id": str(target.operation_id), "deployment_id": deployment.pk},
-        )
-        return Response({"password": password})
+            newer_individual = AdminResetDispatch.objects.filter(
+                request__account=account, request__created_at__gt=created_at,
+                remote_status__in=["scheduled", "direct_pending", "queued", "processing", "receipt_pending",
+                                   "needs_review", "link_sent", "password_changed"],
+            ).exists()
+            if newer_bulk or newer_individual:
+                raise ValidationError("A newer password change exists. Open the latest result for this deployment.")
+            password = decrypt(target.encrypted_password)
+            AuditLog.objects.create(
+                actor=request.user, action=AuditLog.Action.UPDATE, model_label="systems.BulkRotationTarget",
+                object_id=str(target.pk), object_repr="Bulk rotation password retrieved",
+                changes={"operation_id": str(target.operation_id), "deployment_id": deployment.pk},
+            )
+            return Response({"password": password})
 
     @action(detail=True, url_path="connection-summary")
     @sensitive_variables()
@@ -1261,6 +1270,76 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 "reset_configured": reset_configured,
             },
         ).data)
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="rotation-recovery",
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    def rotation_recovery(self, request):
+        from .account_management_models import AlternativeRotationTarget
+
+        key = serializers.UUIDField().run_validation(
+            request.query_params.get("key"),
+        )
+        mode = serializers.ChoiceField(choices=[
+            "shared-bulk",
+            "alternative-bulk",
+            "alternative-individual",
+        ]).run_validation(request.query_params.get("mode"))
+
+        user = get_object_or_404(
+            get_user_model().objects.filter(is_active=True),
+            pk=request.user.pk,
+        )
+
+        allowed = operator_deployments(user).filter(
+            can_request=True,
+        ).values("pk")
+
+        if mode == "alternative-individual":
+            matches = list(
+                AlternativeRotationTarget.objects.filter(
+                    requester=user,
+                    idempotency_key=key,
+                    bulk_operation__isnull=True,
+                    deployment_id__in=allowed,
+                ).values_list("pk", flat=True)[:2]
+            )
+            if len(matches) != 1:
+                return Response({"status": "unresolved"})
+
+            operation_id = matches[0]
+        else:
+            operations = BulkRotationRequest.objects.filter(
+                requester=user,
+                idempotency_key=key,
+            )
+
+            if mode == "alternative-bulk":
+                operations = operations.filter(
+                    alternative_jobs__deployment_id__in=allowed,
+                )
+            else:
+                operations = operations.filter(
+                    alternative_jobs__isnull=True,
+                    jobs__account__deployment_id__in=allowed,
+                )
+
+            operation_id = operations.values_list(
+                "pk", flat=True,
+            ).distinct().first()
+
+            if operation_id is None:
+                return Response({"status": "unresolved"})
+
+        return Response({
+            "status": "found",
+            "id": operation_id,
+            "mode": mode,
+        })
 
     @staticmethod
     def alternative_rotation_result(target):

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useDeferredValue, useState } from "react";
+import { Suspense, useDeferredValue, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { isAxiosError } from "axios";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,7 +23,7 @@ import { Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { fetchAdministratorEmails, fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, refreshManagedDeployment, saveBulkRotationRequest, type DeploymentAccess } from "@/lib/account-management-api";
+import { fetchAdministratorEmails, fetchManagedDeployments, fetchOperatorAccess, fetchVerificationOverview, operatorAccessKey, refreshManagedDeployment, saveBulkRotationRequest, saveAlternativeBulkRotation, requestAlternativeRotation, type DeploymentAccess } from "@/lib/account-management-api";
 import { deploymentEnvironments } from "@/lib/systems-api";
 import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
@@ -31,9 +31,18 @@ import { formatDateTime } from "@/lib/format";
 
 import { DeploymentWorkspace, ResetDialog, PasswordField } from "./workspace";
 import { BulkRotations } from "./bulk-rotations";
+import { AlternativeRotationResults } from "./alternative-rotation-results";
 import { BulkRotationWorkspace } from "./bulk-rotation-workspace";
 import { EnrollmentDialog } from "./enrollment-dialog";
 import { ResetHistory } from "./reset-history";
+import { recoverRotation } from "@/lib/account-management-api";
+import { AlternativeRotationHistory } from "./alternative-rotation-history";
+import {
+  readPendingRotation,
+  recordPendingRotation,
+  clearPendingRotation,
+  type PendingRotation,
+} from "./rotation-recovery";
 
 const readinessLabels: Record<NonNullable<DeploymentAccess["shared_admin"]>["status"], string> = {
   ready: "Ready",
@@ -134,11 +143,105 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const [detailsId, setDetailsId] = useState<number>();
   const [selection, setSelection] = useState<Set<number>>(() => new Set());
   const [bulkResults, setBulkResults] = useState<{ id?: string }>();
+  const [alternativeResult, setAlternativeResult] = useState<{
+    id: string;
+    bulk: boolean;
+  }>();
   const [checkTargets, setCheckTargets] = useState<DeploymentAccess[]>();
   const [checkProgress, setCheckProgress] = useState<number>();
   const [checkError, setCheckError] = useState("");
   const [reviewKey, setReviewKey] = useState<string>();
   const [savingReview, setSavingReview] = useState(false);
+  const submissionLock = useRef(false);
+  const submissionGeneration = useRef(0);
+  const recovery = useQuery({
+    queryKey: ["rotation-recovery", me?.id],
+    queryFn: () => readPendingRotation(me!.id),
+    enabled: !!me,
+    retry: false,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+
+  const uncertainSubmission =
+    recovery.isPending || recovery.isError || !!recovery.data;
+
+  const hasAccountAccess =
+    !!me && !!access.data?.has_access &&
+    !sessionError && !access.isError;
+
+  function beginRecovery(pending: PendingRotation) {
+    if (!me || !hasAccountAccess) {
+      throw new Error("Account Management access is unavailable.");
+    }
+
+    recordPendingRotation(me.id, pending);
+  }
+
+  function finishRecovery(operatorId: number, key: string) {
+    clearPendingRotation(operatorId, key);
+  }
+
+  const [recovering, setRecovering] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState("");
+
+  async function resolvePendingRotation() {
+    if (!me || !hasAccountAccess || !recovery.data || recovering) return;
+
+    const operatorId = me.id;
+    const pending = recovery.data;
+    const generation = submissionGeneration.current;
+
+    setRecovering(true);
+    setRecoveryMessage("");
+
+    try {
+      const result = await recoverRotation(pending.key, pending.mode);
+
+      if (generation !== submissionGeneration.current) return;
+
+      if (result.status !== "found") {
+        setRecoveryMessage(
+          "The request has not been located. Do not submit another password change until it has been resolved.",
+        );
+        return;
+      }
+
+      if (result.mode !== pending.mode) {
+        setRecoveryMessage("The recovered request does not match.");
+        return;
+      }
+
+      finishRecovery(operatorId, pending.key);
+
+      void cache.invalidateQueries({
+        queryKey: ["rotation-recovery", operatorId],
+      });
+
+      void cache.invalidateQueries({
+        queryKey: ["account-management"],
+      });
+
+      setNotice("Previous password change request recovered.");
+
+      if (result.mode === "shared-bulk") {
+        setBulkResults({ id: result.id });
+      } else {
+        setAlternativeResult({
+          id: result.id,
+          bulk: result.mode === "alternative-bulk",
+        });
+      }
+    } catch {
+      if (generation === submissionGeneration.current) {
+        setRecoveryMessage(
+          "Recovery is unavailable. Your request reference has been retained.",
+        );
+      }
+    } finally {
+      setRecovering(false);
+    }
+  }
   const [reviewError, setReviewError] = useState("");
   const [bulkReason, setBulkReason] = useState("Routine password change");
   const [bulkCustomReason, setBulkCustomReason] = useState("");
@@ -155,6 +258,9 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const needsAttention = attentionOverride ?? params.get("attention") === "1";
   const settingsOpen = settingsOverride ?? params.get("view") === "integration";
   const [view, setView] = useState<"shared" | "history">("shared");
+  const [historyMode, setHistoryMode] = useState<
+    "shared" | "alternative"
+  >("shared");
   const [notice, setNotice] = useState("");
   const cache = useQueryClient();
   const query = useDeferredValue(search.trim());
@@ -209,6 +315,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     verificationScope,
     administratorEmail,
     canLookupAdministrator && sharedView && !supportedAdministrator,
+    true,
   );
 
   const readyCount = supportedAdministrator
@@ -216,6 +323,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     : 0;
 
   function resetEmailSelection() {
+    submissionGeneration.current += 1;
     verification.clear();
     setSelection(new Set());
     setRotation(undefined);
@@ -233,13 +341,26 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
     !!access.data?.has_access,
     sessionError,
     access.isError,
+    canLookupAdministrator,
+    emailMode,
+    sharedView,
   ]);
+
+  useLayoutEffect(() => {
+    submissionGeneration.current += 1;
+
+    return () => {
+      submissionGeneration.current += 1;
+    };
+  }, [administratorScope]);
 
   const [previousAdministratorScope, setPreviousAdministratorScope] =
     useState(administratorScope);
 
   if (previousAdministratorScope !== administratorScope) {
     setPreviousAdministratorScope(administratorScope);
+    setAlternativeResult(undefined);
+    setBulkResults(undefined);
     setSelection(new Set());
     setRotation(undefined);
     setReviewKey(undefined);
@@ -266,9 +387,19 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const sharedPage = Math.min(page, Math.max(1, Math.ceil(matching.length / pageSize)));
   const current = sharedView ? shared : deployments;
   const rows = sharedView ? matching.slice((sharedPage - 1) * pageSize, sharedPage * pageSize) : deployments.data?.results ?? [];
-  const eligible = supportedAdministrator
-    ? matching.filter((row) => row.shared_admin?.status === "ready")
-    : [];
+  const selectionLimit = supportedAdministrator ? 1000 : 100;
+
+  function canRotateAccount(row: DeploymentAccess) {
+    if (supportedAdministrator) {
+      return row.shared_admin?.status === "ready";
+    }
+
+    return canLookupAdministrator
+      && canVerifyAccount(row)
+      && verification.statusFor(row) === "found";
+  }
+
+  const eligible = matching.filter(canRotateAccount);
   const selectedRows = matching.filter((row) => selection.has(row.id));
   const allSelected = eligible.length > 0 && eligible.every((row) => selection.has(row.id));
   const checkable = matching.filter((row) => row.can_check_connection);
@@ -287,8 +418,32 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
   const tableCell = `border-r border-line last:border-r-0 ${sharedView ? "px-2.5 py-1.5 align-middle" : "p-3"}`;
   const visibleSelected = rows.filter((row) => selection.has(row.id)).length;
   const detail = shared.data?.find((row) => row.id === detailsId);
-  const canReview = supportedAdministrator && selectedRows.length > 0 && selectedRows.length === selection.size
-    && selectedRows.every((row) => row.shared_admin?.status === "ready");
+  const canReview = !savingReview
+    && !uncertainSubmission
+    && sharedView
+    && !shared.isError
+    && !shared.isFetching
+    && !verification.busy
+    && selectedRows.length > 0
+    && selectedRows.length === selection.size
+    && selectedRows.length <= selectionLimit
+    && selectedRows.every(canRotateAccount);
+
+  const currentRotationDeployment = shared.data?.find(
+    (row) => row.id === rotation?.deployment.id,
+  );
+
+  const canSubmitAlternative = !savingReview
+    && !uncertainSubmission
+    && !!rotation
+    && sharedView
+    && !supportedAdministrator
+    && !!currentRotationDeployment
+    && connectionKey(currentRotationDeployment) === connectionKey(rotation.deployment)
+    && canRotateAccount(currentRotationDeployment)
+    && !shared.isFetching
+    && !shared.isError
+    && !verification.busy;
 
   function filterByStatus(status: string) {
     setStatusFilter(status);
@@ -368,11 +523,49 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           )
         )} />
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
+      {hasAccountAccess && (recovery.isError || !!recovery.data) && (
+        <div role="alert"
+          className="space-y-2 rounded-card border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">
+            Password change request requires verification
+          </p>
+          <p>
+            The server may have accepted your previous request.
+            Check Activity history before attempting another password change.
+            A missing history record does not confirm that the request failed.
+          </p>
+          <Button size="sm" variant="secondary"
+            disabled={savingReview}
+            onClick={() => {
+              setSettingsOpen(false);
+              setView("history");
+              setHistoryMode(
+                recovery.data?.mode === "shared-bulk"
+                  ? "shared"
+                  : "alternative",
+              );
+              setPage(1);
+            }}>
+            Open activity history
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={recovering || savingReview || !recovery.data}
+            onClick={() => void resolvePendingRotation()}
+          >
+            {recovering ? "Checking request…" : "Recover request"}
+          </Button>
+          {recoveryMessage && (
+            <p role="status">{recoveryMessage}</p>
+          )}
+        </div>
+      )}
       {sessionError && <p role="alert">Couldn’t load your session. Sign in again to continue.</p>}
       {!sessionError && access.isPending && <p role="status">Checking deployment access…</p>}
       {access.isError && <p role="alert">Couldn’t check access. <Button size="sm" onClick={() => void access.refetch()}>Retry</Button></p>}
       {access.data && !access.data.has_access && <Card>You don’t have access to manage accounts on any systems.</Card>}
-      {access.data?.has_access && (selected && me ? (
+      {hasAccountAccess && (selected && me ? (
         <>
           <Button size="sm" variant="ghost" onClick={() => setSelected(undefined)}><ArrowLeft size={16} /> Back to deployments</Button>
           <DeploymentWorkspace key={selected.id} deployment={selected} operatorId={me.id} />
@@ -412,8 +605,37 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           )}
           {showHistory && me ? (
             <div className="space-y-4">
-              <ResetHistory operatorId={me.id} canManageConnectors={!!access.data?.can_manage_connectors} />
-            <BulkRotationWorkspace
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-semibold">Account history</h2>
+                <Select
+                  aria-label="Administrator history type"
+                  className="max-w-xs"
+                  value={historyMode}
+                  onChange={(event) => {
+                    setHistoryMode(event.target.value as "shared" | "alternative");
+                    setBulkResults(undefined);
+                    setAlternativeResult(undefined);
+                  }}
+                >
+                  <option value="shared">Shared administrator and staff</option>
+                  <option value="alternative">Alternative administrators</option>
+                </Select>
+              </div>
+
+              {historyMode === "alternative" ? (
+                <AlternativeRotationHistory
+                  key={me.id}
+                  operatorId={me.id}
+                  onOpen={(id, bulk) => setAlternativeResult({ id, bulk })}
+                />
+              ) : (
+                <ResetHistory
+                  key={me.id}
+                  operatorId={me.id}
+                  canManageConnectors={!!access.data?.can_manage_connectors}
+                />
+              )}
+            {historyMode === "shared" && (<BulkRotationWorkspace
               operatorId={me.id}
               onOpen={(id) => setBulkResults({ id })}
               onCreate={() => {
@@ -425,7 +647,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                 setEnvironmentFilter("all");
                 setStatusFilter("Ready");
               }}
-            />
+            />)}
             </div>
           ) : <>
            {sharedView && !supportedAdministrator && shared.data && (
@@ -577,7 +799,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
 
               {!invalidManualEmail && !supportedAdministrator && administratorEmail && (
                 <p role="status" className="text-xs text-muted">
-                  Verify the selected account on each system. Password changes are not yet available for this email.
+                  Verify administrator eligibility before selecting systems for password changes.
                 </p>
               )}
             </div>
@@ -628,6 +850,11 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                 : "No systems selected"}
             </span>
           </div>}
+          {sharedView && eligible.length > selectionLimit && (
+            <p role="status" className="text-xs text-muted">
+              Select up to {selectionLimit} systems per password change request.
+            </p>
+          )}
           {sharedView && selection.size > 0 && !canReview && <p role="status" className="text-xs text-amber-900">
             A selected system is no longer ready. Clear the selection or remove that system to continue.
           </p>}
@@ -661,7 +888,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                       <input type="checkbox" className="align-middle" aria-label="Select all ready systems across matching pages"
                         title="Select all ready systems across matching pages" checked={allSelected}
                         ref={(input) => { if (input) input.indeterminate = selection.size > 0 && !allSelected; }}
-                        disabled={!eligible.length} onChange={(event) => setSelection(event.target.checked
+                        disabled={!eligible.length || eligible.length > selectionLimit || savingReview} onChange={(event) => setSelection(event.target.checked
                           ? new Set(eligible.map((row) => row.id)) : new Set())} />
                     </th>}
                     {["System / client", "Environment", sharedView ? "Status" : "Connection",
@@ -672,12 +899,15 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                       {sharedView && <td className={tableCell}><input type="checkbox" className="align-middle"
                         aria-label={`Select ${deployment.name}, ${deployment.environment_url}`}
                         checked={selection.has(deployment.id)}
-                        disabled={!supportedAdministrator || (deployment.shared_admin?.status !== "ready" && !selection.has(deployment.id))}
+                        disabled={savingReview || (
+                          !selection.has(deployment.id) &&
+                          (!canRotateAccount(deployment) || selection.size >= selectionLimit)
+                        )}
                         onChange={(event) => {
                           const checked = event.target.checked;
                           setSelection((previous) => {
                             const next = new Set(previous);
-                            if (checked) next.add(deployment.id);
+                            if (checked && next.size < selectionLimit) next.add(deployment.id);
                             else next.delete(deployment.id);
                             return next;
                           });
@@ -730,6 +960,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                         ) : sharedView ? (
                           !supportedAdministrator ? (
                             canVerifyAccount(deployment) ? (
+                              <div className="flex flex-wrap items-center gap-2">
                               <Button size="sm" variant="secondary"
                                 disabled={!canLookupAdministrator || verification.busy || shared.isFetching}
                                 onClick={() => void verification.verify([deployment])}>
@@ -739,10 +970,24 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                                     ? "Verify account"
                                     : "Verify again"}
                               </Button>
+                              {canRotateAccount(deployment) && (
+                                <Button size="sm"
+                                  disabled={verification.busy || shared.isFetching || savingReview || uncertainSubmission}
+                                  onClick={() => {
+                                    setReviewError("");
+                                    setRotation({
+                                      deployment,
+                                      key: crypto.randomUUID(),
+                                    });
+                                  }}>
+                                  Change password
+                                </Button>
+                              )}
+                              </div>
                             ) : <span className="text-xs text-muted">Unavailable</span>
                           ) : <SystemActions
                             name={deployment.name}
-                            canRotate={supportedAdministrator && deployment.shared_admin?.status === "ready"}
+                            canRotate={supportedAdministrator && !uncertainSubmission && deployment.shared_admin?.status === "ready"}
                             canCheck={supportedAdministrator && deployment.can_check_connection}
                             canConnect={
                               !!access.data?.can_manage_connectors &&
@@ -828,7 +1073,7 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           {detail.can_check_connection && <Button size="sm" variant="secondary" onClick={() => checkConnection(detail)}>Check now</Button>}
         </div>
       </Modal>}
-      {sharedView && supportedAdministrator && reviewKey && <Modal title="Change passwords" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
+      {sharedView && reviewKey && <Modal title="Change passwords" onClose={() => { if (!savingReview) setReviewKey(undefined); }}>
         <div className="space-y-4">
 
           {shared.isFetching && <p role="status" className="text-sm text-muted">Checking readiness…</p>}
@@ -856,13 +1101,17 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                         </p>
                       </td>
                       <td>
-                        <span className={`inline-flex rounded-sm px-2 py-0.5 text-xs font-medium text-white ${
-                          row.shared_admin?.status === "ready"
-                            ? "bg-green-700"
-                            : "bg-amber-800"
-                        }`}>
-                          {readiness(row)}
-                        </span>
+                        {supportedAdministrator ? (
+                          <span className={`inline-flex rounded-sm px-2 py-0.5 text-xs font-medium text-white ${
+                            row.shared_admin?.status === "ready"
+                              ? "bg-green-700"
+                              : "bg-amber-800"
+                          }`}>
+                            {readiness(row)}
+                          </span>
+                        ) : (
+                          <VerificationBadge status={verification.statusFor(row)} />
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -874,30 +1123,91 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           <p className="text-xs text-muted">
             A unique password will be generated for each selected system.
           </p>
+          <p className="text-sm">
+            Administrator: <strong>{administratorEmail}</strong>
+          </p>
           <form className="space-y-3" onSubmit={async (event) => {
             event.preventDefault();
-            if (savingReview || !reviewKey || !canReview || !effectiveBulkReason || shared.isFetching || shared.isError) return;
+            if (!me || submissionLock.current || savingReview || !reviewKey || !canReview || !effectiveBulkReason || shared.isFetching || shared.isError) return;
             const form = event.currentTarget;
             const values = new FormData(form);
             const password = String(values.get("current_password") ?? "");
             const passwordInput = form.elements.namedItem("current_password");
             if (passwordInput instanceof HTMLInputElement) passwordInput.value = "";
+            const operatorId = me.id;
+            const generation = submissionGeneration.current;
+            submissionLock.current = true;
             setSavingReview(true);
             setReviewError("");
             try {
-              const result = await saveBulkRotationRequest(
-                selectedRows.map((row) => row.id), effectiveBulkReason, password, reviewKey,
-              );
+              const ids = selectedRows.map((row) => row.id);
+
+              beginRecovery({
+                key: reviewKey,
+                mode: supportedAdministrator
+                  ? "shared-bulk"
+                  : "alternative-bulk",
+                createdAt: new Date().toISOString(),
+              });
+
+              const result = supportedAdministrator
+                ? await saveBulkRotationRequest(
+                    ids, effectiveBulkReason, password, reviewKey,
+                  )
+                : await saveAlternativeBulkRotation(
+                    ids, administratorEmail, effectiveBulkReason, password, reviewKey,
+                  );
+
+              finishRecovery(operatorId, reviewKey);
+              void cache.invalidateQueries({
+                queryKey: ["account-management"],
+              });
+
+              if (generation !== submissionGeneration.current) return;
+
               setReviewKey(undefined);
               setSelection(new Set());
               setNotice(`Password changes queued for ${result.target_count} ${result.target_count === 1 ? "system" : "systems"}.`);
-              setBulkResults({ id: result.id });
+              if (supportedAdministrator) {
+                setBulkResults({ id: result.id });
+              } else {
+                verification.clear();
+                setAlternativeResult({ id: result.id, bulk: true });
+              }
               void cache.invalidateQueries({ queryKey: ["account-management", "bulk-requests"] });
             } catch (error) {
-              setReviewError(firstError(error));
-              void shared.refetch();
+              const status = isAxiosError(error)
+                ? error.response?.status
+                : undefined;
+
+              const uncertain = !status
+                || ![400, 401, 403, 404, 405, 422, 429].includes(status);
+
+              if (!uncertain) {
+                finishRecovery(operatorId, reviewKey);
+              }
+
+              if (generation !== submissionGeneration.current) return;
+
+              if (uncertain) {
+                setReviewKey(undefined);
+                setRotation(undefined);
+                setSelection(new Set());
+                verification.clear();
+
+                void cache.invalidateQueries({
+                  queryKey: ["account-management"],
+                });
+              } else if (generation === submissionGeneration.current) {
+                setReviewError(firstError(error));
+                void shared.refetch();
+              }
             } finally {
+              submissionLock.current = false;
               setSavingReview(false);
+              void cache.invalidateQueries({
+                queryKey: ["rotation-recovery", operatorId],
+              });
             }
           }}>
             <label className="block space-y-1 text-sm">
@@ -939,14 +1249,14 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
                 Cancel
               </Button>
             <Button type="submit" disabled={savingReview || !effectiveBulkReason || shared.isFetching || shared.isError
-              || !selectedRows.length || selectedRows.length !== selection.size || selectedRows.some((row) => row.shared_admin?.status !== "ready")}>
+              || !canReview}>
               {savingReview ? "Saving…" : "Queue password changes"}
             </Button>
             </div>
           </form>
         </div>
       </Modal>}
-      {bulkResults && me && <BulkRotations operatorId={me.id} initialId={bulkResults.id} onClose={() => setBulkResults(undefined)} />}
+      {bulkResults && me && hasAccountAccess && <BulkRotations operatorId={me.id} initialId={bulkResults.id} onClose={() => setBulkResults(undefined)} />}
       {connecting && (checkOnly ? connecting.can_check_connection : inSettings) && <EnrollmentDialog checkOnly={checkOnly} deployment={connecting} onClose={() => setConnecting(undefined)}
         onCheckFailed={() => void cache.invalidateQueries({ queryKey: ["account-management"] })}
         onRevoked={() => {
@@ -963,7 +1273,193 @@ function AccountManagementWorkspace({ params }: { params: Pick<URLSearchParams, 
           setConnecting(undefined);
           void cache.invalidateQueries({ queryKey: ["account-management"] });
         }} />}
-      {supportedAdministrator && rotation?.deployment.shared_admin?.account && <ResetDialog
+      {sharedView && !supportedAdministrator && rotation && (
+        <Modal title="Change administrator password"
+          onClose={() => {
+            if (!savingReview) setRotation(undefined);
+          }}>
+          <form className="space-y-4" onSubmit={async (event) => {
+            event.preventDefault();
+
+            if (!me || submissionLock.current || savingReview || !canSubmitAlternative) return;
+
+            const form = event.currentTarget;
+            const values = new FormData(form);
+            const password = String(values.get("new_password") ?? "");
+            const confirmation = String(values.get("confirm_password") ?? "");
+            const currentPassword = String(values.get("current_password") ?? "");
+            const reason = String(values.get("reason") ?? "").trim();
+
+            if (!password || password !== confirmation) {
+              setReviewError("The new passwords must match.");
+              return;
+            }
+
+            if (!reason || !currentPassword) {
+              setReviewError("Enter a reason and your current password.");
+              return;
+            }
+
+            for (const name of [
+              "new_password",
+              "confirm_password",
+              "current_password",
+            ]) {
+              const input = form.elements.namedItem(name);
+              if (input instanceof HTMLInputElement) input.value = "";
+            }
+
+            const operatorId = me.id;
+            const generation = submissionGeneration.current;
+            submissionLock.current = true;
+            setSavingReview(true);
+            setReviewError("");
+
+            try {
+              beginRecovery({
+                key: rotation.key,
+                mode: "alternative-individual",
+                createdAt: new Date().toISOString(),
+              });
+
+              const result = await requestAlternativeRotation(
+                rotation.deployment.id,
+                administratorEmail,
+                password,
+                reason,
+                currentPassword,
+                rotation.key,
+              );
+
+              finishRecovery(operatorId, rotation.key);
+
+              void cache.invalidateQueries({
+                queryKey: ["account-management"],
+              });
+
+              if (generation !== submissionGeneration.current) return;
+
+              setRotation(undefined);
+              verification.clear();
+              setSelection(new Set());
+              setNotice("Administrator password change queued.");
+              setAlternativeResult({ id: result.id, bulk: false });
+
+              void cache.invalidateQueries({
+                queryKey: ["account-management"],
+              });
+            } catch (error) {
+              const status = isAxiosError(error)
+                ? error.response?.status
+                : undefined;
+
+              const uncertain = !status
+                || ![400, 401, 403, 404, 405, 422, 429].includes(status);
+
+              if (!uncertain) {
+                finishRecovery(operatorId, rotation.key);
+              }
+
+              if (generation !== submissionGeneration.current) return;
+
+              if (uncertain) {
+                setReviewKey(undefined);
+                setRotation(undefined);
+                setSelection(new Set());
+                verification.clear();
+
+                void cache.invalidateQueries({
+                  queryKey: ["account-management"],
+                });
+              } else if (generation === submissionGeneration.current) {
+                setReviewError(firstError(error));
+                void shared.refetch();
+              }
+            } finally {
+              submissionLock.current = false;
+              setSavingReview(false);
+              void cache.invalidateQueries({
+                queryKey: ["rotation-recovery", operatorId],
+              });
+            }
+          }}>
+            <div className="rounded-card border border-line p-3 text-sm">
+              <p className="font-semibold">{rotation.deployment.name}</p>
+              <p className="break-all text-xs text-muted">
+                {rotation.deployment.environment_url}
+              </p>
+              <p className="mt-2 break-all">{administratorEmail}</p>
+            </div>
+
+            {!canSubmitAlternative && (
+              <p role="alert" className="text-sm text-amber-800">
+                Eligibility could not be confirmed. Close this form and verify the account again.
+              </p>
+            )}
+
+            <PasswordField
+              label="New administrator password"
+              name="new_password"
+              autoComplete="new-password"
+              maxLength={256}
+              disabled={savingReview}
+            />
+
+            <PasswordField
+              label="Confirm new password"
+              name="confirm_password"
+              autoComplete="new-password"
+              maxLength={256}
+              disabled={savingReview}
+            />
+
+            <label className="block space-y-1 text-sm">
+              <span>Reason for password change</span>
+              <Input name="reason" required maxLength={500}
+                disabled={savingReview}
+                placeholder="Enter reason" />
+            </label>
+
+            <PasswordField
+              label="Your Codverts Ops password"
+              name="current_password"
+              autoComplete="current-password"
+              maxLength={1024}
+              disabled={savingReview}
+            />
+
+            {reviewError && (
+              <p role="alert" className="text-sm text-red-700">
+                {reviewError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-line pt-3">
+              <Button type="button" variant="secondary"
+                disabled={savingReview}
+                onClick={() => setRotation(undefined)}>
+                Cancel
+              </Button>
+              <Button type="submit"
+                disabled={savingReview || !canSubmitAlternative}>
+                {savingReview ? "Saving…" : "Queue password change"}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {alternativeResult && me && hasAccountAccess && (
+        <AlternativeRotationResults
+          key={`${me.id}:${alternativeResult.bulk}:${alternativeResult.id}`}
+          operatorId={me.id}
+          id={alternativeResult.id}
+          bulk={alternativeResult.bulk}
+          onClose={() => setAlternativeResult(undefined)}
+        />
+      )}
+
+      {supportedAdministrator && !uncertainSubmission && rotation?.deployment.shared_admin?.account && <ResetDialog
         dialog={{ type: "request", account: rotation.deployment.shared_admin.account, key: rotation.key, rotationOnly: true }}
         deployment={rotation.deployment} onClose={() => setRotation(undefined)}
         onSaved={(message) => {
