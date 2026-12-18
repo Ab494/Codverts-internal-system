@@ -50,15 +50,15 @@ function ConfirmDialog({ title, message, confirmLabel = "Confirm", cancelLabel =
             <Icon className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-[17px] font-semibold text-ink">{title}</h2>
-            {message && <p className="mt-1 text-[15px] leading-6 text-gray-600">{message}</p>}
+            <h2 className="text-base font-semibold text-ink">{title}</h2>
+            {message && <p className="mt-1 text-[0.9rem] leading-6 text-gray-600">{message}</p>}
           </div>
         </div>
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-control border border-line bg-surface px-4 py-2 text-[15px] font-medium text-ink hover:bg-gray-50"
+            className="rounded-control border border-line bg-surface px-4 py-2 text-[0.9rem] font-medium text-ink hover:bg-gray-50"
           >
             {cancelLabel}
           </button>
@@ -66,7 +66,7 @@ function ConfirmDialog({ title, message, confirmLabel = "Confirm", cancelLabel =
             type="button"
             autoFocus
             onClick={onConfirm}
-            className={`rounded-control px-4 py-2 text-[15px] font-medium text-white hover:opacity-90 ${
+            className={`rounded-control px-4 py-2 text-[0.9rem] font-medium text-white hover:opacity-90 ${
               danger ? "bg-red-600" : "bg-brand-600"
             }`}
           >
