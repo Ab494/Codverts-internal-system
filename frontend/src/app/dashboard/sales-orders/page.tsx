@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 import { useRouter } from "next/navigation";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search } from "lucide-react";
@@ -242,8 +243,8 @@ function CreateProjectModal({
       queryClient.invalidateQueries({ queryKey: ["sales-orders"] });
       router.push(`/dashboard/projects/${project.id}`);
     },
-    onError: (err: any) => {
-      if (err?.response?.status === 400) {
+    onError: (err: unknown) => {
+      if (isAxiosError(err) && err.response?.status === 400) {
         setError("This sales order already has a project.");
       } else {
         setError("Failed to create project.");

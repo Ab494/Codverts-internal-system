@@ -83,7 +83,7 @@ function DraftForm({
   const [receiver, setReceiver] = useState(handover.received_by ? String(handover.received_by) : "");
   const [date, setDate] = useState(handover.handover_date ?? new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState(handover.notes);
-  const [checks, setChecks] = useState<Record<string, boolean>>(
+  const [checks] = useState<Record<string, boolean>>(
     Object.fromEntries(CHECKS.map(([k]) => [k, Boolean(handover[k])])),
   );
 
@@ -657,8 +657,7 @@ export function AccessPanel({
   const canAdd = can("technical.add_access") && !waiting && !isHandover;
   const [editing, setEditing] = useState<ProjectAccess | "new" | null>(null);
   const [preset, setPreset] = useState<{ access_type: string; label: string } | null>(null);
-  const [selected, setSelected] = useState<number[]>([]);
-  const [seeded, setSeeded] = useState(false);
+  const [selection, setSelection] = useState<{ projectId: number; ids: number[] } | null>(null);
   const [showPresets, setShowPresets] = useState(false);
 
   const { data: accesses, isLoading, isError } = useQuery({
@@ -672,15 +671,19 @@ export function AccessPanel({
     onSuccess: () => qc.invalidateQueries({ queryKey: ["project-access", projectId] }),
   });
 
+  // Snapshot the first response per project. Keep user selections stable on refetch.
+  const selected = selection?.projectId === projectId ? selection.ids : null;
+  if (accesses && selection?.projectId !== projectId) {
+    setSelection({ projectId, ids: accesses.filter((a) => a.in_handover).map((a) => a.id) });
+  }
   const allIds = accesses?.map((a) => a.id) ?? [];
-  const chosen = selected.filter((id) => allIds.includes(id));
-  const toggle = (id: number) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-  useEffect(() => {
-    if (!seeded && accesses) {
-      setSelected(accesses.filter((a) => a.in_handover).map((a) => a.id));
-      setSeeded(true);
-    }
-  }, [accesses, seeded]);
+  const chosen = (selected ?? []).filter((id) => allIds.includes(id));
+  function toggle(id: number) {
+    setSelection((previous) => {
+      const ids = previous?.projectId === projectId ? previous.ids : [];
+      return { projectId, ids: ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id] };
+    });
+  }
 
   return (
     <div className={CARD}>
@@ -776,7 +779,7 @@ export function AccessPanel({
             <input
               type="checkbox"
               checked={allIds.length > 0 && chosen.length === allIds.length}
-              onChange={(e) => setSelected(e.target.checked ? allIds : [])}
+              onChange={(e) => setSelection({ projectId, ids: e.target.checked ? allIds : [] })}
             />
             Select all
           </label>

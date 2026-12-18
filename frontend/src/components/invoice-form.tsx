@@ -434,11 +434,11 @@ export function InvoiceForm({ invoice, template }: { invoice?: InvoiceDetail; te
                   disabled={save.isPending}
                   onClick={() => (intent.current = "draft")}
                 >
-                  {save.isPending && intent.current === "draft" ? "Saving..." : invoice ? "Save draft" : "Save as draft"}
+                  {save.isPending && save.variables === false ? "Saving..." : invoice ? "Save draft" : "Save as draft"}
                 </Button>
                 {canIssue && (
                   <Button type="submit" disabled={save.isPending} onClick={() => (intent.current = "issue")}>
-                    {save.isPending && intent.current === "issue"
+                    {save.isPending && save.variables === true
                       ? "Issuing..."
                       : invoice
                         ? "Save and issue"

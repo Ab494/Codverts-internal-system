@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,6 +48,30 @@ import { InvoiceDocument, type Contact } from "@/components/invoice-document";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 
 type Tab = "overview" | "invoice" | "items" | "payments" | "renewal";
+
+function readInvoiceTab(): Tab {
+  const hash = window.location.hash.slice(1);
+  return hash === "invoice" || hash === "items" || hash === "payments" || hash === "renewal"
+    ? hash : "overview";
+}
+
+function subscribeToTab(notify: () => void) {
+  window.addEventListener("hashchange", notify);
+  window.addEventListener("popstate", notify);
+  window.addEventListener("codverts:invoice-tab", notify);
+  return () => {
+    window.removeEventListener("hashchange", notify);
+    window.removeEventListener("popstate", notify);
+    window.removeEventListener("codverts:invoice-tab", notify);
+  };
+}
+
+function selectTab(next: Tab) {
+  window.history.replaceState(window.history.state, "", `#${next}`);
+  // replaceState does not fire hashchange.
+  window.dispatchEvent(new Event("codverts:invoice-tab"));
+}
+
 
 /** "KES 16,000", with cents only when there are any. */
 const kes = (v: string | number) => {
@@ -152,7 +176,7 @@ export default function InvoiceDetailPage() {
   const queryClient = useQueryClient();
   const { can } = useCan();
   const { confirm, confirmDialog } = useConfirm();
-  const [tab, setTab] = useState<Tab>("overview");
+  const tab = useSyncExternalStore<Tab>(subscribeToTab, readInvoiceTab, () => "overview");
   const [showPayment, setShowPayment] = useState(false);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("mpesa");
@@ -164,17 +188,6 @@ export default function InvoiceDetailPage() {
   const [itemModule, setItemModule] = useState("");
   const [itemQty, setItemQty] = useState("1");
   const [itemPrice, setItemPrice] = useState("0");
-
-  // Open on the tab named in the link (#items, #payments).
-  useEffect(() => {
-    const h = window.location.hash.replace("#", "");
-    if (h === "invoice" || h === "items" || h === "payments" || h === "renewal") setTab(h);
-  }, []);
-
-  function selectTab(next: Tab) {
-    setTab(next);
-    window.history.replaceState(null, "", `#${next}`);
-  }
 
   const { data: invoice, isLoading, isError } = useQuery({
     queryKey: ["invoice", id],
