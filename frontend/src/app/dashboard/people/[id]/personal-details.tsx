@@ -9,8 +9,8 @@ import { firstError } from "@/lib/errors";
 import { fetchPersonalDetails, updatePersonalDetails, type PersonalDetails } from "@/lib/people-api";
 
 const blank: PersonalDetails = { date_of_birth: null, emergency_contact_name: "", emergency_contact_phone: "" };
-const inputStyle = "mt-1 h-[48px] text-[16px] font-normal";
-const buttonStyle = "min-h-[44px] text-[16px]";
+const inputStyle = "mt-1 h-[48px] text-[0.9rem] font-normal";
+const buttonStyle = "min-h-[44px] text-[0.9rem]";
 
 function todayInNairobi() {
   return new Intl.DateTimeFormat("sv-SE", {
@@ -126,7 +126,7 @@ export function PersonalDetailsPanel({ id, canRead, canEdit, renderOverview }: P
       {overview}
       <Card className="mt-4 rounded-[10px] shadow-none">
         <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-[22px] font-semibold">{draft ? "Edit personal details" : "Emergency contact"}</h2>
+          <h2 className="text-[1.2rem] font-semibold">{draft ? "Edit personal details" : "Emergency contact"}</h2>
           {canEdit && !draft && (
             <Button className={buttonStyle} onClick={() => {
               setDraft(current ?? blank);
@@ -135,15 +135,15 @@ export function PersonalDetailsPanel({ id, canRead, canEdit, renderOverview }: P
             }}>{canRead ? "Edit details" : "Update details"}</Button>
           )}
         </header>
-        {saved && <p role="status" className="mb-4 text-[16px]">Personal details saved.</p>}
+        {saved && <p role="status" className="mb-4 text-[0.9rem]">Personal details saved.</p>}
         {!canRead && (
-          <p className="mb-4 text-[16px] text-muted">
+          <p className="mb-4 text-[0.9rem] text-muted">
             You can update details without seeing saved values. Leave a field blank to keep its current value.
           </p>
         )}
         {draft && canEdit ? (
           <form autoComplete="off" onSubmit={save}>
-            <fieldset disabled={busy} className="grid min-w-0 gap-4 text-[16px] font-medium lg:grid-cols-3">
+            <fieldset disabled={busy} className="grid min-w-0 gap-4 text-[0.9rem] font-medium lg:grid-cols-3">
               <label className="min-w-0">Date of birth
                 <Input type="date" className={inputStyle} max={today} value={draft.date_of_birth ?? ""}
                   onChange={(event) => setDraft({ ...draft, date_of_birth: event.target.value || null })} />
@@ -157,8 +157,8 @@ export function PersonalDetailsPanel({ id, canRead, canEdit, renderOverview }: P
                   onChange={(event) => setDraft({ ...draft, emergency_contact_phone: event.target.value })} />
               </label>
             </fieldset>
-            {canRead && <p className="mt-3 text-[15px] text-muted">Clearing a field removes its saved value.</p>}
-            {error && <p role="alert" className="mt-3 text-[16px] text-red-700">{error}</p>}
+            {canRead && <p className="mt-3 text-[0.85rem] text-muted">Clearing a field removes its saved value.</p>}
+            {error && <p role="alert" className="mt-3 text-[0.9rem] text-red-700">{error}</p>}
             <div className="mt-5 flex flex-wrap justify-end gap-3 border-t border-line pt-4">
               <Button className={buttonStyle} variant="secondary" disabled={busy} onClick={() => setDraft(undefined)}>Cancel</Button>
               <Button className={buttonStyle} type="submit" disabled={busy || !Object.keys(changesFor(draft, current)).length}>
@@ -167,13 +167,13 @@ export function PersonalDetailsPanel({ id, canRead, canEdit, renderOverview }: P
             </div>
           </form>
         ) : current && canRead ? (
-          <dl className="grid gap-4 text-[16px] font-medium [overflow-wrap:anywhere] sm:grid-cols-2">
+          <dl className="grid gap-4 text-[0.9rem] font-medium [overflow-wrap:anywhere] sm:grid-cols-2">
             <div>
-              <dt className="mb-1 text-[15px] text-muted">Full name</dt>
+              <dt className="mb-1 text-[0.85rem] text-muted">Full name</dt>
               <dd>{current.emergency_contact_name || "Not on file"}</dd>
             </div>
             <div>
-              <dt className="mb-1 text-[15px] text-muted">Phone</dt>
+              <dt className="mb-1 text-[0.85rem] text-muted">Phone</dt>
               <dd>{current.emergency_contact_phone || "Not on file"}</dd>
             </div>
           </dl>

@@ -12,19 +12,19 @@
   margin-bottom: 22px;
 }
 .directory h1, .hiring h1 {
-  font-size: 28px;
+  font-size: 1.5rem;
   font-weight: 650;
   line-height: 1.3;
   letter-spacing: -.035em;
 }
 .directory header span {
-  font-size: 16px;
+  font-size: 0.9rem;
   color: var(--color-muted);
 }
 .directory .hire, .hiring button {
   min-height: 44px;
   padding: 8px 15px;
-  font-size: 16px;
+  font-size: 0.9rem;
   border-radius: 6px;
 }
 .directory .hire { margin-left: auto; gap: 7px; }
@@ -40,26 +40,26 @@
   position: relative;
   min-width: 0;
   gap: 5px;
-  font-size: 15px;
+  font-size: 0.85rem;
   font-weight: 550;
   color: #384457;
 }
 .filters svg { position: absolute; left: 12px; bottom: 14px; color: var(--color-muted); }
 .filters input, .filters select, .hiring select, .hiring input:not([type="radio"]) {
-  height: 44px;
+  min-height: 48px;
   min-width: 0;
   width: 100%;
   padding: 0 11px;
   border: 1px solid #d4dae3;
   border-radius: 6px;
-  font-size: 16px;
+  font-size: 0.9rem;
   font-weight: 400;
   color: var(--color-ink);
   background: white;
   text-overflow: ellipsis;
 }
 .filters input { padding-left: 36px; }
-.filters button { height: 44px; padding: 0 4px; color: var(--color-brand-800); font-size: 15px; }
+.filters button { min-height: 48px; padding: 0 4px; color: var(--color-brand-800); font-size: 0.85rem; }
 .directory section > div:has(> table) {
   border: 1px solid var(--color-line);
   border-radius: 9px;
@@ -68,14 +68,14 @@
 .directory table { width: 100%; border-collapse: collapse; text-align: left; }
 .directory th, .directory td {
   padding: 13px 15px;
-  font-size: 16px;
+  font-size: 0.9rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .directory th {
   text-align: left;
   white-space: nowrap;
-  font-size: 15px;
+  font-size: 0.85rem;
   font-weight: 550;
   padding-block: 11px;
   color: #49566b;
@@ -85,7 +85,7 @@
 .directory tr:hover td, .directory tr:focus-within td { background: #f7f9ff; }
 .directory .name { font-weight: 600; color: var(--color-ink); }
 .directory td.number, .directory td.date {
-  font-size: 15px;
+  font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
   color: #536177;
 }
@@ -95,18 +95,18 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 15px;
+  font-size: 0.85rem;
   font-weight: 550;
   color: var(--color-brand-800);
 }
 .name:hover, .actions a:hover { text-decoration: underline; }
-.missing, .mobileNumber, .mobileJob { font-size: 15px; color: var(--color-muted); }
+.missing, .mobileNumber, .mobileJob { font-size: 0.85rem; color: var(--color-muted); }
 .mobileNumber, .mobileJob { display: none; }
-.footer > div { margin-top: 14px; flex-wrap: wrap; gap: 8px; font-size: 15px; }
-.footer button { font-size: 15px; }
+.footer > div { margin-top: 14px; flex-wrap: wrap; gap: 8px; font-size: 0.85rem; }
+.footer button { font-size: 0.85rem; }
 
 .hiring { max-width: 1400px; margin-inline: auto; }
-.hiring > a { font-size: 16px; color: var(--color-brand-800); }
+.hiring > a { font-size: 0.9rem; color: var(--color-brand-800); }
 .hiring h1 { margin-bottom: 24px; }
 .hiring > div:has(progress) {
   display: grid;
@@ -132,7 +132,7 @@
   list-style: none;
   padding: 0;
 }
-.hiring li { padding: 10px 12px; font-size: 16px; color: #52617a; }
+.hiring li { padding: 10px 12px; font-size: 0.9rem; color: #52617a; }
 .hiring li[aria-current] {
   color: var(--color-brand-900);
   font-weight: 600;
@@ -146,8 +146,8 @@
   border-radius: 0;
   box-shadow: none;
 }
-.hiring h2 { font-size: 24px; font-weight: 600; margin-bottom: 22px; }
-.hiring form :is(p, dt, dd) { font-size: 16px; overflow-wrap: anywhere; }
+.hiring h2 { font-size: 1.3rem; font-weight: 600; margin-bottom: 22px; }
+.hiring form :is(p, dt, dd) { font-size: 0.9rem; overflow-wrap: anywhere; }
 .hiring form fieldset, .hiring form fieldset div { min-width: 0; }
 .hiring form > div:last-child { border-top: 1px solid var(--color-line); padding-top: 18px; }
 .hiring .account { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -161,7 +161,7 @@
   border: 1px solid var(--color-line);
   border-radius: 6px;
   cursor: pointer;
-  font-size: 16px;
+  font-size: 0.9rem;
 }
 .account input { accent-color: var(--color-brand-700); width: 16px; height: 16px; }
 .account label:has(:checked) { background: var(--color-brand-50); border-color: var(--color-brand-500); }
@@ -169,19 +169,19 @@
 
 .hiring label,
 .hiring .account legend {
-  font-size: 16px;
+  font-size: 0.9rem;
 }
 
 .hiring select,
 .hiring input:not([type="radio"]) {
   height: 48px;
   padding-inline: 14px;
-  font-size: 16px;
+  font-size: 0.9rem;
 }
 
 .hiring .account label {
   padding: 16px;
-  font-size: 16px;
+  font-size: 0.9rem;
 }
 
 .hiring button {
@@ -203,7 +203,7 @@
   .hiring > div:has(progress) { grid-template-columns: minmax(0, 1fr); }
   .hiring > div > div:has(progress) { padding: 18px; border-right: 0; }
   .hiring ol { grid-template-columns: repeat(2, 1fr); gap: 3px; margin-top: 10px; }
-  .hiring li { padding: 6px; font-size: 15px; }
+  .hiring li { padding: 6px; font-size: 0.85rem; }
   .hiring > div > :has(> h2) { padding: 18px; }
 }
 @container (max-width: 760px) {
@@ -215,10 +215,10 @@
   .directory .department, .directory .actions { display: none; }
   .directory .name { display: block; color: var(--color-brand-800); text-decoration: underline; padding-block: 5px; }
   .directory th, .directory td { padding: 10px; }
-  .directory h1 { font-size: 24px; }
+  .directory h1 { font-size: 1.3rem; }
   .directory .hire { margin-left: 0; }
   .filters label:first-child { grid-column: 1 / -1; }
   .filters label:last-of-type { grid-column: 1 / -1; }
-  .hiring li { font-size: 15px; }
-  .hiring input:not([type="radio"]), .hiring select, .filters input, .filters select { font-size: 16px; }
+  .hiring li { font-size: 0.85rem; }
+  .hiring input:not([type="radio"]), .hiring select, .filters input, .filters select { font-size: 0.9rem; }
 }

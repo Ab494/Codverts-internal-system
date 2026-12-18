@@ -4,7 +4,7 @@
   color: #171c29;
   border: 1px solid #dfe3e9;
   border-radius: 10px;
-  font-size: 17px;
+  font-size: 0.95rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -23,17 +23,17 @@
 }
 
 .workspace h2, .workspace h3 {
-  font-size: 24px;
+  font-size: 1.3rem;
   line-height: 1.3;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
 
-.workspace h3 { font-size: 21px; }
+.workspace h3 { font-size: 1.15rem; }
 
 .workspace p, .workspace time, .workspace dt, .workspace small, .paging {
   color: #526071;
-  font-size: 16px;
+  font-size: 0.9rem;
 }
 
 .workspace p { margin-top: 5px; }
@@ -44,7 +44,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
-  font-size: 16px;
+  font-size: 0.9rem;
   font-weight: 500;
   min-width: 0;
 }
@@ -57,13 +57,13 @@
   border: 1px solid #bfc6d0;
   border-radius: 6px;
   font: inherit;
-  font-size: 17px;
+  font-size: 0.95rem;
   background: white;
 }
 
 .workspace button {
   min-height: 48px;
-  font-size: 16px;
+  font-size: 0.9rem;
   font-weight: 500;
   color: #393095;
   cursor: pointer;
@@ -101,7 +101,7 @@
   border-radius: 5px;
 }
 
-.rail strong { font-weight: 600; font-size: 17px; }
+.rail strong { font-weight: 600; font-size: 0.95rem; }
 .rail li button:enabled:hover { background: #eceff5; text-decoration: none; }
 .rail li button[aria-pressed="true"] {
   background: #e7ebff;

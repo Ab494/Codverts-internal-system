@@ -94,9 +94,9 @@ export function PersonnelFiles({ person, section }: { person: PeopleProfile; sec
   return (
     <Card className="rounded-[10px] shadow-none">
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h2 className="mr-auto text-[22px] font-semibold">{section}</h2>
+        <h2 className="mr-auto text-[1.2rem] font-semibold">{section}</h2>
         {contracts && (
-          <Select aria-label="Contract status" className="min-h-[44px] text-[16px] sm:w-auto" value={status}
+          <Select aria-label="Contract status" className="min-h-[44px] text-[0.9rem] sm:w-auto" value={status}
             onChange={(event) => { setStatus(event.target.value); setPage(1); setNotice(""); }}>
             <option value="">All contracts</option>
             <option value="active">Active</option>
@@ -106,14 +106,14 @@ export function PersonnelFiles({ person, section }: { person: PeopleProfile; sec
           </Select>
         )}
         {canAdd && (
-          <Button className="min-h-[44px] text-[16px]" onClick={() => {
+          <Button className="min-h-[44px] text-[0.9rem]" onClick={() => {
             setNotice("");
             setEditor(contracts ? { type: "contract" } : { type: "document" });
           }}>{contracts ? "Add contract" : "Upload document"}</Button>
         )}
       </div>
-      {notice && <p role="status" className="mb-3 text-[16px]">{notice}</p>}
-      {download.isError && <p role="alert" className="text-[16px] text-red-700">Download failed. Try again.</p>}
+      {notice && <p role="status" className="mb-3 text-[0.9rem]">{notice}</p>}
+      {download.isError && <p role="alert" className="text-[0.9rem] text-red-700">Download failed. Try again.</p>}
       {records.isError ? (
         <EmptyState title={`Couldn’t load ${section.toLowerCase()}`} description={firstError(records.error)}
           action={<Button variant="secondary" onClick={() => void records.refetch()}>Try again</Button>} />
@@ -131,16 +131,16 @@ export function PersonnelFiles({ person, section }: { person: PeopleProfile; sec
               : (manageContracts ? { type: "contract", item: row } : null);
             const label = "category" in row ? row.title : `${row.kind_label} starting ${dateLabel(row.start_date)}`;
             return (
-              <li key={row.id} className="grid items-center gap-3 py-4 text-[16px] last:pb-0 lg:grid-cols-[1.3fr_1fr_auto]">
+              <li key={row.id} className="grid items-center gap-3 py-4 text-[0.9rem] last:pb-0 lg:grid-cols-[1.3fr_1fr_auto]">
                 {"category" in row ? (
                   <>
                     <div className="min-w-0 [overflow-wrap:anywhere]">
                       <p className="font-semibold">{row.title}</p>
-                      <p className="text-[15px] text-muted">{row.category_label} · {row.original_name}</p>
+                      <p className="text-[0.85rem] text-muted">{row.category_label} · {row.original_name}</p>
                     </div>
                     <div>
                       <p>{row.expires_on ? `${warning || "Expires"} · ${dateLabel(row.expires_on)}` : "No expiry date"}</p>
-                      <p className="text-[15px] text-muted">{row.visible_to_employee ? "Shared with employee" : "HR only"}</p>
+                      <p className="text-[0.85rem] text-muted">{row.visible_to_employee ? "Shared with employee" : "HR only"}</p>
                     </div>
                   </>
                 ) : (
@@ -150,19 +150,19 @@ export function PersonnelFiles({ person, section }: { person: PeopleProfile; sec
                         <span className="font-semibold">{row.kind_label}</span>
                         <StatusBadge status={row.status} />
                       </div>
-                      <p className="mt-1 text-[15px] text-muted">
+                      <p className="mt-1 text-[0.85rem] text-muted">
                         {dateLabel(row.start_date)} {row.end_date ? `to ${dateLabel(row.end_date)}` : "· No end date"}
                       </p>
-                      {warning && <p className="text-[15px] font-medium">{warning}</p>}
+                      {warning && <p className="text-[0.85rem] font-medium">{warning}</p>}
                     </div>
-                    <p className="text-[15px] [overflow-wrap:anywhere]">{row.signed_document_title || "No signed document linked"}</p>
+                    <p className="text-[0.85rem] [overflow-wrap:anywhere]">{row.signed_document_title || "No signed document linked"}</p>
                   </>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                  {file && <Button variant="secondary" size="sm" className="min-h-[44px] text-[15px]"
+                  {file && <Button variant="secondary" size="sm" className="min-h-[44px] text-[0.85rem]"
                     aria-label={`Download ${label}`} disabled={download.isPending}
                     onClick={() => download.mutate(file)}>Download</Button>}
-                  {edit && <Button variant="ghost" size="sm" className="min-h-[44px] text-[15px]"
+                  {edit && <Button variant="ghost" size="sm" className="min-h-[44px] text-[0.85rem]"
                     aria-label={`Edit ${label}`} onClick={() => { setNotice(""); setEditor(edit); }}>Edit</Button>}
                 </div>
               </li>

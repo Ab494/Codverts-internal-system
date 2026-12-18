@@ -85,7 +85,7 @@ export default function PeoplePage() {
     enabled: allowed,
   });
 
-  if (!ready) return <p className="p-4 text-[14px] text-muted">Loading staff records…</p>;
+  if (!ready) return <p className="p-4 text-[0.8rem] text-muted">Loading staff records…</p>;
   if (!allowed) return <EmptyState title="You don’t have access to employee records" action={hireAction} />;
 
   function changeFilter(key: keyof typeof filters, value: string) {
@@ -159,7 +159,7 @@ export default function PeoplePage() {
           {filtered && <Button variant="ghost" onClick={clearFilters}>Clear filters</Button>}
         </div>
         {options.isError && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 px-4 pb-3 text-[14px]">
+          <div role="alert" className="flex flex-wrap items-center gap-2 px-4 pb-3 text-[0.8rem]">
             Couldn’t load department and status filters. {firstError(options.error)}
             <Button variant="secondary" size="sm" onClick={() => void options.refetch()}>Retry filters</Button>
           </div>

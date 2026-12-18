@@ -20,7 +20,7 @@ const fields = [
 const blank: KinInput = {
   full_name: "", relationship: "", phone: "", alternative_phone: "", email: "", address: "", is_primary: false,
 };
-const button = "min-h-[44px] text-[16px]";
+const button = "min-h-[44px] text-[0.9rem]";
 type Editor = { pk?: number; values: KinInput; locked: boolean };
 type Props = { id: string; canEdit: boolean; canCopy: boolean };
 
@@ -117,9 +117,9 @@ export function NextOfKin({ id, canEdit, canCopy }: Props) {
   if (!rows) return <Skeleton className="mt-4 h-32 w-full" />;
 
   return (
-    <Card className="mt-4 rounded-[10px] text-[16px] shadow-none">
+    <Card className="mt-4 rounded-[10px] text-[0.9rem] shadow-none">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-[22px] font-semibold">
+        <h2 className="text-[1.2rem] font-semibold">
           {editor ? (editor.pk ? "Edit next of kin" : "Add next of kin") : "Next of kin"}
         </h2>
         {canEdit && !editor && !removing && <Button className={button} onClick={() => open()}>Add next of kin</Button>}
@@ -138,9 +138,9 @@ export function NextOfKin({ id, canEdit, canCopy }: Props) {
             <div className="grid gap-4 font-medium sm:grid-cols-2 lg:grid-cols-3">
               {fields.map(([key, label, type, max, required]) => (
                 <label className="min-w-0" key={key}>{label}
-                  {!required && <span className="text-[15px] font-normal text-muted"> (optional)</span>}
+                  {!required && <span className="text-[0.85rem] font-normal text-muted"> (optional)</span>}
                   <Input type={type} required={required} maxLength={max} value={editor.values[key]}
-                    className="mt-1 h-[48px] text-[16px] font-normal"
+                    className="mt-1 h-[48px] text-[0.9rem] font-normal"
                     onChange={(event) => setEditor({ ...editor, values: {
                       ...editor.values, [key]: event.target.value,
                     } })} />
@@ -171,7 +171,7 @@ export function NextOfKin({ id, canEdit, canCopy }: Props) {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="font-semibold [overflow-wrap:anywhere]">
                   {row.full_name} · {row.relationship}
-                  {row.is_primary && <span className="ml-3 text-[15px] font-medium text-brand-800">Primary</span>}
+                  {row.is_primary && <span className="ml-3 text-[0.85rem] font-medium text-brand-800">Primary</span>}
                 </h3>
                 {canEdit && !removing && (
                   <div className="flex gap-2">
@@ -184,7 +184,7 @@ export function NextOfKin({ id, canEdit, canCopy }: Props) {
               </div>
               <dl className="mt-3 grid gap-4 [overflow-wrap:anywhere] sm:grid-cols-2 lg:grid-cols-4">
                 {fields.slice(2).map(([key, label]) => row[key] && (
-                  <div key={key}><dt className="mb-1 text-[15px] text-muted">{label}</dt><dd>{row[key]}</dd></div>
+                  <div key={key}><dt className="mb-1 text-[0.85rem] text-muted">{label}</dt><dd>{row[key]}</dd></div>
                 ))}
               </dl>
               {canEdit && removing === row.id && (
