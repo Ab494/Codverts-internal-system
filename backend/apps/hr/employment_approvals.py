@@ -1,7 +1,8 @@
-"""Named employment review. Approval reserves a revision for a separate application step."""
+"""Named employment review. Apply due approvals and reserve future changes."""
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from drf_spectacular.utils import extend_schema
@@ -101,10 +102,24 @@ def bump(draft):
     draft.save(update_fields=["version", "updated_at"])
 
 
+def application_status(submission, outcome):
+    if outcome != Outcome.APPROVED:
+        return None
+    attempts = list(submission.attempts.all())
+    if attempts:
+        return attempts[0].result
+    return "scheduled" if submission.revision.effective_from > timezone.localdate() else "due"
+
+
 class DecisionOutput(serializers.ModelSerializer):
+    application_status = serializers.SerializerMethodField()
+
+    def get_application_status(self, obj) -> str | None:
+        return application_status(obj.submission, obj.outcome)
+
     class Meta:
         model = EmploymentDecision
-        fields = ("actor", "outcome", "comment", "decided_at")
+        fields = ("actor", "outcome", "comment", "decided_at", "application_status")
 
 
 class ReviewSummary(serializers.ModelSerializer):
@@ -114,6 +129,11 @@ class ReviewSummary(serializers.ModelSerializer):
     version = serializers.IntegerField(source="revision.request.version")
     state = serializers.SerializerMethodField()
 
+    application_status = serializers.SerializerMethodField()
+
+    def get_application_status(self, obj) -> str | None:
+        return application_status(obj, self.get_state(obj))
+
     def get_state(self, obj) -> str:
         decision = getattr(obj, "decision", None)
         return decision.outcome if decision else "pending"
@@ -121,7 +141,7 @@ class ReviewSummary(serializers.ModelSerializer):
     class Meta:
         model = EmploymentSubmission
         fields = ("id", "reference", "employee", "requester", "version", "revision",
-                  "route", "approver", "skipped_primary", "submitted_at", "state")
+                  "route", "approver", "skipped_primary", "submitted_at", "state", "application_status")
 
 
 class ReviewDetail(ReviewSummary):
@@ -202,7 +222,7 @@ class EmploymentReviewViewSet(ReviewAccess, mixins.ListModelMixin, mixins.Retrie
             return self.queryset
         user = self.request.user
         require(allowed(user, "view_records"))
-        rows = EmploymentSubmission.objects.select_related("revision__request", "decision")
+        rows = EmploymentSubmission.objects.select_related("revision__request", "decision").prefetch_related("attempts")
         if not allowed(user, "view_employment_requests"):
             scope = Q(pk__in=[])
             if allowed(user, "edit_records", "submit_employment_changes"):
@@ -249,4 +269,7 @@ class EmploymentReviewViewSet(ReviewAccess, mixins.ListModelMixin, mixins.Retrie
         if outcome != Outcome.APPROVED:
             EmploymentReviewHold.objects.filter(submission=target).delete()
         bump(draft)
+        if outcome == Outcome.APPROVED and target.revision.effective_from <= timezone.localdate():
+            from .employment_application import apply_submission
+            apply_submission(target.pk, source="approval")
         return Response(DecisionOutput(decision).data)

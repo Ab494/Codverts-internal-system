@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 from unittest import skipUnless
 from unittest.mock import patch
@@ -67,6 +68,11 @@ class FlowFixture:
         url = reverse("employment-draft-submit", args=[self.person.pk, pk or self.pk])
         return self.post(self.author, url, version=version, **extra)
 
+    def scheduled_submission(self):
+        self.data["proposal"]["effective_from"] = (self.base.effective_from + timedelta(days=1)).isoformat()
+        self.pk = self.create()
+        return self.pending()
+
     def pending(self):
         self.route()
         response = self.submit()
@@ -112,7 +118,7 @@ class EmploymentApprovalTests(FlowFixture, APITestCase):
         self.assertEqual(self.decide(response.data["id"], actor=self.author).status_code, 404)
 
     def test_only_assigned_reviewer_can_decide_even_after_route_change(self):
-        pk = self.pending()
+        pk = self.scheduled_submission()
         self.route(self.other)
         self.assertEqual(self.decide(pk, actor=self.other).status_code, 404)
         self.assertEqual(self.decide(pk, actor=self.viewer).status_code, 403)
@@ -222,7 +228,7 @@ class EmploymentApprovalTests(FlowFixture, APITestCase):
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locking")
 class EmploymentDecisionRaceTests(FlowFixture, APITransactionTestCase):
     def test_decision_racing_with_withdrawal_has_one_winner(self):
-        pk = self.pending()
+        pk = self.scheduled_submission()
         barrier = Barrier(2)
 
         def run(action):
@@ -243,4 +249,4 @@ class EmploymentDecisionRaceTests(FlowFixture, APITransactionTestCase):
             self.assertEqual(sorted(pool.map(run, ("decide", "withdraw"))), [200, 409])
         decision = EmploymentDecision.objects.get()
         self.assertEqual(EmploymentReviewHold.objects.exists(), decision.outcome == "approved")
-        self.assertEqual(EmploymentChangeRequest.objects.get().version, 3)
+        self.assertEqual(EmploymentChangeRequest.objects.get(pk=self.pk).version, 3)

@@ -76,6 +76,8 @@ class EmploymentRecord(models.Model):
         HIRED = "hired", "Hired"
         PROMOTION = "promotion", "Promotion"
         TRANSFER = "transfer", "Transfer"
+        SUPERVISOR = "supervisor", "Supervisor change"
+        POSITION = "position", "Position assignment"
         STATUS_CHANGE = "status_change", "Status change"
         CONTRACT_CHANGE = "contract_change", "Contract change"
         CORRECTION = "correction", "Correction"
@@ -523,6 +525,34 @@ class EmploymentReviewHold(models.Model):
     """Only one pending or approved-but-unapplied employment change per employee."""
     employee = models.OneToOneField(EmployeeProfile, on_delete=models.PROTECT, related_name="+")
     submission = models.OneToOneField(EmploymentSubmission, on_delete=models.PROTECT, related_name="hold")
+
+
+class EmploymentApplicationAttempt(models.Model):
+    """One execution outcome. Technical errors and personal data stay out of this log."""
+    class Result(models.TextChoices):
+        APPLIED = "applied", "Applied"
+        BLOCKED = "blocked", "Review required"
+        FAILED = "failed", "Failed"
+
+    submission = models.ForeignKey(EmploymentSubmission, on_delete=models.PROTECT, related_name="attempts")
+    record = models.OneToOneField(EmploymentRecord, null=True, on_delete=models.PROTECT, related_name="+")
+    result = models.CharField(max_length=12, choices=Result.choices)
+    source = models.CharField(max_length=12, choices=[("approval", "Approval"), ("command", "Command"), ("retry", "Retry")])
+    code = models.CharField(max_length=40, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["submission"], condition=Q(result="applied"), name="hr_apply_submission_once",
+            ),
+            models.CheckConstraint(
+                condition=(Q(result="applied", record__isnull=False, code="") |
+                           (Q(result__in=["blocked", "failed"], record__isnull=True) & ~Q(code=""))),
+                name="hr_apply_outcome_record",
+            ),
+        ]
 
 
 class EmploymentContract(models.Model):
