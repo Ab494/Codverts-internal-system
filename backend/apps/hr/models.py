@@ -407,6 +407,70 @@ class EmployeeDocument(models.Model):
         ordering = ["-created_at", "-pk"]
 
 
+class EmploymentChangeRequest(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        CANCELLED = "cancelled", "Cancelled"
+
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.PROTECT, related_name="change_requests")
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def reference(self):
+        return f"EC-{self.pk:06d}"
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+        indexes = [models.Index(fields=["employee", "requester", "status"], name="hr_change_owner_status")]
+        constraints = [
+            models.CheckConstraint(condition=Q(version__gte=1), name="hr_change_version_positive"),
+            models.CheckConstraint(
+                condition=Q(status="draft", cancelled_at__isnull=True) | Q(status="cancelled", cancelled_at__isnull=False),
+                name="hr_change_cancellation_state",
+            ),
+        ]
+
+
+class EmploymentChangeRevision(models.Model):
+    class Kind(models.TextChoices):
+        PROMOTION = "promotion", "Promotion"
+        TRANSFER = "transfer", "Department transfer"
+        SUPERVISOR = "supervisor", "Supervisor change"
+        TYPE = "employment_type", "Employment type change"
+        POSITION = "position", "Position assignment"
+
+    request = models.ForeignKey(EmploymentChangeRequest, on_delete=models.PROTECT, related_name="revisions")
+    number = models.PositiveIntegerField()
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    effective_from = models.DateField()
+    base_record = models.ForeignKey(EmploymentRecord, on_delete=models.PROTECT, related_name="+")
+    justification = models.TextField(max_length=2000)
+    proposal = models.JSONField()
+    comparison = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-number"]
+        constraints = [
+            models.UniqueConstraint(fields=["request", "number"], name="hr_change_revision_number"),
+        ]
+
+
+class EmploymentChangeEvidence(models.Model):
+    revision = models.ForeignKey(EmploymentChangeRevision, on_delete=models.PROTECT, related_name="evidence")
+    document = models.ForeignKey(EmployeeDocument, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["revision", "document"], name="hr_change_revision_document"),
+        ]
+
+
 class EmploymentContract(models.Model):
     class Kind(models.TextChoices):
         PERMANENT = "permanent", "Permanent"
