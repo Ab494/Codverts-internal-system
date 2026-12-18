@@ -22,6 +22,7 @@ import {
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/team-api";
 import { useCan } from "@/lib/use-can";
 
+import { PersonnelFiles } from "./personnel-files";
 import { PrivateIdentifiers } from "./private-identifiers";
 
 const reasonLabels: Record<string, string> = {
@@ -34,7 +35,7 @@ const reasonLabels: Record<string, string> = {
   left: "Left the company",
 };
 
-const sections = ["Overview", "Employment history", "Bank and IDs"] as const;
+const sections = ["Overview", "Employment history", "Documents", "Contracts", "Bank and IDs"] as const;
 type Section = (typeof sections)[number];
 
 function Facts({ items }: { items: string[][] }) {
@@ -153,9 +154,17 @@ function BankAndIds({ id, canReveal }: { id: string; canReveal: boolean }) {
 
 function EmployeeProfile({ id }: { id: string }) {
   const { ready, can } = useCan();
-  const [section, setSection] = useState<Section>("Overview");
+  const [selected, setSection] = useState<Section>("Overview");
   const allowed = can("people.view_records");
   const canReveal = can("people.view_sensitive_ids");
+  const canContracts = can("people.view_contracts") || can("people.manage_contracts");
+  const canDocuments = can("people.view_documents") || can("people.manage_documents");
+  const visibleSections = sections.filter((label) => {
+    if (label === "Contracts") return canContracts;
+    if (label === "Documents") return canDocuments || canContracts;
+    return true;
+  });
+  const section = visibleSections.includes(selected) ? selected : "Overview";
   const profile = useQuery({
     queryKey: ["people", id, "profile"],
     queryFn: ({ signal }) => fetchPeopleProfile(id, signal),
@@ -190,7 +199,7 @@ function EmployeeProfile({ id }: { id: string }) {
             <p className="mt-1 text-[16px] text-muted">Personnel file · Staff no. {profile.data.employee_id}</p>
           </header>
           <div role="group" aria-label="Personnel file sections" className="mb-5 flex flex-wrap gap-x-5 border-b border-line">
-            {sections.map((label) => (
+            {visibleSections.map((label) => (
               <button
                 type="button"
                 key={label}
@@ -206,6 +215,13 @@ function EmployeeProfile({ id }: { id: string }) {
           </div>
           {section === "Overview" && <Overview person={profile.data} />}
           {section === "Employment history" && <EmploymentHistory id={id} />}
+          {(section === "Documents" || section === "Contracts") && (
+            <PersonnelFiles
+              key={`${id}:${section}:${canDocuments}:${canContracts}:${can("people.manage_documents")}:${can("people.manage_contracts")}`}
+              section={section}
+              person={profile.data}
+            />
+          )}
           {section === "Bank and IDs" && <BankAndIds key={String(canReveal)} id={id} canReveal={canReveal} />}
         </>
       )}

@@ -37,9 +37,9 @@ function endpoint(scope: DocumentScope) {
   return scope === "hr" ? hrEndpoint : "/me/documents/";
 }
 
-export async function fetchEmployeeDocuments(scope: DocumentScope, page: number, search: string, signal: AbortSignal) {
+export async function fetchEmployeeDocuments(scope: DocumentScope, page: number, search: string, signal: AbortSignal, employee?: number) {
   const { data } = await apiClient.get<PaginatedResponse<EmployeeDocument>>(endpoint(scope), {
-    params: { page, search: search.trim() || undefined }, signal,
+    params: { page, employee: scope === "hr" ? employee : undefined, search: search.trim() || undefined }, signal,
   });
   return data;
 }
