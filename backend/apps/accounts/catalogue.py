@@ -97,6 +97,8 @@ CATALOGUE = [
         ("view_sensitive_ids", "View ID, KRA, NSSF and SHA Numbers"),
         ("view_personal_details", "View Date of Birth and Emergency Contact"),
         ("manage_personal_details", "Edit Date of Birth and Emergency Contact"),
+        ("view_next_of_kin", "View Next of Kin"),
+        ("manage_next_of_kin", "Manage Next of Kin"),
         ("manage_approval_flows", "Manage Approval Flows"),
     ]),
     ("payroll", "Payroll", [
@@ -138,6 +140,7 @@ SENSITIVE_CODES = frozenset(
     + [f"people.{a}" for a in (
         "view_sensitive_ids", "view_contracts", "manage_contracts", "view_documents",
         "view_personal_details", "manage_personal_details",
+        "view_next_of_kin", "manage_next_of_kin",
         "manage_documents", "view_discipline", "manage_discipline", "approve_time_off",
     )]
 )
