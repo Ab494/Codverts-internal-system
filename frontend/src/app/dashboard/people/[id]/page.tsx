@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import {
@@ -22,6 +23,7 @@ import {
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/team-api";
 import { useCan } from "@/lib/use-can";
 
+import { PersonalDetailsPanel } from "./personal-details";
 import { PersonnelFiles } from "./personnel-files";
 import { PrivateIdentifiers } from "./private-identifiers";
 
@@ -51,7 +53,7 @@ function Facts({ items }: { items: string[][] }) {
   );
 }
 
-function Overview({ person }: { person: PeopleProfile }) {
+function Overview({ person, birth }: { person: PeopleProfile; birth?: string | null }) {
   return (
     <Card className="rounded-[10px] shadow-none">
       <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
@@ -77,6 +79,12 @@ function Overview({ person }: { person: PeopleProfile }) {
               <dt className="mb-1 text-[15px] text-muted">Phone</dt>
               <dd className="font-medium">{person.phone || "Not on file"}</dd>
             </div>
+            {birth !== undefined && (
+              <div>
+                <dt className="mb-1 text-[15px] text-muted">Date of birth</dt>
+                <dd className="font-medium">{birth ? formatDate(`${birth}T12:00:00`) : "Not on file"}</dd>
+              </div>
+            )}
           </dl>
         </section>
       </div>
@@ -156,6 +164,9 @@ function EmployeeProfile({ id }: { id: string }) {
   const { ready, can } = useCan();
   const [selected, setSection] = useState<Section>("Overview");
   const allowed = can("people.view_records");
+  const account = useQuery({ queryKey: ["me"], queryFn: fetchMe });
+  const canReadPersonal = can("people.view_personal_details");
+  const canEditPersonal = can("people.manage_personal_details");
   const canReveal = can("people.view_sensitive_ids");
   const canContracts = can("people.view_contracts") || can("people.manage_contracts");
   const canDocuments = can("people.view_documents") || can("people.manage_documents");
@@ -165,7 +176,7 @@ function EmployeeProfile({ id }: { id: string }) {
     return true;
   });
   const section = visibleSections.includes(selected) ? selected : "Overview";
-  const profile = useQuery({
+  const { data: person, isPending, isError, error, refetch } = useQuery({
     queryKey: ["people", id, "profile"],
     queryFn: ({ signal }) => fetchPeopleProfile(id, signal),
     enabled: ready && allowed,
@@ -179,24 +190,24 @@ function EmployeeProfile({ id }: { id: string }) {
       <Link href="/dashboard/people" className={buttonClass("ghost", "sm", "-ml-3 mb-3 text-[16px] text-brand-800")}>
         <ArrowLeft size={17} aria-hidden="true" /> Staff records
       </Link>
-      {profile.isPending ? (
+      {isPending ? (
         <Skeleton className="h-40 w-full" />
-      ) : profile.isError ? (
+      ) : isError ? (
         <EmptyState
           title="Couldn’t load the employee profile"
-          description={firstError(profile.error)}
-          action={<Button variant="secondary" onClick={() => void profile.refetch()}>Try again</Button>}
+          description={firstError(error)}
+          action={<Button variant="secondary" onClick={() => void refetch()}>Try again</Button>}
         />
       ) : (
         <>
           <header className="mb-5">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="min-w-0 text-[28px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">
-                {profile.data.full_name || profile.data.email}
+                {person.full_name || person.email}
               </h1>
-              <StatusBadge status={profile.data.employment_status} />
+              <StatusBadge status={person.employment_status} />
             </div>
-            <p className="mt-1 text-[16px] text-muted">Personnel file · Staff no. {profile.data.employee_id}</p>
+            <p className="mt-1 text-[16px] text-muted">Personnel file · Staff no. {person.employee_id}</p>
           </header>
           <div role="group" aria-label="Personnel file sections" className="mb-5 flex flex-wrap gap-x-5 border-b border-line">
             {visibleSections.map((label) => (
@@ -213,13 +224,21 @@ function EmployeeProfile({ id }: { id: string }) {
               </button>
             ))}
           </div>
-          {section === "Overview" && <Overview person={profile.data} />}
+          {section === "Overview" && (
+            <PersonalDetailsPanel
+              key={`${account.data?.id}:${id}:${canReadPersonal}:${canEditPersonal}`}
+              id={id}
+              canRead={!!account.data && canReadPersonal}
+              canEdit={!!account.data && canEditPersonal}
+              renderOverview={(birth) => <Overview person={person} birth={birth} />}
+            />
+          )}
           {section === "Employment history" && <EmploymentHistory id={id} />}
           {(section === "Documents" || section === "Contracts") && (
             <PersonnelFiles
               key={`${id}:${section}:${canDocuments}:${canContracts}:${can("people.manage_documents")}:${can("people.manage_contracts")}`}
               section={section}
-              person={profile.data}
+              person={person}
             />
           )}
           {section === "Bank and IDs" && <BankAndIds key={String(canReveal)} id={id} canReveal={canReveal} />}

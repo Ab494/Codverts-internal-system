@@ -123,3 +123,18 @@ export async function hireEmployee(input: HireInput, signal: AbortSignal) {
   const { data } = await apiClient.post<PeopleProfile>(`${employees}hire/`, input, { signal });
   return data;
 }
+
+export interface PersonalDetails {
+  date_of_birth: string | null;
+  emergency_contact_name: string;
+  emergency_contact_phone: string;
+}
+
+export async function fetchPersonalDetails(id: string, signal: AbortSignal) {
+  const { data } = await apiClient.get<PersonalDetails>(`${employees}${id}/personal-details/`, { signal });
+  return data;
+}
+
+export async function updatePersonalDetails(id: string, changes: Partial<PersonalDetails>, signal: AbortSignal) {
+  await apiClient.patch(`${employees}${id}/personal-details/`, changes, { signal });
+}
