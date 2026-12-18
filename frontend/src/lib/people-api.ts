@@ -29,9 +29,32 @@ export type MaskedIdentifiers = Record<Identifier, string>;
 
 const employees = "/people/employees/";
 
-export async function fetchPeople(page: number, search: string, employmentType: string, signal: AbortSignal) {
+interface DirectoryOptions {
+  departments: { id: number; name: string }[];
+  statuses: Record<string, string>;
+}
+
+export async function fetchDirectoryOptions(signal: AbortSignal) {
+  const { data } = await apiClient.get<DirectoryOptions>(`${employees}directory-options/`, { signal });
+  return data;
+}
+
+interface DirectoryFilters {
+  search: string;
+  department: string;
+  employmentType: string;
+  status: string;
+}
+
+export async function fetchPeople(page: number, filters: DirectoryFilters, signal: AbortSignal) {
   const { data } = await apiClient.get<PaginatedResponse<TeamMember>>(employees, {
-    params: { page, search: search.trim() || undefined, employment_type: employmentType || undefined },
+    params: {
+      page,
+      search: filters.search.trim() || undefined,
+      department: filters.department || undefined,
+      employment_type: filters.employmentType || undefined,
+      employment_status: filters.status || undefined,
+    },
     signal,
   });
   return data;

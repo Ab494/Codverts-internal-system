@@ -8,7 +8,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { Button, buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { PageHeader } from "@/components/ui/page-header";
+import styles from "../people.module.css";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { Wizard } from "@/components/wizard";
@@ -18,7 +18,7 @@ import { useCan } from "@/lib/use-can";
 
 import { BankIdsStep, CheckStep, initialHire, JobStep, PersonStep, type HireDraft } from "./hire-steps";
 
-const steps = ["Person", "Job", "Bank and IDs", "Check and create"];
+const steps = ["Employee account", "Job details", "Bank and IDs", "Review and create"];
 
 function hireError(error: unknown) {
   const data = (error as { response?: { data?: Record<string, unknown> } })?.response?.data;
@@ -138,13 +138,13 @@ export default function HireEmployeePage() {
   if (ready && !allowed) return <EmptyState title="You don’t have access to hire employees" />;
 
   return (
-    <div className="p-4 sm:p-8">
+    <div className={styles.hiring}>
       {canView && (
         <Link href="/dashboard/people" className={buttonClass("ghost", "sm", "-ml-3 mb-3")}>
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to People
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Staff records
         </Link>
       )}
-      <PageHeader title="Hire employee" />
+      <h1>Hire employee</h1>
       {options.isError ? (
         <EmptyState title="Couldn’t load hiring options" description={firstError(options.error)}
           action={<Button variant="secondary" onClick={() => void options.refetch()}>Try again</Button>} />
