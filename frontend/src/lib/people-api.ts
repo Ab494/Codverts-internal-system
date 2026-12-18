@@ -8,6 +8,9 @@ export interface PeopleProfile extends TeamMember {
 export interface EmploymentHistoryEntry {
   id: number;
   effective_from: string;
+  department: number | null;
+  position: number | null;
+  supervisor: number | null;
   department_name: string;
   position_title: string;
   supervisor_name: string;

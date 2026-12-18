@@ -8,14 +8,12 @@ import { ArrowLeft } from "lucide-react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchMe } from "@/lib/auth";
 import { firstError } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import {
-  fetchEmploymentHistory,
   fetchMaskedIdentifiers,
   fetchPeopleProfile,
   type PeopleProfile,
@@ -23,20 +21,11 @@ import {
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/team-api";
 import { useCan } from "@/lib/use-can";
 
+import { EmploymentHistory } from "./employment-history";
 import { NextOfKin } from "./next-of-kin";
 import { PersonalDetailsPanel } from "./personal-details";
 import { PersonnelFiles } from "./personnel-files";
 import { PrivateIdentifiers } from "./private-identifiers";
-
-const reasonLabels: Record<string, string> = {
-  hired: "Hired",
-  promotion: "Promotion",
-  transfer: "Transfer",
-  status_change: "Status change",
-  contract_change: "Contract change",
-  correction: "Correction",
-  left: "Left the company",
-};
 
 const sections = ["Overview", "Employment history", "Documents", "Contracts", "Bank and IDs"] as const;
 type Section = (typeof sections)[number];
@@ -89,54 +78,6 @@ function Overview({ person, birth }: { person: PeopleProfile; birth?: string | n
           </dl>
         </section>
       </div>
-    </Card>
-  );
-}
-
-function EmploymentHistory({ id }: { id: string }) {
-  const [page, setPage] = useState(1);
-  const history = useQuery({
-    queryKey: ["people", id, "history", page],
-    queryFn: ({ signal }) => fetchEmploymentHistory(id, page, signal),
-  });
-
-  if (history.isPending) return <Skeleton className="h-40 w-full" />;
-  if (history.isError) return (
-    <EmptyState
-      title="Couldn’t load employment history"
-      description={firstError(history.error)}
-      action={<Button variant="secondary" onClick={() => void history.refetch()}>Try again</Button>}
-    />
-  );
-  const { results, next, previous, count } = history.data;
-  if (!results.length) return <EmptyState title="No employment history recorded" />;
-
-  return (
-    <Card className="rounded-[10px] shadow-none">
-      <h2 className="text-[22px] font-semibold">Employment history</h2>
-      <ol className="mt-4 divide-y divide-line border-t border-line">
-        {results.map((record) => (
-          <li key={record.id} className="grid gap-4 py-5 last:pb-0 lg:grid-cols-[230px_1fr]">
-            <div>
-              <time dateTime={record.effective_from} className="text-[15px] text-muted">
-                {formatDate(record.effective_from)}
-              </time>
-              <h3 className="my-1 text-[18px] font-semibold">{reasonLabels[record.reason] ?? record.reason}</h3>
-              <StatusBadge status={record.status} />
-            </div>
-            <Facts items={[
-              ["Position", record.position_title || "Unassigned"],
-              ["Department", record.department_name || "Unassigned"],
-              ["Supervisor", record.supervisor_name || "Unassigned"],
-              ["Employment type", EMPLOYMENT_TYPE_LABELS[record.employment_type] ?? record.employment_type],
-            ]} />
-          </li>
-        ))}
-      </ol>
-      {(next || previous) && (
-        <Pagination page={page} count={count} hasNext={!!next} hasPrevious={!!previous}
-          noun={count === 1 ? "record" : "records"} onPageChange={setPage} />
-      )}
     </Card>
   );
 }
@@ -203,7 +144,7 @@ function EmployeeProfile({ id }: { id: string }) {
         <>
           <header className="mb-5">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="min-w-0 text-[28px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">
+              <h1 className="min-w-0 text-[30px] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">
                 {person.full_name || person.email}
               </h1>
               <StatusBadge status={person.employment_status} />
@@ -217,7 +158,7 @@ function EmployeeProfile({ id }: { id: string }) {
                 key={label}
                 aria-pressed={section === label}
                 onClick={() => setSection(label)}
-                className={`min-h-[46px] cursor-pointer border-b-2 text-[16px] font-medium focus-visible:outline-brand-600 ${section === label
+                className={`min-h-[48px] cursor-pointer border-b-2 text-[16px] font-medium focus-visible:outline-brand-600 ${section === label
                   ? "border-brand-700 text-brand-800"
                   : "border-transparent text-gray-600 hover:text-ink"}`}
               >
@@ -242,7 +183,7 @@ function EmployeeProfile({ id }: { id: string }) {
               canCopy={canReadPersonal}
             />
           )}
-          {section === "Employment history" && <EmploymentHistory id={id} />}
+          {section === "Employment history" && <EmploymentHistory id={id} viewer={account.data?.id} />}
           {(section === "Documents" || section === "Contracts") && (
             <PersonnelFiles
               key={`${id}:${section}:${canDocuments}:${canContracts}:${can("people.manage_documents")}:${can("people.manage_contracts")}`}
