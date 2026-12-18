@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 
 from apps.accounts.permissions import can_read_module
@@ -114,6 +115,31 @@ class EmployeeProfileSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        # HR locks the same profile before appending a dated employment record.
+        # Reload here so a stale Team form cannot undo a concurrent HR update.
+        current = EmployeeProfile.objects.select_for_update().get(pk=instance.pk)
+        if current.employment_records.exists():
+            protected = (
+                "department", "supervisor", "job_title", "employment_type",
+                "employment_status", "date_hired", "date_ended",
+            )
+            errors = {}
+            for field in protected:
+                if field not in validated_data:
+                    continue
+                value = validated_data.pop(field)
+                if field in ("department", "supervisor"):
+                    changed = getattr(value, "pk", None) != getattr(current, field + "_id")
+                else:
+                    changed = value != getattr(current, field)
+                if changed:
+                    errors[field] = "HR manages this field. Refresh the profile or contact HR."
+            if errors:
+                raise serializers.ValidationError(errors)
+        return super().update(current, validated_data)
 
     def get_national_id(self, profile) -> str:
         private = getattr(profile, "private", None)
