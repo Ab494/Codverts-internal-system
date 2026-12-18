@@ -5,6 +5,7 @@ from .attendance import AttendanceViewSet
 from .contracts import EmploymentContractViewSet
 from .documents import EmployeeDocumentViewSet
 from .leave_policies import LeaveTypeListView, LeaveTypeUpdateView
+from .next_of_kin import KinViewSet
 from .offboarding import OffboardingViewSet
 from .onboarding import OnboardingViewSet
 from .personal_details import PersonalDetailsView
@@ -12,6 +13,7 @@ from .recruitment import ApplicantViewSet, VacancyViewSet
 from .views import PeopleEmployeeViewSet
 
 router = SimpleRouter()
+router.register(r"employees/(?P<employee_id>[0-9]+)/next-of-kin", KinViewSet, basename="people-kin")
 router.register("employees", PeopleEmployeeViewSet, basename="people-employee")
 router.register("attendance", AttendanceViewSet, basename="attendance")
 router.register("documents", EmployeeDocumentViewSet, basename="employee-documents")

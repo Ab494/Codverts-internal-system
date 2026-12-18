@@ -216,6 +216,25 @@ class EmployeePrivate(models.Model):
         return cls.objects.filter(**{f"{name}_hash": digest})
 
 
+class NextOfKin(models.Model):
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="next_of_kin")
+    full_name = models.CharField(max_length=120)
+    relationship = models.CharField(max_length=80)
+    phone = models.CharField(max_length=30)
+    alternative_phone = models.CharField(max_length=30, blank=True)
+    email = models.EmailField(blank=True)
+    address = models.CharField(max_length=300, blank=True)
+    is_primary = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-is_primary", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["employee"], condition=Q(is_primary=True), name="hr_one_primary_kin"
+            ),
+        ]
+
+
 class SensitiveAccessLog(models.Model):
     """A record of access to protected employee data, without the revealed value."""
 
