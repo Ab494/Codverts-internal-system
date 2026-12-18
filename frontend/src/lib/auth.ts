@@ -11,9 +11,35 @@ export async function login(credentials: LoginCredentials) {
   return data;
 }
 
-export function logout() {
+let logoutPending = false;
+
+export async function logout() {
+  if (logoutPending) return;
+  logoutPending = true;
+
+  const access = localStorage.getItem("access_token");
   clearTokens();
-  window.location.href = "/login";
+
+  try {
+    if (access) {
+      await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/account-management/password-vault/revoke/`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${access}`,
+          },
+          cache: "no-store",
+          signal: AbortSignal.timeout(3000),
+        },
+      );
+    }
+  } catch {
+    // Logout must complete even if vault revocation is unavailable.
+  } finally {
+    clearTokens();
+    window.location.replace("/login");
+  }
 }
 
 export function isAuthenticated() {

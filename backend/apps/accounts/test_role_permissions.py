@@ -36,7 +36,7 @@ class CatalogueTests(TestCase):
             {
                 c
                 for c in all_codes()
-                if not c.startswith(("meetings.", "people.", "payroll."))  # these modules came after 0005
+                if not c.startswith(("meetings.", "people.", "payroll.", "account_management."))  # these modules came after 0005
                 and c not in later
             },
         )
@@ -53,7 +53,16 @@ class RoleSeedParityTests(TestCase):
                 # Every code except salary and sensitive-ID codes, which are assigned on purpose.
                 from apps.accounts.catalogue import SENSITIVE_CODES
 
-                self.assertEqual(granted, set(all_codes()) - SENSITIVE_CODES, role.slug)
+                account_management_codes = {
+                    code for code in all_codes()
+                    if code.startswith("account_management.")
+                }
+
+                expected = (
+                    set(all_codes()) - SENSITIVE_CODES
+                ) | account_management_codes
+
+                self.assertEqual(granted, expected, role.slug)
                 continue
             legacy = derive_legacy(granted)
             for module, rule in MODULE_ACCESS.items():
@@ -66,6 +75,40 @@ class RoleSeedParityTests(TestCase):
                     self.assertEqual(
                         f"{module}.{action}" in legacy, role.slug in rule["write"], f"{role.slug} {module} {action}"
                     )
+
+    def test_account_management_migration_is_idempotent(self):
+        migration = importlib.import_module(
+            "apps.accounts.migrations.0008_account_management_permissions"
+        )
+
+        from django.db import connection
+        from unittest.mock import Mock
+
+        schema_editor = Mock(connection=connection)
+        before = RolePermission.objects.count()
+
+        migration.forward(django_apps, schema_editor)
+        migration.forward(django_apps, schema_editor)
+
+        self.assertEqual(RolePermission.objects.count(), before)
+
+    def test_account_management_permissions_are_restricted(self):
+        expected = {
+            code for code in all_codes()
+            if code.startswith("account_management.")
+        }
+
+        for role in Role.objects.all():
+            granted = set(
+                role.grants.filter(
+                    code__startswith="account_management."
+                ).values_list("code", flat=True)
+            )
+
+            if role.slug in FULL_ACCESS_ROLES and role.is_system:
+                self.assertEqual(granted, expected, role.slug)
+            else:
+                self.assertFalse(granted, role.slug)
 
     def test_only_new_codes_are_stored_for_seeded_roles(self):
         valid = set(all_codes())

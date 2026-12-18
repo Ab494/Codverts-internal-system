@@ -208,11 +208,6 @@ export async function fetchBulkRotation(id: string, signal?: AbortSignal) {
   }[] }>(`/account-management/bulk-rotation-requests/${id}/`, { signal })).data;
 }
 
-export async function revealBulkPassword(id: string, currentPassword: string) {
-  return (await sensitiveClient.post<{ password: string }>(`/account-management/bulk-rotation-password/${id}/`, {
-    current_password: currentPassword,
-  })).data.password;
-}
 
 const connectionNotifications = "/account-management/connection-notifications/";
 
@@ -524,9 +519,22 @@ export async function fetchPasswordVault() {
   }>("/account-management/password-vault/")).data;
 }
 
+export async function unlockPasswordVault(currentPassword: string) {
+  return (await sensitiveClient.post<{
+    token: string;
+    expires_at: string;
+  }>("/account-management/password-vault/unlock/", {
+    current_password: currentPassword,
+  })).data;
+}
+
+export async function lockPasswordVault() {
+  await sensitiveClient.post("/account-management/password-vault/lock/");
+}
+
 export async function revealVaultPassword(
   record: PasswordVaultRecord,
-  currentPassword: string,
+  unlockToken: string,
 ) {
   return (await sensitiveClient.post<{
     password: string;
@@ -534,6 +542,6 @@ export async function revealVaultPassword(
     account: record.account,
     operation_id: record.operation_id,
     source: record.source,
-    current_password: currentPassword,
+    unlock_token: unlockToken,
   })).data;
 }

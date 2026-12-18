@@ -39,6 +39,29 @@ class AdminResetWorkflowTests(APITestCase):
         cls.requester = users.create_user(email="requester@example.test", password="fixture-request-password")
         cls.approver = users.create_user(email="approver@example.test", password="fixture-approval-password")
         cls.outsider = users.create_user(email="outsider@example.test", password="fixture-outside-password")
+
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            cls.requester,
+            "verify_accounts", "rotate_password",
+            "bulk_rotate", "view_history", "reveal_passwords",
+        )
+        grant_account_permissions(
+            cls.approver,
+            "approve_rotation", "view_history",
+        )
+
+        grant_account_permissions(
+            cls.outsider,
+            "verify_accounts",
+            "rotate_password",
+            "bulk_rotate",
+            "approve_rotation",
+            "view_history",
+        )
+
+
         client = Client.objects.create(name="Example")
         cls.deployment = Deployment.objects.create(client=client, environment_url="https://one.example.test")
         other = Deployment.objects.create(client=client, environment_url="https://two.example.test")
@@ -202,6 +225,11 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.get(url).data["count"], 0)
         self.assertEqual(self.client.post(decision, {"status": "approved", "current_password": "fixture-outside-password"}, format="json").status_code, 404)
         self.client.force_authenticate(self.approver)
+        self.assertEqual(self.client.post(url, self.request_body(), format="json").status_code, 403)
+
+        from .account_test_helpers import grant_account_permissions
+        grant_account_permissions(self.approver, "rotate_password")
+
         self.assertEqual(self.client.post(url, self.request_body(), format="json").status_code, 404)
         self.assertEqual(self.client.post(
             decision, {"status": "approved", "current_password": "fixture-approval-password"}, format="json",
@@ -265,6 +293,21 @@ class AdminResetWorkflowTests(APITestCase):
     def test_system_admins_can_authorize_resets_without_deployment_grants(self):
         role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
         self.outsider.roles.add(role)
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.outsider,
+            "verify_accounts",
+            "manage_connections",
+            "manage_emails",
+            "rotate_password",
+            "bulk_rotate",
+            "approve_rotation",
+            "view_history",
+            "view_vault",
+            "reveal_passwords",
+            "manage_access",
+        )
         superuser = get_user_model().objects.create_superuser(
             email="super@example.test", password="fixture-outside-password",
         )
@@ -382,33 +425,29 @@ class AdminResetWorkflowTests(APITestCase):
         endpoint = reverse("account-management-bulk-rotation-password", args=[job.pk])
         payload = {"current_password": "fixture-request-password"}
         self.client.force_authenticate(self.outsider)
-        self.assertEqual(self.client.post(endpoint, {"current_password": "fixture-outside-password"}, format="json").status_code, 404)
+
+        denied = self.client.post(endpoint, payload, format="json")
+        self.assertEqual(denied.status_code, 403)
+        self.assertNotIn("password", denied.data)
+
+        from .account_test_helpers import grant_account_permissions
+        grant_account_permissions(self.outsider, "reveal_passwords")
+
+        retired = self.client.post(endpoint, payload, format="json")
+        self.assertEqual(retired.status_code, 410)
+        self.assertNotIn("password", retired.data)
+
         self.client.force_authenticate(self.requester)
-        from .account_management_models import DeploymentConnectorCredentials
 
-        DeploymentConnectorCredentials.objects.update_or_create(
-            deployment=self.deployment,
-            defaults={
-                "encrypted_credentials": "mock-connector-credentials",
-                "check_failed": False,
-            },
+        retired = self.client.post(endpoint, payload, format="json")
+        self.assertEqual(retired.status_code, 410)
+        self.assertNotIn("password", retired.data)
+        self.assertIn("no-store", retired["Cache-Control"])
+        self.assertFalse(
+            AuditLog.objects.filter(
+                object_repr="Bulk rotation password retrieved"
+            ).exists()
         )
-
-        with patch(
-            "apps.systems.account_email_lookup.lookup_deployment_account",
-            return_value={
-                "status": "found",
-                "account": {
-                    "id": self.account.remote_id,
-                    "email": "codverts@gmail.com",
-                },
-            },
-        ):
-            reveal = self.client.post(endpoint, payload, format="json")
-        self.assertEqual(reveal.status_code, 200, reveal.data)
-        self.assertEqual(reveal.data["password"], connector.set_password.call_args.args[2])
-        self.assertIn("no-store", reveal["Cache-Control"])
-        self.assertTrue(AuditLog.objects.filter(object_repr="Bulk rotation password retrieved").exists())
 
         detail_url = reverse("account-management-bulk-rotation-detail", args=[saved.pk])
         report = self.client.get(detail_url)
@@ -420,22 +459,9 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertIsNotNone(result["completed_at"])
         self.assertEqual(result["session_verification"], "not_measured")
         self.assertNotIn("encrypted_password", result)
-        self.assertNotIn(reveal.data["password"], str(report.data))
+        self.assertNotIn(connector.set_password.call_args.args[2], str(report.data))
         listing = self.client.get(reverse("account-management-list"), {"shared_admin": True})
         self.assertEqual(listing.data["results"][0]["shared_admin"]["last_password_change"], result["completed_at"])
-        binding = DeploymentAccountDiscoveryState.objects.filter(deployment=self.deployment)
-        binding.update(installation_id="replacement-pos")
-        self.assertEqual(self.client.post(endpoint, payload, format="json").status_code, 400)
-        binding.update(installation_id="first-pos")
-        later = BulkRotationRequest.objects.create(
-            requester=self.requester, idempotency_key=uuid4(), reason="Superseding rotation",
-            targets=saved.targets, requires_approval=False,
-        )
-        BulkRotationTarget.objects.create(
-            operation=later, account=self.account, origin=job.origin, installation=job.installation,
-            encrypted_password="placeholder",
-        )
-        self.assertEqual(self.client.post(endpoint, payload, format="json").status_code, 400)
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(detail_url).status_code, 404)
 
@@ -630,6 +656,21 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.get(history_url).status_code, 403)
         role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
         self.outsider.roles.add(role)
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.outsider,
+            "verify_accounts",
+            "manage_connections",
+            "manage_emails",
+            "rotate_password",
+            "bulk_rotate",
+            "approve_rotation",
+            "view_history",
+            "view_vault",
+            "reveal_passwords",
+            "manage_access",
+        )
         self.client.force_authenticate(self.outsider)
         self.account.can_manage_staff_access = True
         self.account.is_rotation_account = True
@@ -674,6 +715,21 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.post(issue, password, format="json").status_code, 403)
         role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
         self.outsider.roles.add(role)
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.outsider,
+            "verify_accounts",
+            "manage_connections",
+            "manage_emails",
+            "rotate_password",
+            "bulk_rotate",
+            "approve_rotation",
+            "view_history",
+            "view_vault",
+            "reveal_passwords",
+            "manage_access",
+        )
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.post(issue, {"current_password": "wrong"}, format="json").status_code, 403)
         issued = self.client.post(issue, password, format="json")
@@ -700,6 +756,21 @@ class AdminResetWorkflowTests(APITestCase):
         self.outsider.roles.clear()
         self.assertEqual(self.client.post(register, payload, format="json", secure=True).status_code, 400)
         self.outsider.roles.add(role)
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.outsider,
+            "verify_accounts",
+            "manage_connections",
+            "manage_emails",
+            "rotate_password",
+            "bulk_rotate",
+            "approve_rotation",
+            "view_history",
+            "view_vault",
+            "reveal_passwords",
+            "manage_access",
+        )
         with tls_peer("wrong.example.test", []) as (port, cert, requests), route_test_socket(port, cert):
             self.assertEqual(self.client.post(register, payload, format="json", secure=True).status_code, 400)
             self.assertEqual(requests, [])
@@ -736,6 +807,21 @@ class AdminResetWorkflowTests(APITestCase):
             defaults={"name": "Administrator"},
         )
         self.outsider.roles.add(role)
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.outsider,
+            "verify_accounts",
+            "manage_connections",
+            "manage_emails",
+            "rotate_password",
+            "bulk_rotate",
+            "approve_rotation",
+            "view_history",
+            "view_vault",
+            "reveal_passwords",
+            "manage_access",
+        )
         self.client.force_authenticate(self.outsider)
 
         issue = reverse(
@@ -921,6 +1007,21 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.post(issue, issue_fields, format="json").status_code, 403)
         role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
         self.outsider.roles.add(role)
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.outsider,
+            "verify_accounts",
+            "manage_connections",
+            "manage_emails",
+            "rotate_password",
+            "bulk_rotate",
+            "approve_rotation",
+            "view_history",
+            "view_vault",
+            "reveal_passwords",
+            "manage_access",
+        )
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.get(summary).data, {
             "status": "disconnected", "reset_enabled": None, "last_verified_at": None,
@@ -1006,6 +1107,21 @@ class AdminResetWorkflowTests(APITestCase):
         self.assertEqual(self.client.post(url, fields, format="json").status_code, 403)
         role, _ = Role.objects.get_or_create(slug="administrator", defaults={"name": "Administrator"})
         self.outsider.roles.add(role)
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.outsider,
+            "verify_accounts",
+            "manage_connections",
+            "manage_emails",
+            "rotate_password",
+            "bulk_rotate",
+            "approve_rotation",
+            "view_history",
+            "view_vault",
+            "reveal_passwords",
+            "manage_access",
+        )
         self.client.force_authenticate(self.outsider)
         audit = AuditLog.objects.filter(model_label="systems.DeploymentAccountDiscoveryState")
         snapshot = {"admin": {"display_name": "Fresh admin", "enabled": True, "eligible_admin": True, "protected": False}}

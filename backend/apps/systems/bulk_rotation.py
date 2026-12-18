@@ -108,7 +108,16 @@ def process_next_target():
     try:
         if submit:
             with transaction.atomic():
-                require_grant(target.operation.requester, deployment.pk, "request")
+                from django.contrib.auth import get_user_model
+                from .account_permissions import require_account_permission
+
+                requester = get_user_model().objects.filter(
+                    pk=target.operation.requester_id,
+                    is_active=True,
+                ).first()
+
+                require_account_permission(requester, "bulk_rotate")
+                require_grant(requester, deployment.pk, "request")
                 verify_target(target.account, check_connection=True)
                 if expired or not target.account.is_rotation_account:
                     raise ValidationError("The rotation target is no longer eligible.")

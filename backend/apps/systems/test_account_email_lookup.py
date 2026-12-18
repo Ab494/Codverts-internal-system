@@ -44,6 +44,12 @@ class AccountEmailLookupAPITests(APITestCase):
             password="fixture-password",
         )
 
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(cls.operator, "verify_accounts")
+        grant_account_permissions(cls.approver, "verify_accounts")
+        grant_account_permissions(cls.outsider, "verify_accounts")
+
         client = Client.objects.create(name="Lookup fixture")
 
         cls.deployment = Deployment.objects.create(

@@ -38,6 +38,11 @@ class AdministratorEmailTests(APITestCase):
             password=cls.password,
         )
 
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(cls.operator)
+        grant_account_permissions(cls.outsider)
+
         client = Client.objects.create(name="Registry test client")
 
         deployment = Deployment.objects.create(
