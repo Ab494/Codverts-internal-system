@@ -4,12 +4,19 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 
 from apps.accounts.permissions import ModuleRolePermission
 from apps.organization.models import Department, EmployeeProfile
 from apps.organization.serializers import TeamMemberSerializer
 
+from .employment_preview import (
+    CanPreviewEmployment,
+    EmploymentPreviewSerializer,
+    EmploymentProposalSerializer,
+    preview_employment,
+)
 from .models import Position, SECRET_FIELDS, SensitiveAccessLog
 from .serializers import (
     DirectoryOptionsSerializer,
@@ -71,6 +78,19 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
             "departments": Department.objects.filter(pk__in=department_ids).order_by("name"),
             "statuses": dict(EmployeeProfile.EmploymentStatus.choices),
         }).data)
+
+    @extend_schema(request=EmploymentProposalSerializer, responses={200: EmploymentPreviewSerializer})
+    @action(
+        detail=True, methods=["post"], url_path="employment-preview", filter_backends=[],
+        permission_classes=[CanPreviewEmployment], parser_classes=[JSONParser],
+        serializer_class=EmploymentProposalSerializer, pagination_class=None,
+    )
+    def employment_preview(self, request, pk=None):
+        employee = self.get_object()
+        proposal = self.get_serializer(data=request.data)
+        proposal.is_valid(raise_exception=True)
+        result = preview_employment(employee, proposal.validated_data)
+        return Response(EmploymentPreviewSerializer(result).data, headers={"Cache-Control": "no-store"})
 
     @extend_schema(responses=EmploymentHistorySerializer(many=True))
     @action(detail=True, url_path="employment-history", filter_backends=[])
