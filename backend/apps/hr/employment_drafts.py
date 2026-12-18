@@ -69,11 +69,26 @@ class RevisionOutput(serializers.ModelSerializer):
         return [link.document_id for link in obj.evidence.all() if link.document.category in categories]
 
 
+def review_state(revision):
+    submission = getattr(revision, "submission", None)
+    if submission is None:
+        return "draft"
+    decision = getattr(submission, "decision", None)
+    return decision.outcome if decision else "pending"
+
+
 class DraftSummary(serializers.ModelSerializer):
+    workflow_status = serializers.SerializerMethodField()
+
+    def get_workflow_status(self, obj) -> str:
+        if obj.status == EmploymentChangeRequest.Status.CANCELLED:
+            return obj.status
+        return review_state(next(iter(obj.revisions.all()), None))
+
     class Meta:
         model = EmploymentChangeRequest
         fields = ("id", "reference", "employee", "requester", "status", "version", "created_at",
-                  "updated_at", "cancelled_at")
+                  "updated_at", "cancelled_at", "workflow_status")
 
 
 class DraftDetail(DraftSummary):
@@ -108,7 +123,7 @@ def append_revision(employee, actor, data, draft=None):
         draft.version += 1
         draft.save(update_fields=["version", "updated_at"])
     revision = EmploymentChangeRevision.objects.create(
-        request=draft, number=draft.version, kind=data["kind"], justification=data["justification"],
+        request=draft, number=draft.revisions.count() + 1, kind=data["kind"], justification=data["justification"],
         effective_from=proposal["effective_from"], base_record_id=result["base_record_id"],
         proposal={**proposal, "effective_from": proposal["effective_from"].isoformat()},
         comparison=dict(EmploymentPreviewSerializer(result).data),
@@ -133,6 +148,8 @@ class EmploymentDraftViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         rows = EmploymentChangeRequest.objects.filter(
             employee_id=self.kwargs["employee_id"], requester=self.request.user,
         )
+        if self.action in ("list", "retrieve"):
+            rows = rows.prefetch_related("revisions__submission__decision")
         if self.action == "retrieve":
             return rows.prefetch_related("revisions__evidence__document")
         return rows
@@ -144,6 +161,8 @@ class EmploymentDraftViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
     def locked_draft(self, version):
         draft = get_object_or_404(self.get_queryset().select_for_update(), pk=self.kwargs["pk"])
         if draft.status != EmploymentChangeRequest.Status.DRAFT or draft.version != version:
+            raise DraftConflict()
+        if review_state(draft.revisions.first()) not in ("draft", "returned", "withdrawn"):
             raise DraftConflict()
         return draft
 

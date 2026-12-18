@@ -471,6 +471,60 @@ class EmploymentChangeEvidence(models.Model):
         ]
 
 
+class EmploymentApprovalRoute(models.Model):
+    """Versioned named route. The newest configuration applies to new submissions only."""
+    primary = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    alternate = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    configured_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.CheckConstraint(condition=~Q(primary=models.F("alternate")), name="hr_distinct_route_users"),
+        ]
+
+
+class EmploymentSubmission(models.Model):
+    revision = models.OneToOneField(EmploymentChangeRevision, on_delete=models.PROTECT, related_name="submission")
+    route = models.ForeignKey(EmploymentApprovalRoute, on_delete=models.PROTECT, related_name="+")
+    approver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    skipped_primary = models.BooleanField(default=False)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class EmploymentDecision(models.Model):
+    class Outcome(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        RETURNED = "returned", "Returned for correction"
+        REJECTED = "rejected", "Rejected"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    submission = models.OneToOneField(EmploymentSubmission, on_delete=models.PROTECT, related_name="decision")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    outcome = models.CharField(max_length=16, choices=Outcome.choices)
+    comment = models.TextField(max_length=2000, blank=True)
+    decided_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(outcome__in=["approved", "withdrawn"]) |
+                (Q(outcome__in=["returned", "rejected"]) & ~Q(comment="")),
+                name="hr_decision_valid_feedback",
+            ),
+        ]
+
+
+class EmploymentReviewHold(models.Model):
+    """Only one pending or approved-but-unapplied employment change per employee."""
+    employee = models.OneToOneField(EmployeeProfile, on_delete=models.PROTECT, related_name="+")
+    submission = models.OneToOneField(EmploymentSubmission, on_delete=models.PROTECT, related_name="hold")
+
+
 class EmploymentContract(models.Model):
     class Kind(models.TextChoices):
         PERMANENT = "permanent", "Permanent"
