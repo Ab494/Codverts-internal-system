@@ -12,6 +12,7 @@ from apps.organization.serializers import TeamMemberSerializer
 
 from .models import Position, SECRET_FIELDS, SensitiveAccessLog
 from .serializers import (
+    DirectoryOptionsSerializer,
     EmploymentHistorySerializer,
     HireEmployeeSerializer,
     HireOptionsSerializer,
@@ -33,6 +34,7 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
     module = "people"
     action_codes = {
         "list": "people.view_records",
+        "directory_options": "people.view_records",
         "retrieve": "people.view_records",
         "employment_history": "people.view_records",
         "private_details": "people.view_records",
@@ -60,6 +62,15 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
             "private_details": MaskedPrivateDetailsSerializer,
             "reveal": RevealIdentifierSerializer,
         }.get(self.action, super().get_serializer_class())
+
+    @action(detail=False, url_path="directory-options", filter_backends=[],
+            pagination_class=None, serializer_class=DirectoryOptionsSerializer)
+    def directory_options(self, request):
+        department_ids = self.get_queryset().order_by().values("department_id")
+        return Response(self.get_serializer({
+            "departments": Department.objects.filter(pk__in=department_ids).order_by("name"),
+            "statuses": dict(EmployeeProfile.EmploymentStatus.choices),
+        }).data)
 
     @extend_schema(responses=EmploymentHistorySerializer(many=True))
     @action(detail=True, url_path="employment-history", filter_backends=[])
