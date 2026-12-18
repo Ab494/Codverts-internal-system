@@ -95,6 +95,8 @@ CATALOGUE = [
         ("manage_reviews", "Manage Performance Reviews"), ("view_discipline", "View Disciplinary Records"),
         ("manage_discipline", "Manage Disciplinary Records"),
         ("view_sensitive_ids", "View ID, KRA, NSSF and SHA Numbers"),
+        ("view_personal_details", "View Date of Birth and Emergency Contact"),
+        ("manage_personal_details", "Edit Date of Birth and Emergency Contact"),
         ("manage_approval_flows", "Manage Approval Flows"),
     ]),
     ("payroll", "Payroll", [
@@ -135,6 +137,7 @@ SENSITIVE_CODES = frozenset(
        if m == "account_management" for a, _ in acts]
     + [f"people.{a}" for a in (
         "view_sensitive_ids", "view_contracts", "manage_contracts", "view_documents",
+        "view_personal_details", "manage_personal_details",
         "manage_documents", "view_discipline", "manage_discipline", "approve_time_off",
     )]
 )
