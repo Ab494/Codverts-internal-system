@@ -79,8 +79,8 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
     <section className="rounded-card border border-line bg-surface shadow-card">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div>
-          <h2 className="text-[17px] font-semibold text-ink">Phases</h2>
-          <p className="text-[14px] text-muted">The stages of this system, and the payment due as each one completes.</p>
+          <h2 className="text-base font-semibold text-ink">Phases</h2>
+          <p className="text-[0.85rem] text-muted">The stages of this system, and the payment due as each one completes.</p>
         </div>
         <div className="flex items-center gap-2">
           {phases.length === 0 && !isLoading && (
@@ -99,7 +99,7 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
 
       {phases.length > 0 && (
         <div className="border-b border-line px-4 py-3">
-          <div className="flex items-center justify-between text-[14px]">
+          <div className="flex items-center justify-between text-[0.85rem]">
             <span className="text-muted">Payment milestones</span>
             <span className={allocated > 100 ? "font-medium text-danger" : "text-ink"}>
               {allocated}% allocated
@@ -115,10 +115,10 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
         </div>
       )}
 
-      {actionError && <p className="px-4 pt-3 text-[14px] text-red-600">{actionError}</p>}
+      {actionError && <p className="px-4 pt-3 text-[0.85rem] text-red-600">{actionError}</p>}
 
       {isError ? (
-        <p className="p-4 text-[15px] text-red-600">Failed to load phases.</p>
+        <p className="p-4 text-[0.9rem] text-red-600">Failed to load phases.</p>
       ) : isLoading ? (
         <div className="p-4">
           <Skeleton className="h-24 w-full" />
@@ -132,7 +132,7 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-[15px]">
+          <table className="w-full text-left text-[0.9rem]">
             <thead className="border-b border-line bg-gray-50 text-gray-600">
               <tr>
                 <th className={TH}>#</th>
@@ -153,7 +153,7 @@ export function PhasesPanel({ projectId }: { projectId: number }) {
                     {p.start_date || p.end_date ? `${formatDate(p.start_date)} → ${formatDate(p.end_date)}` : "-"}
                   </td>
                   <td className={TD}>
-                    <StatusBadge status={p.status} className="text-[13px]" />
+                    <StatusBadge status={p.status} className="text-xs" />
                   </td>
                   <td className={`${TD} text-gray-600`}>{p.payment_percent ? `${Number(p.payment_percent)}%` : "-"}</td>
                   <td className={`${TD} text-gray-600`}>

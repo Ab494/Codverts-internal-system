@@ -48,7 +48,7 @@ function DetailItem({
       </div>
       <div className="min-w-0">
         <p className="mb-1 text-sm font-medium text-slate-500">{label}</p>
-        <div className="break-words text-[15px] font-semibold text-slate-900">
+        <div className="break-words text-[0.9rem] font-semibold text-slate-900">
           {children}
         </div>
       </div>
@@ -90,7 +90,7 @@ export default function ClientDetailPage() {
           </div>
 
           <div className="min-w-0">
-            <h1 className="truncate text-2xl font-bold tracking-tight text-slate-900 md:text-[28px]">
+            <h1 className="truncate text-2xl font-bold tracking-tight text-slate-900">
               {client.name}
             </h1>
             <p className="mt-1 text-sm font-medium text-slate-500 md:text-base">

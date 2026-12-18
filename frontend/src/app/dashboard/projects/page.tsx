@@ -68,8 +68,8 @@ export default function SystemsPage() {
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
-            <h1 className="text-[19px] font-semibold text-ink">Systems register</h1>
-            <p className="text-[14px] text-muted">
+            <h1 className="text-lg font-semibold text-ink">Systems register</h1>
+            <p className="text-[0.85rem] text-muted">
               Everything Codverts builds: custom systems for clients and our own SaaS platforms.
             </p>
           </div>
@@ -101,7 +101,7 @@ export default function SystemsPage() {
         </div>
 
         {isError ? (
-          <p className="px-4 pb-4 text-[15px] text-red-600">Failed to load systems.</p>
+          <p className="px-4 pb-4 text-[0.9rem] text-red-600">Failed to load systems.</p>
         ) : isLoading ? (
           <div className="space-y-2 px-4 pb-4">
             {[0, 1, 2, 3].map((i) => (
@@ -117,7 +117,7 @@ export default function SystemsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto border-t border-line">
-            <table className="w-full text-left text-[15px]">
+            <table className="w-full text-left text-[0.9rem]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
                   {HEADERS.map((h) => (
@@ -133,11 +133,11 @@ export default function SystemsPage() {
                     <td className="px-4 py-2.5">
                       <span className="font-medium text-ink">{p.name}</span>
                       {p.based_on_name && (
-                        <div className="text-[13px] text-muted">based on {p.based_on_name}</div>
+                        <div className="text-xs text-muted">based on {p.based_on_name}</div>
                       )}
                     </td>
                     <td className="px-4 py-2.5">
-                      <Badge tone={p.kind === "saas" ? "brand" : "neutral"} className="text-[13px]">
+                      <Badge tone={p.kind === "saas" ? "brand" : "neutral"} className="text-xs">
                         {p.kind === "saas" ? "SaaS" : "Custom"}
                       </Badge>
                     </td>
@@ -145,10 +145,10 @@ export default function SystemsPage() {
                       {p.client_name || (p.kind === "saas" ? "SaaS platform" : "-")}
                     </td>
                     <td className="px-4 py-2.5">
-                      <StatusBadge status={p.status} className="text-[13px]" />
+                      <StatusBadge status={p.status} className="text-xs" />
                     </td>
                     <td className="px-4 py-2.5">
-                      <StatusBadge status={p.priority} className="text-[13px]" />
+                      <StatusBadge status={p.priority} className="text-xs" />
                     </td>
                     <td className="px-4 py-2.5 text-gray-600">{p.project_manager_name || "Unassigned"}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-gray-600">{formatDate(p.deadline)}</td>
@@ -158,7 +158,7 @@ export default function SystemsPage() {
                       <Link
                         href={`/dashboard/projects/${p.id}`}
                         aria-label={`View ${p.name}`}
-                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-control border border-brand-200 bg-brand-50 px-3 py-1.5 text-[13px] font-medium text-brand-700 transition-colors hover:border-brand-300 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-control border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-medium text-brand-700 transition-colors hover:border-brand-300 hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
                       >
                         <Eye className="h-4 w-4" aria-hidden="true" />
                         View
@@ -172,7 +172,7 @@ export default function SystemsPage() {
         )}
 
         {data && rows.length > 0 && (
-          <footer className="border-t border-line px-4 py-3 text-[14px] text-muted">
+          <footer className="border-t border-line px-4 py-3 text-[0.85rem] text-muted">
             Showing {rows.length} of {data.count} systems
           </footer>
         )}

@@ -53,7 +53,7 @@ export function ContractEditor({ contract, fixedEmployee, onClose, onSaved }: {
         if (person && kind && !save.isPending) save.mutate(kind);
       }}>
         {fixedEmployee ? (
-          <p className="text-[16px] font-medium">{fixedEmployee.name} · {fixedEmployee.employee_id}</p>
+          <p className="text-sm font-medium">{fixedEmployee.name} · {fixedEmployee.employee_id}</p>
         ) : <Field label="Employee">
           <Select aria-label="Employee" required value={employee} disabled={employees.isPending}
             onChange={(event) => { setEmployee(event.target.value); setDocument(""); }}>

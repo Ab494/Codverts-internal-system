@@ -23,7 +23,7 @@ import { ProjectModulesPanel } from "@/components/project-modules-panel";
 import { ProjectDeploymentsPanel } from "@/components/project-deployments-panel";
 import { ProjectMeetings } from "@/components/meetings/project-meetings";
 
-const H2 = "mb-3 text-[17px] font-semibold text-ink";
+const H2 = "mb-3 text-base font-semibold text-ink";
 
 function remaining(deadline: string | null, status: string): { text: string; late: boolean } | null {
   if (!deadline) return null;
@@ -40,7 +40,7 @@ function remaining(deadline: string | null, status: string): { text: string; lat
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-2.5 text-[15px]">
+    <div className="flex items-start justify-between gap-4 py-2.5 text-[0.9rem]">
       <dt className="text-muted">{label}</dt>
       <dd className="text-right font-medium text-ink">{children}</dd>
     </div>
@@ -70,7 +70,7 @@ function ActionsMenu({ links }: { links: { text: string; href: string }[] }) {
     }
   }
 
-  const item = "flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-[15px] text-gray-700 hover:bg-gray-100";
+  const item = "flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-[0.9rem] text-gray-700 hover:bg-gray-100";
 
   return (
     <div className="relative" ref={ref}>
@@ -161,13 +161,13 @@ export default function SystemDetailPage() {
         <div className="flex min-w-0 items-center gap-4">
           <Link
             href="/dashboard/projects"
-            className="inline-flex shrink-0 items-center gap-2 rounded-control border border-line bg-surface px-3.5 py-2 text-[14px] font-medium text-gray-700 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
+            className="inline-flex shrink-0 items-center gap-2 rounded-control border border-line bg-surface px-3.5 py-2 text-[0.85rem] font-medium text-gray-700 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Systems
           </Link>
 
-          <h1 className="truncate text-[26px] font-semibold leading-tight text-ink">
+          <h1 className="truncate text-[1.5rem] font-semibold leading-tight text-ink">
             {project.name}
           </h1>
         </div>
@@ -237,7 +237,7 @@ export default function SystemDetailPage() {
             aria-selected={active === t.key}
             onClick={() => setTab(t.key)}
             className={cn(
-              "-mb-px whitespace-nowrap border-b-2 px-1 pb-2.5 pt-1 text-[15px] transition-colors",
+              "-mb-px whitespace-nowrap border-b-2 px-1 pb-2.5 pt-1 text-[0.9rem] transition-colors",
               active === t.key ? "border-danger font-medium text-ink" : "border-transparent text-muted hover:text-ink",
             )}
           >
@@ -252,7 +252,7 @@ export default function SystemDetailPage() {
             <div className="space-y-6 lg:col-span-2">
               <Card>
                 <h2 className={H2}>Description</h2>
-                <p className="whitespace-pre-wrap text-[15px] text-gray-700">
+                <p className="whitespace-pre-wrap text-[0.9rem] text-gray-700">
                   {project.description || "No description yet."}
                 </p>
               </Card>
@@ -273,7 +273,7 @@ export default function SystemDetailPage() {
               <Card>
                 <h2 className={H2}>Links</h2>
                 {links.length === 0 ? (
-                  <p className="text-[15px] text-muted">No links added yet.</p>
+                  <p className="text-[0.9rem] text-muted">No links added yet.</p>
                 ) : (
                   <ul className="space-y-2">
                     {links.map((l) => (
@@ -282,7 +282,7 @@ export default function SystemDetailPage() {
                           href={l.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-2 text-[15px] text-info hover:underline"
+                          className="inline-flex items-center gap-2 text-[0.9rem] text-info hover:underline"
                         >
                           {l.text}
                           <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

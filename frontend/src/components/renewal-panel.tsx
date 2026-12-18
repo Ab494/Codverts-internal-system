@@ -118,7 +118,7 @@ function Shell({ title, children }: { title: string; children: React.ReactNode }
     <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
       <header className="flex items-center gap-2 border-b border-line px-4 py-3">
         <Repeat className="h-4 w-4 text-brand-600" aria-hidden="true" />
-        <h2 className="text-[16px] font-semibold text-ink">{title}</h2>
+        <h2 className="text-sm font-semibold text-ink">{title}</h2>
       </header>
       {children}
     </section>
@@ -151,12 +151,12 @@ function SetupForm({ invoice }: { invoice: InvoiceWithRenewal }) {
           create.mutate();
         }}
       >
-        <p className="text-[14px] text-muted">
+        <p className="text-[0.85rem] text-muted">
           One flat yearly fee for the whole system. A draft renewal invoice is created from this plan each year, and
           nothing is issued automatically.
         </p>
         <PlanFields form={form} onChange={setForm} />
-        {error && <p className="text-[15px] text-red-600">{error}</p>}
+        {error && <p className="text-[0.9rem] text-red-600">{error}</p>}
         <div className="flex justify-end">
           <Button type="submit" disabled={create.isPending}>
             {create.isPending ? "Saving..." : "Create renewal plan"}
@@ -217,7 +217,7 @@ function PlanView({ planId, currentInvoiceId, canEdit }: { planId: number; curre
   });
 
   if (isLoading) return <Skeleton className="h-48 w-full" />;
-  if (isError || !plan) return <p className="text-[15px] text-red-600">Could not load the renewal plan.</p>;
+  if (isError || !plan) return <p className="text-[0.9rem] text-red-600">Could not load the renewal plan.</p>;
 
   function startEdit() {
     if (!plan) return;
@@ -242,7 +242,7 @@ function PlanView({ planId, currentInvoiceId, canEdit }: { planId: number; curre
       <Shell title={plan.name}>
         <div className="space-y-4 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className={`rounded-control px-2.5 py-0.5 text-[13px] font-medium capitalize ${STATUS_STYLE[plan.status]}`}>
+            <span className={`rounded-control px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_STYLE[plan.status]}`}>
               {plan.status}
             </span>
             {canEdit && !editing && (
@@ -321,43 +321,43 @@ function PlanView({ planId, currentInvoiceId, canEdit }: { planId: number; curre
               </div>
             </form>
           ) : (
-            <dl className="grid gap-x-6 gap-y-3 text-[15px] sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid gap-x-6 gap-y-3 text-[0.9rem] sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <dt className="text-[13px] text-muted">Next renewal fee</dt>
+                <dt className="text-xs text-muted">Next renewal fee</dt>
                 <dd className="font-semibold tabular-nums text-ink">{kes(plan.annual_amount)}</dd>
               </div>
               <div>
-                <dt className="text-[13px] text-muted">Next renewal date</dt>
+                <dt className="text-xs text-muted">Next renewal date</dt>
                 <dd className="font-semibold text-ink">{formatDate(plan.next_renewal_date)}</dd>
               </div>
               <div>
-                <dt className="text-[13px] text-muted">Yearly increase</dt>
+                <dt className="text-xs text-muted">Yearly increase</dt>
                 <dd className="font-semibold text-ink">{Number(plan.increase_percent)}%</dd>
               </div>
               <div>
-                <dt className="text-[13px] text-muted">Tax</dt>
+                <dt className="text-xs text-muted">Tax</dt>
                 <dd className="font-semibold text-ink">{Number(plan.tax_percent)}%</dd>
               </div>
               <div>
-                <dt className="text-[13px] text-muted">Draft created</dt>
+                <dt className="text-xs text-muted">Draft created</dt>
                 <dd className="font-semibold text-ink">{plan.notice_days} days before</dd>
               </div>
               <div className="sm:col-span-2 lg:col-span-3">
-                <dt className="text-[13px] text-muted">Covered modules</dt>
+                <dt className="text-xs text-muted">Covered modules</dt>
                 <dd className="text-ink">{plan.covered_modules || "None listed"}</dd>
               </div>
             </dl>
           )}
-          {error && <p className="text-[15px] text-red-600">{error}</p>}
+          {error && <p className="text-[0.9rem] text-red-600">{error}</p>}
         </div>
       </Shell>
 
       <Shell title={`Renewal invoices (${plan.renewal_invoices.length})`}>
         {plan.renewal_invoices.length === 0 ? (
-          <p className="px-4 py-6 text-[15px] text-muted">No renewal invoices generated yet.</p>
+          <p className="px-4 py-6 text-[0.9rem] text-muted">No renewal invoices generated yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-[15px]">
+            <table className="w-full text-left text-[0.9rem]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
                   <th className="px-4 py-2.5 font-medium">Reference</th>
@@ -403,7 +403,7 @@ export function RenewalPanel({ invoice }: { invoice: InvoiceWithRenewal }) {
   if (invoice.status === "draft" || invoice.status === "cancelled") {
     return (
       <Shell title="Yearly renewal">
-        <p className="px-4 py-6 text-[15px] text-muted">
+        <p className="px-4 py-6 text-[0.9rem] text-muted">
           {invoice.status === "draft"
             ? "Issue this invoice before setting up a yearly renewal."
             : "This invoice is cancelled, so it cannot start a renewal plan."}
@@ -414,7 +414,7 @@ export function RenewalPanel({ invoice }: { invoice: InvoiceWithRenewal }) {
   if (!canEdit) {
     return (
       <Shell title="Yearly renewal">
-        <p className="px-4 py-6 text-[15px] text-muted">No renewal plan has been set up for this invoice.</p>
+        <p className="px-4 py-6 text-[0.9rem] text-muted">No renewal plan has been set up for this invoice.</p>
       </Shell>
     );
   }

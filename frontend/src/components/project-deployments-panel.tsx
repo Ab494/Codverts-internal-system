@@ -97,7 +97,7 @@ function DeploymentForm({
         </>
       }
     >
-      <form id="project-deployment-form" onSubmit={submit} className="space-y-4 text-[15px]">
+      <form id="project-deployment-form" onSubmit={submit} className="space-y-4 text-[0.9rem]">
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">Client</label>
@@ -143,7 +143,7 @@ function DeploymentForm({
         <Field label="Notes">
           <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
-        {error && <p className="text-[14px] text-red-600">{error}</p>}
+        {error && <p className="text-[0.85rem] text-red-600">{error}</p>}
       </form>
     </Modal>
   );
@@ -172,8 +172,8 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
     <section className="rounded-card border border-line bg-surface shadow-card">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div>
-          <h2 className="text-[17px] font-semibold text-ink">Deployments</h2>
-          <p className="text-[14px] text-muted">
+          <h2 className="text-base font-semibold text-ink">Deployments</h2>
+          <p className="text-[0.85rem] text-muted">
             {isSaas ? "The clients subscribed to this platform." : "Where this system runs for its client."}
           </p>
         </div>
@@ -186,7 +186,7 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
       </header>
 
       {isSaas && deployments.length > 0 && (
-        <div className="flex items-center justify-between border-b border-line px-4 py-3 text-[14px]">
+        <div className="flex items-center justify-between border-b border-line px-4 py-3 text-[0.85rem]">
           <span className="text-muted">Monthly recurring</span>
           <span className="font-medium text-ink">
             {formatMoney(mrr)}
@@ -196,7 +196,7 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
       )}
 
       {isError ? (
-        <p className="p-4 text-[15px] text-red-600">Failed to load deployments.</p>
+        <p className="p-4 text-[0.9rem] text-red-600">Failed to load deployments.</p>
       ) : isLoading ? (
         <div className="p-4">
           <Skeleton className="h-24 w-full" />
@@ -210,7 +210,7 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-[15px]">
+          <table className="w-full text-left text-[0.9rem]">
             <thead className="border-b border-line bg-gray-50 text-gray-600">
               <tr>
                 <th className={TH}>Client</th>
@@ -238,7 +238,7 @@ export function ProjectDeploymentsPanel({ projectId, isSaas }: { projectId: numb
                   </td>
                   <td className={`${TD} text-gray-600`}>{d.host || "-"}</td>
                   <td className={TD}>
-                    <StatusBadge status={d.status} className="text-[13px]" />
+                    <StatusBadge status={d.status} className="text-xs" />
                   </td>
                   <td className={`${TD} whitespace-nowrap text-gray-600`}>{formatDate(d.started_on)}</td>
                   {isSaas && <td className={`${TD} text-gray-600`}>{d.plan || "-"}</td>}

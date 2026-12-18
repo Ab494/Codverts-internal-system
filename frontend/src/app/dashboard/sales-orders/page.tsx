@@ -36,7 +36,7 @@ const STATUS_OPTIONS = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-const TH = "whitespace-nowrap text-[15px]";
+const TH = "whitespace-nowrap text-[0.9rem]";
 const TD = "px-4 py-2.5 align-middle";
 
 export default function SalesOrdersPage() {
@@ -80,8 +80,8 @@ export default function SalesOrdersPage() {
     <div className="p-4 sm:p-6">
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="border-b border-line px-4 py-3">
-          <h1 className="text-[19px] font-semibold text-ink">Sales orders register</h1>
-          <p className="text-[14px] text-muted">Confirmed orders and the projects started from them.</p>
+          <h1 className="text-lg font-semibold text-ink">Sales orders register</h1>
+          <p className="text-[0.85rem] text-muted">Confirmed orders and the projects started from them.</p>
         </header>
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -130,7 +130,7 @@ export default function SalesOrdersPage() {
         </div>
 
         {isError ? (
-          <p className="px-4 pb-4 text-[15px] text-red-600">Failed to load sales orders.</p>
+          <p className="px-4 pb-4 text-[0.9rem] text-red-600">Failed to load sales orders.</p>
         ) : isLoading ? (
           <div className="space-y-2 px-4 pb-4">
             {[0, 1, 2, 3, 4].map((i) => (
@@ -146,7 +146,7 @@ export default function SalesOrdersPage() {
           </div>
         ) : (
           <div className="overflow-x-auto border-t border-line">
-            <table className="w-full text-left text-[15px]">
+            <table className="w-full text-left text-[0.9rem]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
                   <SortableTh label="Reference" field="reference" ordering={ordering} onSort={sortBy} className={TH} />
@@ -176,7 +176,7 @@ export default function SalesOrdersPage() {
                     <td className={`${TD} text-gray-600`}>{order.client_name}</td>
                     <td className={`${TD} whitespace-nowrap text-gray-600`}>{order.quotation_reference}</td>
                     <td className={TD}>
-                      <StatusBadge status={order.status} className="text-[13px]" />
+                      <StatusBadge status={order.status} className="text-xs" />
                     </td>
                     <td className={`${TD} whitespace-nowrap text-gray-600`}>{formatDate(order.order_date)}</td>
                     <td className={`${TD} whitespace-nowrap text-right tabular-nums text-gray-600`}>

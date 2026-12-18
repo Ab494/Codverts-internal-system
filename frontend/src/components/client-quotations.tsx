@@ -48,7 +48,7 @@ export function ClientQuotations({ clientId }: { clientId: number }) {
           <div className="p-8 text-center text-sm text-slate-500">No quotations for this client yet.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-[15px]">
+            <table className="w-full text-left text-[0.9rem]">
               <thead className="border-b border-slate-100 bg-slate-50/70 text-slate-600">
                 <tr>
                   <th className="px-5 py-3 font-medium md:px-7">Reference</th>
@@ -64,7 +64,7 @@ export function ClientQuotations({ clientId }: { clientId: number }) {
                     <td className="px-5 py-3 font-semibold text-slate-900 md:px-7">{q.reference}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDate(q.issue_date)}</td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={q.status} className="text-[13px]" />
+                      <StatusBadge status={q.status} className="text-xs" />
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-slate-700">
                       {formatMoney(q.total)}

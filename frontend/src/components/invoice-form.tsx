@@ -177,14 +177,14 @@ export function InvoiceForm({ invoice, template }: { invoice?: InvoiceDetail; te
       <section className="mx-auto max-w-4xl overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
-            <h1 className="text-[19px] font-semibold text-ink">{title}</h1>
+            <h1 className="text-lg font-semibold text-ink">{title}</h1>
             {locked && (
-              <p className="text-[14px] text-muted">
+              <p className="text-[0.85rem] text-muted">
                 This invoice has been issued. Only the due date, notes and system can be changed.
               </p>
             )}
             {template && !invoice && (
-              <p className="text-[14px] text-muted">
+              <p className="text-[0.85rem] text-muted">
                 Prefilled from {template.reference}. Check the details, set the dates, then save.
               </p>
             )}

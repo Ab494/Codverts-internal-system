@@ -103,8 +103,8 @@ function RevenueChart({ rows }: { rows: { month: string; total: string }[] }) {
   const W = 600;
   const H = 220;
   const padX = 8;
-  const padTop = 24;
-  const padBottom = 28;
+  const padTop = 32;
+  const padBottom = 34;
   const plotH = H - padTop - padBottom;
   const values = rows.map((r) => Number(r.total) || 0);
   if (values.every((v) => v === 0)) {
@@ -127,11 +127,11 @@ function RevenueChart({ rows }: { rows: { month: string; total: string }[] }) {
           <g key={r.month}>
             <rect x={x} y={y} width={barW} height={Math.max(h, v > 0 ? 2 : 0)} rx={3} className="fill-[#17a2b8]" />
             {v > 0 && (
-              <text x={x + barW / 2} y={y - 6} textAnchor="middle" className="fill-gray-500 text-[11px]">
+              <text x={x + barW / 2} y={y - 6} textAnchor="middle" className="fill-gray-600 text-xs">
                 {compact.format(v)}
               </text>
             )}
-            <text x={x + barW / 2} y={H - 8} textAnchor="middle" className="fill-gray-500 text-[11px]">
+            <text x={x + barW / 2} y={H - 8} textAnchor="middle" className="fill-gray-600 text-xs">
               {r.month.split(" ")[0]}
             </text>
           </g>

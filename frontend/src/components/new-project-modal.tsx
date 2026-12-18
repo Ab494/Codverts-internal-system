@@ -97,10 +97,10 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <p className="mb-4 -mt-2 text-[14px] text-muted">
+      <p className="mb-4 -mt-2 text-[0.85rem] text-muted">
         Not linked to a sales order. To start from an accepted order, use Sales Orders instead.
       </p>
-      <form id="new-system-form" onSubmit={submit} className="space-y-4 text-[15px]">
+      <form id="new-system-form" onSubmit={submit} className="space-y-4 text-[0.9rem]">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className={LABEL}>Type</label>
@@ -127,7 +127,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
             />
           </div>
         ) : (
-          <p className="rounded-control bg-brand-50 px-3 py-2 text-[14px] text-brand-800">
+          <p className="rounded-control bg-brand-50 px-3 py-2 text-[0.85rem] text-brand-800">
             A SaaS platform has no single client. Add each subscriber as a deployment once it is created.
           </p>
         )}
@@ -233,11 +233,11 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
           />
           <span>
             Start with the five core modules
-            <span className="block text-[13px] text-muted">{CORE_MODULES.join(", ")}</span>
+            <span className="block text-xs text-muted">{CORE_MODULES.join(", ")}</span>
           </span>
         </label>
 
-        {error && <p className="text-[14px] text-red-600">{error}</p>}
+        {error && <p className="text-[0.85rem] text-red-600">{error}</p>}
       </form>
     </Modal>
   );

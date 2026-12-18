@@ -126,7 +126,7 @@ export function NotificationBell({ accountId, showMeetings }: { accountId: numbe
       >
         <Bell className="h-5 w-5" aria-hidden="true" />
         {count > 0 && (
-          <span className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">
+          <span className="absolute right-0 top-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[0.7rem] leading-none font-semibold text-white">
             {count > 9 ? "9+" : count}
           </span>
         )}

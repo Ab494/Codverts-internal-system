@@ -62,7 +62,7 @@ export function DocumentEditor({ item, fixedEmployee, categories, onClose, onSav
         event.preventDefault();
         if (title.trim() && (item || (employee && category && file)) && !save.isPending) save.mutate();
       }}>
-        {fixedEmployee && <p className="text-[16px] font-medium">{fixedEmployee.name} · {fixedEmployee.employee_id}</p>}
+        {fixedEmployee && <p className="text-sm font-medium">{fixedEmployee.name} · {fixedEmployee.employee_id}</p>}
         {!item && (
           <>
             {!fixedEmployee && <Field label="Employee">

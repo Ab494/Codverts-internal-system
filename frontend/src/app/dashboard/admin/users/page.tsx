@@ -28,7 +28,7 @@ const EXPORT_COLUMNS: ExportColumn<AdminUser>[] = [
   { header: "Last login", value: (u) => formatDateTime(u.last_login) },
 ];
 
-const TH = "whitespace-nowrap text-[15px]";
+const TH = "whitespace-nowrap text-[0.9rem]";
 const TD = "px-4 py-2.5 align-middle";
 
 export default function UsersPage() {
@@ -84,8 +84,8 @@ export default function UsersPage() {
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
-            <h1 className="text-[19px] font-semibold text-ink">Users register</h1>
-            <p className="text-[14px] text-muted">Everyone with an account, their roles and sign-in status.</p>
+            <h1 className="text-lg font-semibold text-ink">Users register</h1>
+            <p className="text-[0.85rem] text-muted">Everyone with an account, their roles and sign-in status.</p>
           </div>
           <Can code="administration.add_users">
             <Button onClick={() => setCreating(true)}>
@@ -121,10 +121,10 @@ export default function UsersPage() {
           </div>
         </div>
 
-        {actionError && <p className="px-4 pb-2 text-[15px] text-red-600">{actionError}</p>}
+        {actionError && <p className="px-4 pb-2 text-[0.9rem] text-red-600">{actionError}</p>}
 
         {isError ? (
-          <p className="px-4 pb-4 text-[15px] text-red-600">Failed to load users.</p>
+          <p className="px-4 pb-4 text-[0.9rem] text-red-600">Failed to load users.</p>
         ) : isLoading ? (
           <div className="space-y-2 px-4 pb-4">
             {[0, 1, 2, 3, 4].map((i) => (
@@ -137,7 +137,7 @@ export default function UsersPage() {
           </div>
         ) : (
           <div className="overflow-x-auto border-t border-line">
-            <table className="w-full text-left text-[15px]">
+            <table className="w-full text-left text-[0.9rem]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
                   <SortableTh label="Name" field="first_name" ordering={ordering} onSort={sortBy} className={TH} />
@@ -166,19 +166,19 @@ export default function UsersPage() {
                         ) : (
                           <div className="flex items-center gap-1 whitespace-nowrap">
                             {u.is_superuser && (
-                              <Badge tone="brand" className="text-[13px]">
+                              <Badge tone="brand" className="text-xs">
                                 Superuser
                               </Badge>
                             )}
                             {shown.map((r) => (
-                              <Badge key={r.id} className="text-[13px]">
+                              <Badge key={r.id} className="text-xs">
                                 {r.name}
                               </Badge>
                             ))}
                             {extra > 0 && (
                               <Badge
                                 tone="brand"
-                                className="text-[13px]"
+                                className="text-xs"
                                 title={u.roles.slice(2).map((r) => r.name).join(", ")}
                               >
                                 +{extra}
@@ -188,7 +188,7 @@ export default function UsersPage() {
                         )}
                       </td>
                       <td className={TD}>
-                        <Badge solid tone={u.is_active ? "success" : "neutral"} className="text-[13px]">
+                        <Badge solid tone={u.is_active ? "success" : "neutral"} className="text-xs">
                           {u.is_active ? "Active" : "Inactive"}
                         </Badge>
                       </td>

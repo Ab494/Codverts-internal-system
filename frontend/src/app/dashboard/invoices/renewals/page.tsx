@@ -71,8 +71,8 @@ export default function UpcomingRenewalsPage() {
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
-            <h1 className="text-[19px] font-semibold text-ink">Upcoming renewals</h1>
-            <p className="text-[14px] text-muted">Yearly plans, soonest renewal first.</p>
+            <h1 className="text-lg font-semibold text-ink">Upcoming renewals</h1>
+            <p className="text-[0.85rem] text-muted">Yearly plans, soonest renewal first.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link href="/dashboard/invoices" className={buttonClass("secondary")}>
@@ -112,11 +112,11 @@ export default function UpcomingRenewalsPage() {
           </div>
         </div>
 
-        {message && <p className="px-4 pb-3 text-[15px] text-green-700">{message}</p>}
-        {error && <p className="px-4 pb-3 text-[15px] text-red-600">{error}</p>}
+        {message && <p className="px-4 pb-3 text-[0.9rem] text-green-700">{message}</p>}
+        {error && <p className="px-4 pb-3 text-[0.9rem] text-red-600">{error}</p>}
 
         {isError ? (
-          <p className="px-4 pb-4 text-[15px] text-red-600">Failed to load renewal plans.</p>
+          <p className="px-4 pb-4 text-[0.9rem] text-red-600">Failed to load renewal plans.</p>
         ) : isLoading ? (
           <div className="space-y-2 px-4 pb-4">
             {[0, 1, 2, 3].map((i) => (
@@ -132,7 +132,7 @@ export default function UpcomingRenewalsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto border-t border-line">
-            <table className="w-full text-left text-[15px]">
+            <table className="w-full text-left text-[0.9rem]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
                   <th className="whitespace-nowrap px-4 py-3 font-medium">Plan</th>
@@ -165,7 +165,7 @@ export default function UpcomingRenewalsPage() {
                       <td className="whitespace-nowrap px-4 py-2.5">
                         <span className={due ? "font-medium text-red-700" : "text-gray-600"}>{timing}</span>
                         {due && (
-                          <span className="ml-2 rounded-control bg-red-50 px-2 py-0.5 text-[12px] font-medium text-red-700">
+                          <span className="ml-2 rounded-control bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">
                             Draft due
                           </span>
                         )}
@@ -174,7 +174,7 @@ export default function UpcomingRenewalsPage() {
                         {formatMoney(p.annual_amount)}
                       </td>
                       <td className="px-4 py-2.5">
-                        <span className={`rounded-control px-2.5 py-0.5 text-[13px] font-medium capitalize ${STATUS_STYLE[p.status]}`}>
+                        <span className={`rounded-control px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_STYLE[p.status]}`}>
                           {p.status}
                         </span>
                       </td>
