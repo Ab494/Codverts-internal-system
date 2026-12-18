@@ -284,6 +284,24 @@ def prepare_dispatch(operation_id):
 
 
 def verify_dispatch_authorization(reset):
+    from django.contrib.auth import get_user_model
+    from .account_permissions import has_account_permission
+
+    requester = get_user_model().objects.filter(
+        pk=reset.requester_id, is_active=True,
+    ).first()
+
+    if not has_account_permission(requester, "rotate_password"):
+        raise DispatchBlocked("The requester no longer has password change permission.")
+
+    if reset.status == AdminResetRequest.Status.APPROVED:
+        approver = get_user_model().objects.filter(
+            pk=reset.decided_by_id, is_active=True,
+        ).first()
+
+        if not has_account_permission(approver, "approve_rotation"):
+            raise DispatchBlocked("The approver no longer has approval permission.")
+
     if not reset.decided_at or reset.decided_at < timezone.now() - timedelta(hours=1):
         raise ApprovalExpired("The reset authorization expired before execution.")
     account = reset.account

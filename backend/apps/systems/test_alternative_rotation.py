@@ -38,6 +38,18 @@ class AlternativeRotationCreationTests(TransactionTestCase):
             password=self.current_password,
         )
 
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.operator,
+            "verify_accounts", "rotate_password",
+            "bulk_rotate", "view_history",
+        )
+        grant_account_permissions(
+            self.outsider,
+            "rotate_password", "bulk_rotate", "view_history",
+        )
+
         client = Client.objects.create(name="Rotation fixture")
 
         self.deployment = Deployment.objects.create(

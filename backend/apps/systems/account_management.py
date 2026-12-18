@@ -168,6 +168,12 @@ def confirm_password(user, password):
         raise PermissionDenied("Could not confirm your current password.")
 
 
+from .account_permissions import (
+    has_account_permission,
+    require_account_permission,
+)
+
+
 def has_full_account_access(user):
     return user.is_active and (user.is_superuser or bool(user_role_slugs(user) & FULL_ACCESS_ROLES))
 
@@ -246,6 +252,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     @sensitive_variables("request", "serializer", "values", "password")
     def create(self, request):
+        require_account_permission(request.user, "rotate_password")
         from .account_reset_dispatch import apply_direct_reset, direct_reset_client
         from .rotation_concurrency import (
             lock_rotation_deployments,
@@ -323,6 +330,7 @@ class AdminResetRequestViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     @action(detail=True, methods=["post"])
     def decision(self, request, pk=None):
+        require_account_permission(request.user, "approve_rotation")
         from .rotation_concurrency import (
             lock_rotation_deployments,
             ensure_no_alternative_rotation,
@@ -575,6 +583,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, url_path="connection-notifications")
     def connection_notifications(self, request):
+        require_account_permission(request.user, "access")
         notifications = self.connection_alerts_for(request.user)
         page = self.paginate_queryset(notifications.order_by("-created_at", "-pk"))
         return self.get_paginated_response([{
@@ -584,10 +593,12 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, url_path="connection-notifications/unread-count")
     def connection_notification_count(self, request):
+        require_account_permission(request.user, "access")
         return Response({"count": self.connection_alerts_for(request.user).filter(read_at__isnull=True).count()})
 
     @action(detail=False, methods=["post"], url_path=r"connection-notifications/(?P<notification_id>[0-9]{1,19})/read")
     def read_connection_notification(self, request, notification_id=None):
+        require_account_permission(request.user, "access")
         if int(notification_id) > 2**63 - 1:
             raise ValidationError("Invalid notification ID.")
         item = get_object_or_404(self.connection_alerts_for(request.user), pk=notification_id)
@@ -596,11 +607,13 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, methods=["post"], url_path="connection-notifications/mark-all-read")
     def read_all_connection_notifications(self, request):
+        require_account_permission(request.user, "access")
         self.connection_alerts_for(request.user).filter(read_at__isnull=True).update(read_at=timezone.now())
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, url_path="staff-access-history")
     def staff_access_history(self, request):
+        require_account_permission(request.user, "view_history")
         if not has_full_account_access(request.user):
             raise PermissionDenied("Only platform administrators can view staff access history.")
         filters = StaffAccessHistoryFilter(data=request.query_params)
@@ -627,15 +640,24 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False)
     def context(self, request):
-        can_manage_connectors = has_full_account_access(request.user)
+        user = request.user
+        full_access = has_full_account_access(user)
+        has_access = has_account_permission(user, "access") and (
+            full_access or operator_deployments(user).exists()
+        )
         return Response({
-            "has_access": can_manage_connectors or operator_deployments(request.user).exists(),
-            "can_manage_connectors": can_manage_connectors,
-            "can_view_password_vault": can_manage_connectors,
+            "has_access": has_access,
+            "can_manage_connectors": (
+                full_access and has_account_permission(user, "manage_connections")
+            ),
+            "can_view_password_vault": (
+                full_access and has_account_permission(user, "view_vault")
+            ),
         })
 
     @action(detail=False)
     def overview(self, request):
+        require_account_permission(request.user, "access")
         deployments = operator_deployments(request.user)
         fresh = Q(
             status=Deployment.Status.ACTIVE,
@@ -646,6 +668,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         return Response({**counts, "needs_verification": counts["total"] - counts["verified"]})
 
     def list(self, request):
+        require_account_permission(request.user, "access")
         serializer = DeploymentSearch(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         deployments = operator_deployments(request.user).select_related(
@@ -709,6 +732,10 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["get", "post"], url_path="bulk-rotation-requests")
     @sensitive_variables("request", "serializer", "values")
     def bulk_rotation_requests(self, request):
+        require_account_permission(
+            request.user,
+            "view_history" if request.method == "GET" else "bulk_rotate",
+        )
         from .bulk_rotation import queue_targets
 
         if request.method == "GET":
@@ -790,6 +817,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, url_path=r"bulk-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     def bulk_rotation_detail(self, request, operation_id=None):
+        require_account_permission(request.user, "view_history")
         lookup = serializers.UUIDField().run_validation(operation_id)
         operation = get_object_or_404(
             BulkRotationRequest,
@@ -820,6 +848,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["post"], url_path=r"bulk-rotation-result/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/check")
     @sensitive_variables()
     def check_bulk_rotation_result(self, request, target_id=None):
+        require_account_permission(request.user, "bulk_rotate")
         from .bulk_rotation import reconcile_uncertain_target
 
         serializer = PasswordConfirmation(data=request.data)
@@ -844,6 +873,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["post"], url_path=r"bulk-rotation-result/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/retry")
     @sensitive_variables()
     def retry_bulk_rotation_result(self, request, target_id=None):
+        require_account_permission(request.user, "bulk_rotate")
         from .bulk_rotation import queue_targets, receipt_client
         from .rotation_concurrency import lock_rotation_deployments
 
@@ -902,103 +932,19 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=False, methods=["post"], url_path=r"bulk-rotation-password/(?P<target_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
     @sensitive_variables()
     def bulk_rotation_password(self, request, target_id=None):
-        from .password_vault import (
-            shared_vault_record,
-            reveal_operation_password,
-            verify_live_vault_identity,
-            require_vault_connector_snapshot,
+        require_account_permission(request.user, "reveal_passwords")
+
+        response = Response(
+            {"detail": "Retrieve credentials through the Password Vault."},
+            status=status.HTTP_410_GONE,
         )
-        from .rotation_concurrency import lock_rotation_deployments
-
-        lookup = serializers.UUIDField().run_validation(target_id)
-        serializer = PasswordConfirmation(data=request.data)
-        serializer.is_valid(raise_exception=True)
-
-        user = get_object_or_404(
-            get_user_model().objects.filter(is_active=True),
-            pk=request.user.pk,
-        )
-
-        target = get_object_or_404(
-            BulkRotationTarget.objects.select_related("account__deployment"),
-            pk=lookup,
-            operation__requester=user,
-            state=BulkRotationTarget.State.CHANGED,
-        )
-
-        confirm_password(user, serializer.validated_data["current_password"])
-
-        with transaction.atomic():
-            require_grant(user, target.account.deployment_id, "request")
-
-        account = target.account
-        source, latest, _ = shared_vault_record(account)
-
-        if source != "shared-bulk" or latest.pk != target.pk:
-            raise ValidationError("A newer password operation exists.")
-
-        connector_snapshot = verify_live_vault_identity(
-            account.deployment,
-            "codverts@gmail.com",
-            target.remote_id,
-        )
-
-        with transaction.atomic():
-            lock_rotation_deployments([account.deployment_id])
-            require_vault_connector_snapshot(
-                account.deployment_id, connector_snapshot,
-            )
-
-            user = get_object_or_404(
-                get_user_model().objects.filter(is_active=True),
-                pk=user.pk,
-            )
-
-            current = ManagedDeploymentAccount.objects.select_for_update().get(
-                pk=account.pk,
-            )
-
-            require_grant(user, current.deployment_id, "request")
-
-            if (
-                current.remote_id != account.remote_id
-                or current.deployment_id != account.deployment_id
-            ):
-                raise ValidationError("The administrator identity has changed.")
-
-            source, latest, _ = shared_vault_record(current)
-
-            if (
-                source != "shared-bulk"
-                or latest.pk != target.pk
-                or latest.remote_id != target.remote_id
-                or latest.installation != target.installation
-                or latest.origin != target.origin
-            ):
-                raise ValidationError("The password record has changed.")
-
-            password = reveal_operation_password(source, latest)
-
-            AuditLog.objects.create(
-                actor=user,
-                action=AuditLog.Action.UPDATE,
-                model_label="systems.BulkRotationTarget",
-                object_id=str(latest.pk),
-                object_repr="Bulk rotation password retrieved",
-                changes={
-                    "operation_id": str(latest.operation_id),
-                    "deployment_id": current.deployment_id,
-                },
-            )
-
-        response = Response({"password": password})
         response["Cache-Control"] = "no-store"
         return response
-
 
     @action(detail=True, url_path="connection-summary")
     @sensitive_variables()
     def connection_summary(self, request, pk=None):
+        require_account_permission(request.user, "manage_connections")
         from .account_connector_credentials import saved_connector_credentials
 
         if not has_full_account_access(request.user):
@@ -1034,6 +980,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"], url_path="issue-installer-token")
     @sensitive_variables()
     def issue_installer_token(self, request, pk=None):
+        require_account_permission(request.user, "manage_connections")
         from .account_connection_codes import issue_registration_token
 
         if not has_full_account_access(request.user):
@@ -1079,6 +1026,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"], url_path="issue-connection-code")
     @sensitive_variables()
     def issue_connection_code(self, request, pk=None):
+        require_account_permission(request.user, "manage_connections")
         from .account_connection_codes import issue_connection_code
 
         if not has_full_account_access(request.user):
@@ -1100,6 +1048,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"], url_path="connect-with-code")
     @sensitive_variables()
     def connect_with_code(self, request, pk=None):
+        require_account_permission(request.user, "manage_connections")
         from .account_connection_codes import redeem_connection_code
 
         if not has_full_account_access(request.user):
@@ -1125,6 +1074,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"])
     @sensitive_variables("request", "serializer", "values")
     def enroll(self, request, pk=None):
+        require_account_permission(request.user, "manage_connections")
         from .account_discovery import DiscoveryError
         from .account_enrollment import save_deployment_enrollment
 
@@ -1148,6 +1098,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"], url_path="revoke-connection")
     @sensitive_variables()
     def revoke_connection(self, request, pk=None):
+        require_account_permission(request.user, "manage_connections")
         if not has_full_account_access(request.user):
             raise PermissionDenied("Only platform administrators can revoke a connection.")
         serializer = PasswordConfirmation(data=request.data)
@@ -1181,6 +1132,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     )
     @sensitive_variables()
     def lookup_account(self, request, pk=None):
+        require_account_permission(request.user, "verify_accounts")
         from .account_email_lookup import lookup_deployment_account
 
         deployment = get_object_or_404(
@@ -1229,6 +1181,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     )
     @sensitive_variables()
     def lookup_alternative_account(self, request, pk=None):
+        require_account_permission(request.user, "verify_accounts")
         from .account_email_lookup import lookup_deployment_account
 
         deployment = get_object_or_404(
@@ -1270,6 +1223,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"], url_path="refresh-connection")
     @sensitive_variables()
     def refresh_connection(self, request, pk=None):
+        require_account_permission(request.user, "verify_accounts")
         from .account_enrollment import verify_saved_connection
 
         deployment = get_object_or_404(
@@ -1290,6 +1244,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=True)
     @sensitive_variables("saved")
     def accounts(self, request, pk=None):
+        require_account_permission(request.user, "access")
         from .account_connector_credentials import saved_connector_credentials
 
         deployment = get_object_or_404(operator_deployments(request.user), pk=pk)
@@ -1332,6 +1287,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     )
     @method_decorator(never_cache)
     def rotation_recovery(self, request):
+        require_account_permission(request.user, "access")
         from .account_management_models import AlternativeRotationTarget
 
         key = serializers.UUIDField().run_validation(
@@ -1401,6 +1357,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     )
     @method_decorator(never_cache)
     def password_vault(self, request):
+        require_account_permission(request.user, "view_vault")
         from .account_management_models import AlternativeRotationTarget
         from .password_vault import (
             shared_vault_record,
@@ -1495,6 +1452,48 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(
         detail=False,
         methods=["post"],
+        url_path="password-vault/unlock",
+        parser_classes=[JSONParser],
+        throttle_classes=[AccountEmailLookupThrottle],
+    )
+    @method_decorator(never_cache)
+    @sensitive_variables()
+    def unlock_password_vault(self, request):
+        from .vault_sessions import unlock_vault
+
+        serializer = PasswordConfirmation(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return Response(unlock_vault(
+            request, serializer.validated_data["current_password"],
+        ))
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="password-vault/lock",
+    )
+    @method_decorator(never_cache)
+    def lock_password_vault(self, request):
+        from .vault_sessions import lock_vault
+
+        lock_vault(request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(
+        detail=False,
+        methods=["post"],
+        url_path="password-vault/revoke",
+    )
+    @method_decorator(never_cache)
+    def revoke_password_vault(self, request):
+        from .vault_sessions import revoke_vault_session
+
+        revoke_vault_session(request)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(
+        detail=False,
+        methods=["post"],
         url_path="password-vault/reveal",
         parser_classes=[JSONParser],
         throttle_classes=[AccountEmailLookupThrottle],
@@ -1502,6 +1501,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @method_decorator(never_cache)
     @sensitive_variables()
     def reveal_vault_password(self, request):
+        require_account_permission(request.user, "reveal_passwords")
         from .account_management_models import AlternativeRotationTarget
         from .password_vault import (
             shared_vault_record,
@@ -1512,7 +1512,12 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         )
         from .rotation_concurrency import lock_rotation_deployments
 
-        class RevealPasswordSerializer(PasswordConfirmation):
+        from .vault_sessions import require_vault_session
+
+        class RevealPasswordSerializer(serializers.Serializer):
+            unlock_token = serializers.CharField(
+                max_length=128, write_only=True,
+            )
             account = serializers.IntegerField(
                 min_value=1, required=False, allow_null=True,
             )
@@ -1538,7 +1543,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         if not has_full_account_access(user):
             raise PermissionDenied("Password vault access is restricted.")
 
-        confirm_password(user, values["current_password"])
+        require_vault_session(request, user, values["unlock_token"])
 
         if values["source"] == "alternative":
             visible = get_object_or_404(
@@ -1583,6 +1588,10 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                 ):
                     raise ValidationError("The administrator identity has changed.")
 
+                require_account_permission(user, "reveal_passwords")
+                require_vault_session(
+                    request, user, values["unlock_token"], lock=True,
+                )
                 password = reveal_operation_password("alternative", operation)
 
                 AuditLog.objects.create(
@@ -1667,6 +1676,10 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
                     "The password record has changed. Refresh the vault.",
                 )
 
+            require_account_permission(user, "reveal_passwords")
+            require_vault_session(
+                request, user, values["unlock_token"], lock=True,
+            )
             password = reveal_operation_password(source, operation)
 
             AuditLog.objects.create(
@@ -1711,6 +1724,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @method_decorator(never_cache)
     @sensitive_variables()
     def alternative_rotation(self, request, pk=None):
+        require_account_permission(request.user, "rotate_password")
         from .alternative_rotation import create_alternative_rotation
 
         deployment = get_object_or_404(
@@ -1741,6 +1755,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
 
     @action(detail=False, url_path="alternative-rotation-requests")
     def alternative_rotation_requests(self, request):
+        require_account_permission(request.user, "view_history")
         from .account_management_models import AlternativeRotationTarget
 
         targets = AlternativeRotationTarget.objects.filter(
@@ -1765,6 +1780,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
         url_path=r"alternative-rotation-requests/(?P<operation_id>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",
     )
     def alternative_rotation_detail(self, request, operation_id=None):
+        require_account_permission(request.user, "view_history")
         from .account_management_models import AlternativeRotationTarget
 
         target = get_object_or_404(
@@ -1790,6 +1806,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     )
     @method_decorator(never_cache)
     def check_alternative_rotation(self, request, operation_id=None):
+        require_account_permission(request.user, "rotate_password")
         from .account_management_models import AlternativeRotationTarget
         from .alternative_rotation_worker import reconcile_uncertain_target
 
@@ -1832,6 +1849,10 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @method_decorator(never_cache)
     @sensitive_variables()
     def alternative_bulk_rotation_requests(self, request):
+        require_account_permission(
+            request.user,
+            "view_history" if request.method == "GET" else "bulk_rotate",
+        )
         from .alternative_bulk_rotation import create_alternative_bulk_rotation
 
         if request.method == "GET":
@@ -1878,6 +1899,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     )
     @method_decorator(never_cache)
     def alternative_bulk_rotation_detail(self, request, operation_id=None):
+        require_account_permission(request.user, "view_history")
         allowed = operator_deployments(request.user).filter(
             can_request=True,
         ).values("pk")
@@ -1925,6 +1947,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @method_decorator(never_cache)
     @sensitive_variables()
     def check_alternative_bulk_rotation_result(self, request, target_id=None):
+        require_account_permission(request.user, "bulk_rotate")
         from .account_management_models import AlternativeRotationTarget
         from .alternative_rotation_worker import reconcile_uncertain_target
 
@@ -1967,6 +1990,7 @@ class AccountManagementViewSet(viewsets.GenericViewSet):
     @action(detail=True, methods=["post"], url_path="staff-access")
     @sensitive_variables("request", "serializer", "values")
     def staff_access(self, request, pk=None):
+        require_account_permission(request.user, "manage_access")
         from .staff_access import change_staff_access
 
         if not has_full_account_access(request.user):

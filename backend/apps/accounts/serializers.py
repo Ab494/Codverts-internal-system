@@ -47,6 +47,13 @@ class RoleSerializer(serializers.ModelSerializer):
         codes = set(codes)
         current = set(role.grants.values_list("code", flat=True))
         added, removed = codes - current, current - codes
+        if not request.user.is_superuser and any(
+            code.startswith("account_management.")
+            for code in added | removed
+        ):
+            raise serializers.ValidationError({
+                "permission_codes": "Only superusers can change Account Management permissions."
+            })
         if removed:
             role.grants.filter(code__in=removed).delete()
         RolePermission.objects.bulk_create([RolePermission(role=role, code=c) for c in added])
@@ -117,6 +124,25 @@ class UserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     "Only a superuser can assign the Super Admin role."
                 )
+        if request and not request.user.is_superuser:
+            protected_roles = RolePermission.objects.filter(
+                role__in=roles,
+                code__startswith="account_management.",
+            ).exists()
+
+            existing_protected = (
+                self.instance is not None
+                and RolePermission.objects.filter(
+                    role__users=self.instance,
+                    code__startswith="account_management.",
+                ).exists()
+            )
+
+            if protected_roles or existing_protected:
+                raise serializers.ValidationError(
+                    "Only superusers can assign or change Account Management roles."
+                )
+
         return roles
 
     def validate_is_active(self, value):
@@ -131,6 +157,25 @@ class UserSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
+        request = self.context.get("request")
+        if (
+            self.instance is not None
+            and request
+            and not request.user.is_superuser
+            and (
+                self.instance.roles.filter(
+                    slug__in=["administrator", "super-admin"]
+                ).exists()
+                or RolePermission.objects.filter(
+                    role__users=self.instance,
+                    code__startswith="account_management.",
+                ).exists()
+            )
+        ):
+            raise serializers.ValidationError(
+                "Only superusers can modify privileged accounts."
+            )
+
         if self.instance is None and not attrs.get("password"):
             raise serializers.ValidationError({"password": "A password is required."})
         return attrs

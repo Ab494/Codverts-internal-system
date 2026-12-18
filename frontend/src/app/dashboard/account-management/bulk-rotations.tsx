@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Pagination } from "@/components/ui/pagination";
-import { checkBulkRotationResult, fetchBulkRotation, fetchBulkRotations, revealBulkPassword, retryBulkRotationResult } from "@/lib/account-management-api";
+import { checkBulkRotationResult, fetchBulkRotation, fetchBulkRotations, retryBulkRotationResult } from "@/lib/account-management-api";
 import { downloadCsv } from "@/lib/export";
 import { deploymentEnvironments } from "@/lib/systems-api";
 import { firstError } from "@/lib/errors";
@@ -24,7 +24,6 @@ const labels: Record<string, string> = {
 };
 
 const resultActions: Record<string, [string, string]> = {
-  password_changed: ["Retrieve password", "Hide password"],
   needs_review: ["Check result", "Cancel check"],
   failed: ["Retry password change", "Cancel retry"],
   unavailable: ["Retry password change", "Cancel retry"],
@@ -44,7 +43,6 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
   const [id, setId] = useState(initialId);
   const [page, setPage] = useState(1);
   const [revealId, setRevealId] = useState<string>();
-  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [revealing, setRevealing] = useState(false);
   const list = useQuery({
@@ -81,7 +79,7 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
       </>}
       {id && detail.data && <>
         <Button size="sm" variant="secondary" disabled={revealing} onClick={() => {
-          setId(undefined); setRevealId(undefined); setPassword(""); setError(""); setCheckMessage("");
+          setId(undefined); setRevealId(undefined); setError(""); setCheckMessage("");
         }}>Back to requests</Button>
         <p>{detail.data.reason}</p>
         <p className="text-sm text-muted">{detail.data.operator} · {formatDateTime(detail.data.created_at)}</p>
@@ -157,9 +155,14 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
                 : "info"
             }>{labels[row.state] ?? row.state}</Badge>
             {resultActions[row.state] && <Button size="sm" variant="secondary" className="ml-2" disabled={revealing} onClick={() => {
-              setRevealId(revealId === row.id ? undefined : row.id); setPassword(""); setError(""); setCheckMessage("");
+              setRevealId(revealId === row.id ? undefined : row.id); setError(""); setCheckMessage("");
             }}>{resultActions[row.state][revealId === row.id ? 1 : 0]}</Button>}
-            {revealId === row.id && resultActions[row.state] && (password ? <p className="break-all rounded border border-line p-2 font-mono">{password}</p> :
+            {row.state === "password_changed" && (
+              <p className="text-xs text-muted">
+                Authorized administrators can retrieve credentials from the Password Vault.
+              </p>
+            )}
+            {revealId === row.id && resultActions[row.state] && (
               <form className="space-y-2" onSubmit={async (event) => {
                 event.preventDefault();
                 if (revealing) return;
@@ -183,8 +186,6 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
                     setId(retry.id);
                     setCheckMessage("A new password change was queued.");
                     void cache.invalidateQueries({ queryKey: ["account-management", "bulk-requests"] });
-                  } else {
-                    setPassword(await revealBulkPassword(row.id, value));
                   }
                 } catch (failure) {
                   setError(firstError(failure));
@@ -196,7 +197,7 @@ export function BulkRotations({ operatorId, initialId, onClose }: {
                   <Input name="current_password" type="password" autoComplete="current-password" required maxLength={1024} />
                 </label>
                 {error && <p role="alert">{error}</p>}
-                <Button size="sm" type="submit" disabled={revealing}>{row.state === "password_changed" ? "Reveal password" : row.state === "needs_review" ? "Check result" : "Queue retry"}</Button>
+                <Button size="sm" type="submit" disabled={revealing}>{row.state === "needs_review" ? "Check result" : "Queue retry"}</Button>
               </form>)}
           </li>)}
         </ul>

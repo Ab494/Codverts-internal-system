@@ -42,6 +42,9 @@ class AdministratorEmailInput(PasswordConfirmation):
 
 
 def require_administrator(user):
+    from .account_permissions import require_account_permission
+
+    require_account_permission(user, "manage_emails")
     if not has_full_account_access(user):
         raise PermissionDenied(
             "Only platform administrators can manage administrator emails."
@@ -91,6 +94,9 @@ class AdministratorEmailViewSet(viewsets.GenericViewSet):
 
     def get_queryset(self):
         user = self.request.user
+        from .account_permissions import require_account_permission
+
+        require_account_permission(user, "access")
         queryset = ManagedAdministratorEmail.objects.all()
 
         if has_full_account_access(user):

@@ -111,7 +111,27 @@ class PasswordVaultTests(APITestCase):
         cls.target.save()
 
     def setUp(self):
-        self.client.force_authenticate(self.admin)
+        from rest_framework_simplejwt.tokens import AccessToken
+
+        self.access_token = str(AccessToken.for_user(self.admin))
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {self.access_token}",
+        )
+
+        self.unlock_url = reverse(
+            "account-management-unlock-password-vault",
+        )
+        self.lock_url = reverse(
+            "account-management-lock-password-vault",
+        )
+
+        unlocked = self.client.post(
+            self.unlock_url,
+            {"current_password": self.OPS_PASSWORD},
+            format="json",
+        )
+        self.assertEqual(unlocked.status_code, 200, unlocked.data)
+        self.unlock_token = unlocked.data["token"]
 
         self.list_url = reverse(
             "account-management-password-vault",
@@ -124,7 +144,7 @@ class PasswordVaultTests(APITestCase):
             "account": self.account.pk,
             "source": "shared-bulk",
             "operation_id": str(self.target.pk),
-            "current_password": self.OPS_PASSWORD,
+            "unlock_token": self.unlock_token,
         }
 
         lookup = patch(
@@ -147,6 +167,134 @@ class PasswordVaultTests(APITestCase):
             {**self.payload, **changes},
             format="json",
         )
+
+    def test_logout_revokes_vault_session(self):
+        revoke_url = reverse(
+            "account-management-revoke-password-vault",
+        )
+
+        response = self.client.post(revoke_url, {}, format="json")
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self.reveal().status_code, 403)
+        self.lookup.assert_not_called()
+
+    def test_revoked_session_cannot_unlock_again(self):
+        revoke_url = reverse(
+            "account-management-revoke-password-vault",
+        )
+
+        self.assertEqual(
+            self.client.post(revoke_url, {}, format="json").status_code,
+            204,
+        )
+
+        response = self.client.post(
+            self.unlock_url,
+            {"current_password": self.OPS_PASSWORD},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.lookup.assert_not_called()
+
+    def test_manual_lock_allows_reunlock(self):
+        self.assertEqual(
+            self.client.post(self.lock_url, {}, format="json").status_code,
+            204,
+        )
+
+        response = self.client.post(
+            self.unlock_url,
+            {"current_password": self.OPS_PASSWORD},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotEqual(response.data["token"], self.unlock_token)
+
+    def test_manual_lock_cannot_remove_revocation(self):
+        revoke_url = reverse(
+            "account-management-revoke-password-vault",
+        )
+
+        self.assertEqual(
+            self.client.post(revoke_url, {}, format="json").status_code,
+            204,
+        )
+
+        self.assertEqual(
+            self.client.post(self.lock_url, {}, format="json").status_code,
+            204,
+        )
+
+        response = self.client.post(
+            self.unlock_url,
+            {"current_password": self.OPS_PASSWORD},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_new_login_can_unlock_after_revocation(self):
+        from rest_framework_simplejwt.tokens import AccessToken
+
+        revoke_url = reverse(
+            "account-management-revoke-password-vault",
+        )
+
+        self.assertEqual(
+            self.client.post(revoke_url, {}, format="json").status_code,
+            204,
+        )
+
+        access = str(AccessToken.for_user(self.admin))
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {access}",
+        )
+
+        response = self.client.post(
+            self.unlock_url,
+            {"current_password": self.OPS_PASSWORD},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.reveal().status_code, 403)
+
+    def test_expired_unlock_cannot_reveal_password(self):
+        from datetime import timedelta
+        from .account_management_models import PasswordVaultSession
+
+        PasswordVaultSession.objects.filter(user=self.admin).update(
+            expires_at=timezone.now() - timedelta(seconds=1),
+        )
+
+        self.assertEqual(self.reveal().status_code, 403)
+        self.lookup.assert_not_called()
+
+    def test_locked_vault_rejects_previous_token(self):
+        response = self.client.post(self.lock_url, {}, format="json")
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(self.reveal().status_code, 403)
+        self.lookup.assert_not_called()
+
+    def test_unlock_token_cannot_be_used_in_another_session(self):
+        from rest_framework_simplejwt.tokens import AccessToken
+
+        another_token = str(AccessToken.for_user(self.admin))
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {another_token}",
+        )
+
+        self.assertEqual(self.reveal().status_code, 403)
+        self.lookup.assert_not_called()
+
+    def test_invalid_unlock_token_is_rejected(self):
+        response = self.reveal(unlock_token="invalid-token")
+        self.assertEqual(response.status_code, 403)
+        self.lookup.assert_not_called()
 
     def test_vault_list_never_exposes_password(self):
         response = self.client.get(self.list_url)
@@ -181,9 +329,58 @@ class PasswordVaultTests(APITestCase):
         self.assertEqual(self.reveal().status_code, 403)
         self.lookup.assert_not_called()
 
+    def test_scoped_operator_with_vault_permissions_is_denied(self):
+        from rest_framework_simplejwt.tokens import AccessToken
+        from .account_test_helpers import grant_account_permissions
+
+        grant_account_permissions(
+            self.operator,
+            "view_vault",
+            "reveal_passwords",
+        )
+
+        access_token = str(AccessToken.for_user(self.operator))
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {access_token}",
+        )
+
+        self.assertEqual(
+            self.client.get(self.list_url).status_code,
+            403,
+        )
+
+        response = self.client.post(
+            self.unlock_url,
+            {"current_password": self.OPS_PASSWORD},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.reveal().status_code, 403)
+        self.lookup.assert_not_called()
+
+    def test_reunlock_invalidates_previous_unlock_token(self):
+        response = self.client.post(
+            self.unlock_url,
+            {"current_password": self.OPS_PASSWORD},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotEqual(response.data["token"], self.unlock_token)
+        self.assertEqual(self.reveal().status_code, 403)
+        self.lookup.assert_not_called()
+
+        response = self.reveal(unlock_token=response.data["token"])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["password"], self.PASSWORD)
+
     def test_incorrect_ops_password_is_rejected(self):
-        response = self.reveal(
-            current_password="incorrect-password",
+        response = self.client.post(
+            self.unlock_url,
+            {"current_password": "incorrect-password"},
+            format="json",
         )
 
         self.assertIn(response.status_code, (400, 403))

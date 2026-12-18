@@ -31,6 +31,19 @@ CATALOGUE = [
         ("add_phases", "Add Phases"), ("edit_phases", "Edit Phases"), ("delete_phases", "Delete Phases"),
         ("assign_team", "Assign Team"), ("view_tasks", "View Tasks"), ("add_tasks", "Add Tasks"),
     ]),
+    ("account_management", "Account Management", [
+        ("access", "Access Account Management"),
+        ("verify_accounts", "Verify Accounts"),
+        ("manage_emails", "Manage Administrator Emails"),
+        ("manage_connections", "Manage Connections"),
+        ("rotate_password", "Change Password"),
+        ("bulk_rotate", "Bulk Change Passwords"),
+        ("approve_rotation", "Approve Password Changes"),
+        ("view_history", "View Activity History"),
+        ("view_vault", "Access Password Vault"),
+        ("reveal_passwords", "Reveal Passwords"),
+        ("manage_access", "Manage Account Access"),
+    ]),
     ("technical", "Technical details", [
         ("access", "Access Technical details"), ("edit_record", "Edit Technical record"),
         ("add_access", "Add Access"), ("edit_access", "Edit Access"), ("delete_access", "Delete Access"),
@@ -118,6 +131,8 @@ LEGACY_CODES = [f"{m}.{a}" for m, acts in MODULE_ACTIONS.items() for a in acts]
 SENSITIVE_CODES = frozenset(
     [f"payroll.{a}" for m, _, acts in CATALOGUE if m == "payroll" for a, _ in acts]
     + ["payroll.view", "payroll.edit"]
+    + [f"account_management.{a}" for m, _, acts in CATALOGUE
+       if m == "account_management" for a, _ in acts]
     + [f"people.{a}" for a in (
         "view_sensitive_ids", "view_contracts", "manage_contracts", "view_documents",
         "manage_documents", "view_discipline", "manage_discipline", "approve_time_off",

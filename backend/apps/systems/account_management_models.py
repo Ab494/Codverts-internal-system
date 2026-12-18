@@ -338,3 +338,21 @@ class AlternativeRotationTarget(models.Model):
                 name="systems_unique_active_alt_email",
             ),
         ]
+
+
+class PasswordVaultSession(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+    )
+    session_digest = models.CharField(max_length=64, editable=False)
+    token_digest = models.CharField(max_length=64, editable=False)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "session_digest"],
+                name="systems_unique_vault_session",
+            ),
+        ]

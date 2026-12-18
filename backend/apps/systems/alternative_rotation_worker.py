@@ -117,6 +117,12 @@ def authorize_submission(target, expected_token):
 
     requester = active_operator(current.requester_id)
 
+    from .account_permissions import require_account_permission
+
+    require_account_permission(
+        requester,
+        "bulk_rotate" if current.bulk_operation_id else "rotate_password",
+    )
     require_grant(requester, deployment.pk, "request")
     ensure_no_legacy_rotation([deployment.pk])
 
