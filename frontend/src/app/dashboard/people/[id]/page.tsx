@@ -23,6 +23,7 @@ import {
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/team-api";
 import { useCan } from "@/lib/use-can";
 
+import { NextOfKin } from "./next-of-kin";
 import { PersonalDetailsPanel } from "./personal-details";
 import { PersonnelFiles } from "./personnel-files";
 import { PrivateIdentifiers } from "./private-identifiers";
@@ -226,11 +227,19 @@ function EmployeeProfile({ id }: { id: string }) {
           </div>
           {section === "Overview" && (
             <PersonalDetailsPanel
-              key={`${account.data?.id}:${id}:${canReadPersonal}:${canEditPersonal}`}
+              key={`personal-details:${account.data?.id}:${id}:${canReadPersonal}:${canEditPersonal}`}
               id={id}
               canRead={!!account.data && canReadPersonal}
               canEdit={!!account.data && canEditPersonal}
               renderOverview={(birth) => <Overview person={person} birth={birth} />}
+            />
+          )}
+          {section === "Overview" && account.data && can("people.view_next_of_kin") && (
+            <NextOfKin
+              key={`next-of-kin:${account.data.id}:${id}:${can("people.manage_next_of_kin")}:${canReadPersonal}`}
+              id={id}
+              canEdit={can("people.manage_next_of_kin")}
+              canCopy={canReadPersonal}
             />
           )}
           {section === "Employment history" && <EmploymentHistory id={id} />}
