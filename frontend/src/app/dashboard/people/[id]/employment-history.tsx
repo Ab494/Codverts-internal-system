@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/format";
 import { fetchEmploymentHistory, type EmploymentHistoryEntry as Entry } from "@/lib/people-api";
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/team-api";
 
+import { EmploymentChange } from "./employment-change";
 import styles from "./employment-history.module.css";
 
 const reasons: Record<string, string> = {
@@ -109,7 +110,7 @@ function Snapshot({ row, previous, superseded }: {
   );
 }
 
-function Timeline({ rows }: { rows: Entry[] }) {
+function Timeline({ rows, id, viewer, employee }: { rows: Entry[]; id: string; employee: string; viewer?: number }) {
   const [day, setDay] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
   const index = day
@@ -145,6 +146,7 @@ function Timeline({ rows }: { rows: Entry[] }) {
               Latest record
             </button>
           )}
+          {viewer !== undefined && <EmploymentChange id={id} viewer={viewer} employee={employee} rows={rows} />}
         </div>
       </div>
       <div className={styles.body}>
@@ -185,7 +187,7 @@ function Timeline({ rows }: { rows: Entry[] }) {
   );
 }
 
-export function EmploymentHistory({ id, viewer }: { id: string; viewer?: number }) {
+export function EmploymentHistory({ id, viewer, employee }: { id: string; employee: string; viewer?: number }) {
   const history = useQuery({
     queryKey: ["people", id, "history", "timeline", viewer],
     queryFn: ({ signal }) => loadHistory(id, signal),
@@ -200,5 +202,5 @@ export function EmploymentHistory({ id, viewer }: { id: string; viewer?: number 
   );
   if (!history.data.length) return <EmptyState title="No employment history recorded"
     description="Employment records will appear here once they are added to this personnel file." />;
-  return <Timeline key={viewer} rows={history.data} />;
+  return <Timeline key={viewer} rows={history.data} id={id} viewer={viewer} employee={employee} />;
 }

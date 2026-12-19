@@ -183,7 +183,7 @@ function EmployeeProfile({ id }: { id: string }) {
               canCopy={canReadPersonal}
             />
           )}
-          {section === "Employment history" && <EmploymentHistory id={id} viewer={account.data?.id} />}
+          {section === "Employment history" && <EmploymentHistory id={id} viewer={account.data?.id} employee={(person.full_name || person.email) + " · " + person.employee_id} />}
           {(section === "Documents" || section === "Contracts") && (
             <PersonnelFiles
               key={`${id}:${section}:${canDocuments}:${canContracts}:${can("people.manage_documents")}:${can("people.manage_contracts")}`}
