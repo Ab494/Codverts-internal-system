@@ -1,12 +1,14 @@
 """Read-only proposal validation. Re-evaluate at submission and approval under a profile lock."""
 
+from django.db.models import OuterRef, Subquery
 from rest_framework import serializers
 from rest_framework.permissions import BasePermission
 
 from apps.accounts.permissions import has_code
 from apps.organization.models import Department, EmployeeProfile
 
-from .models import Position
+from .models import EmploymentRecord, Position
+from .serializers import HireDepartmentOptionSerializer, HirePositionOptionSerializer
 from .services import employment_as_of
 
 
@@ -138,3 +140,49 @@ def preview_employment(employee, proposal):
         "changed_fields": changed, "warnings": warnings,
         "next_record_on": following.effective_from if following else None,
     }
+
+
+class SupervisorOption(serializers.Serializer):
+    id = serializers.IntegerField(source="user_id")
+    name = serializers.SerializerMethodField()
+    employee_id = serializers.CharField()
+
+    def get_name(self, obj) -> str:
+        return f"{obj.user.first_name} {obj.user.last_name}".strip()
+
+
+class EmploymentOptionsSerializer(serializers.Serializer):
+    effective_from = serializers.DateField()
+    departments = HireDepartmentOptionSerializer(many=True)
+    positions = HirePositionOptionSerializer(many=True)
+    supervisors = SupervisorOption(many=True)
+    employment_types = serializers.DictField(child=serializers.CharField())
+
+
+def employment_options(employee, day, profiles):
+    # The preview still validates the complete reporting chain.
+    latest = EmploymentRecord.objects.filter(
+        employee_id=OuterRef("pk"), effective_from__lte=day,
+    ).order_by("-effective_from", "-pk")
+    supervisors = (
+        profiles.filter(user__is_active=True)
+        .exclude(user_id=employee.user_id)
+        .exclude(date_hired__gt=day)
+        .exclude(date_ended__lte=day)
+        .alias(day_status=Subquery(latest.values("status")[:1]))
+        .filter(day_status__isnull=False)
+        .exclude(day_status=EmployeeProfile.EmploymentStatus.TERMINATED)
+        .prefetch_related(None).select_related(None).select_related("user")
+        .only("employee_id", "user__first_name", "user__last_name").order_by("employee_id")
+    )
+    return {
+        "effective_from": day,
+        "departments": Department.objects.order_by("name", "pk"),
+        "positions": Position.objects.filter(is_active=True).order_by("title", "pk"),
+        "supervisors": supervisors,
+        "employment_types": dict(EmployeeProfile.EmploymentType.choices),
+    }
+
+
+class OptionsDateSerializer(serializers.Serializer):
+    effective_from = serializers.DateField(required=False)

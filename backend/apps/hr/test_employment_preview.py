@@ -142,3 +142,34 @@ class EmploymentPreviewTests(APITestCase):
         empty = EmployeeProfile.objects.create(user=self.editor, employee_id="PRE-04")
         self.url = reverse("people-employee-employment-preview", args=[empty.pk])
         self.assertEqual(self.preview(employment_type="intern").status_code, 400)
+
+    def test_employment_options_require_editor_without_hiring_or_account_data(self):
+        url = reverse("people-employee-employment-options", args=[self.person.pk])
+        for user in (self.reader, self.blind):
+            self.client.force_authenticate(user)
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_authenticate(self.editor)
+        Position.objects.create(title="Inactive", department=self.team, is_active=False)
+        result = self.client.get(url)
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("no-store", result["Cache-Control"])
+        self.assertEqual(result.data["effective_from"], self.today.isoformat())
+        self.assertEqual(result.data["positions"], [
+            {"id": self.position.pk, "title": "Engineer", "department": self.team.pk},
+        ])
+        self.assertIn({"id": self.other.pk, "name": self.other.name}, result.data["departments"])
+        self.assertEqual([s["id"] for s in result.data["supervisors"]], [self.manager.user_id])
+        self.assertEqual(set(result.data["supervisors"][0]), {"id", "name", "employee_id"})
+        self.assertNotIn("accounts", result.data)
+        self.assertNotIn("example.test", result.content.decode())
+        self.assertNotIn("Private fixture", result.content.decode())
+
+    def test_options_respect_effective_date_and_same_day_order(self):
+        url = reverse("people-employee-employment-options", args=[self.person.pk])
+        add_employment_record(self.manager, effective_from=self.later, reason="left", status="terminated")
+        self.assertEqual(self.client.get(url, {"effective_from": "invalid"}).status_code, 400)
+        self.assertEqual(len(self.client.get(url).data["supervisors"]), 1)
+        params = {"effective_from": self.later.isoformat()}
+        self.assertEqual(self.client.get(url, params).data["supervisors"], [])
+        add_employment_record(self.manager, effective_from=self.later, reason="correction")
+        self.assertEqual(len(self.client.get(url, params).data["supervisors"]), 1)

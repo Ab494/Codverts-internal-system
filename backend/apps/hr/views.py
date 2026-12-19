@@ -1,4 +1,5 @@
 from django.http import Http404
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
@@ -13,6 +14,9 @@ from apps.organization.serializers import TeamMemberSerializer
 
 from .employment_preview import (
     CanPreviewEmployment,
+    EmploymentOptionsSerializer,
+    OptionsDateSerializer,
+    employment_options,
     EmploymentPreviewSerializer,
     EmploymentProposalSerializer,
     preview_employment,
@@ -78,6 +82,17 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
             "departments": Department.objects.filter(pk__in=department_ids).order_by("name"),
             "statuses": dict(EmployeeProfile.EmploymentStatus.choices),
         }).data)
+
+    @extend_schema(parameters=[OptionsDateSerializer], responses={200: EmploymentOptionsSerializer})
+    @action(detail=True, url_path="employment-options", filter_backends=[], pagination_class=None,
+            permission_classes=[CanPreviewEmployment], serializer_class=EmploymentOptionsSerializer)
+    def employment_options(self, request, pk=None):
+        employee = self.get_object()
+        params = OptionsDateSerializer(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        day = params.validated_data.get("effective_from", timezone.localdate())
+        options = employment_options(employee, day, self.get_queryset())
+        return Response(self.get_serializer(options).data, headers={"Cache-Control": "no-store"})
 
     @extend_schema(request=EmploymentProposalSerializer, responses={200: EmploymentPreviewSerializer})
     @action(
