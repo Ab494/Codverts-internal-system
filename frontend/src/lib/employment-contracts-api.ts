@@ -31,9 +31,9 @@ export interface EmploymentContract extends ContractInput {
 
 const endpoint = "/people/contracts/";
 
-export async function fetchContracts(page: number, search: string, status: string, signal: AbortSignal) {
+export async function fetchContracts(page: number, search: string, status: string, signal: AbortSignal, employee?: number) {
   const { data } = await apiClient.get<PaginatedResponse<EmploymentContract>>(endpoint, {
-    params: { page, search: search.trim() || undefined, status: status || undefined }, signal,
+    params: { page, employee, search: search.trim() || undefined, status: status || undefined }, signal,
   });
   return data;
 }

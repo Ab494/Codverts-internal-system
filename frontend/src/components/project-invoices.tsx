@@ -46,18 +46,18 @@ export function ProjectInvoices({
 
   return (
     <Card>
-      <h2 className="mb-3 text-[17px] font-semibold text-ink">Invoices</h2>
+      <h2 className="mb-3 text-base font-semibold text-ink">Invoices</h2>
       {rows.length === 0 ? (
-        <p className="text-[15px] text-muted">No invoice linked yet.</p>
+        <p className="text-[0.9rem] text-muted">No invoice linked yet.</p>
       ) : (
         <ul className="divide-y divide-line">
           {rows.map((inv) => (
-            <li key={inv.id} className="flex items-center justify-between gap-3 py-2.5 text-[15px]">
+            <li key={inv.id} className="flex items-center justify-between gap-3 py-2.5 text-[0.9rem]">
               <Link href={`/dashboard/invoices/${inv.id}`} className="font-medium text-ink hover:underline">
                 {inv.reference}
               </Link>
               <span className="flex items-center gap-2">
-                <StatusBadge status={inv.status} className="text-[13px]" />
+                <StatusBadge status={inv.status} className="text-xs" />
                 <span className="tabular-nums text-gray-600">{formatMoney(inv.balance_due)}</span>
               </span>
             </li>
@@ -77,8 +77,8 @@ export function ProjectInvoices({
             {link.isPending ? "Linking…" : "Link invoice"}
           </Button>
         )}
-        {error && <p className="text-[14px] text-red-600">{error}</p>}
-        <p className="text-[13px] text-muted">
+        {error && <p className="text-[0.85rem] text-red-600">{error}</p>}
+        <p className="text-xs text-muted">
           Need a new one?{" "}
           <Link href="/dashboard/invoices/new" className="text-info hover:underline">
             Create it on the Invoices page

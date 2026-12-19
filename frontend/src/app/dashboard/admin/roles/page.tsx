@@ -73,7 +73,7 @@ export default function RolesPage() {
         </header>
 
         {/* Table controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dee2e6] px-4 py-3 text-[13px] text-[#212529]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dee2e6] px-4 py-3 text-xs text-[#212529]">
           <label className="flex items-center gap-2">
             Show
             <select
@@ -122,7 +122,7 @@ export default function RolesPage() {
         {/* Roles table */}
         {data && (
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-[13px]">
+            <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-[#dee2e6] bg-white">
                   <th className="px-4 py-3 font-semibold text-[#212529]">Name</th>
@@ -146,7 +146,7 @@ export default function RolesPage() {
                       </td>
 
                       <td className="whitespace-nowrap px-4 py-3">
-                        <span className="inline-flex rounded-[4px] bg-[#28a745] px-2 py-0.5 text-[11px] font-semibold text-white">
+                        <span className="inline-flex rounded-[4px] bg-[#28a745] px-2 py-0.5 text-xs font-semibold text-white">
                           Active
                         </span>
                       </td>
@@ -215,7 +215,7 @@ export default function RolesPage() {
 
         {/* Footer and pagination */}
         {data && (
-          <footer className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px] text-[#6c757d]">
+          <footer className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-[#6c757d]">
             <span>
               Showing {from} to {to} of {filtered.length} entries
             </span>
@@ -246,7 +246,7 @@ export default function RolesPage() {
           </footer>
         )}
 
-        <div className="border-t border-[#dee2e6] bg-[#f8f9fa] px-4 py-3 text-[13px] text-[#343a40]">
+        <div className="border-t border-[#dee2e6] bg-[#f8f9fa] px-4 py-3 text-xs text-[#343a40]">
           Roles
         </div>
       </section>

@@ -87,3 +87,30 @@ class ContractTests(APITestCase):
         for status, pk in (("ending_soon", active.data["id"]), ("expired", expired.pk), ("scheduled", scheduled.pk)):
             result = self.client.get(self.url, {"status": status, "search": "Amina Example"})
             self.assertEqual([row["id"] for row in result.data["results"]], [pk])
+
+    def test_employee_filter_limits_contracts_before_status_and_search(self):
+        target = EmploymentContract.objects.create(
+            employee=self.employee, kind="fixed_term", start_date=self.today,
+            end_date=self.today + timedelta(days=7), signed_document=self.document,
+        )
+        other = EmploymentContract.objects.create(
+            employee=self.other, kind="fixed_term", start_date=self.today,
+            end_date=self.today + timedelta(days=7),
+        )
+        self.client.force_authenticate(self.reader)
+        self.assertEqual(self.client.get(self.url).data["count"], 2)
+        for employee, contract in ((self.employee, target), (self.other, other)):
+            with self.subTest(employee=employee.pk):
+                params = {"employee": employee.pk, "status": "ending_soon"}
+                response = self.client.get(self.url, params)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data["count"], 1)
+                row, = response.data["results"]
+                self.assertEqual(row["id"], contract.pk)
+                self.assertEqual(row["employee"], employee.pk)
+                self.assertEqual(row["signed_document"], contract.signed_document_id)
+        params = {"employee": self.other.pk, "search": "Amina"}
+        self.assertEqual(self.client.get(self.url, params).data["count"], 0)
+        self.assertEqual(self.client.get(self.url, {"employee": "invalid"}).status_code, 400)
+        self.client.force_authenticate(self.clerk)
+        self.assertEqual(self.client.get(self.url, {"employee": self.employee.pk}).status_code, 403)

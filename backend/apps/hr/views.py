@@ -1,17 +1,29 @@
 from django.http import Http404
+from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.parsers import JSONParser
 from rest_framework.response import Response
 
 from apps.accounts.permissions import ModuleRolePermission
 from apps.organization.models import Department, EmployeeProfile
 from apps.organization.serializers import TeamMemberSerializer
 
+from .employment_preview import (
+    CanPreviewEmployment,
+    EmploymentOptionsSerializer,
+    OptionsDateSerializer,
+    employment_options,
+    EmploymentPreviewSerializer,
+    EmploymentProposalSerializer,
+    preview_employment,
+)
 from .models import Position, SECRET_FIELDS, SensitiveAccessLog
 from .serializers import (
+    DirectoryOptionsSerializer,
     EmploymentHistorySerializer,
     HireEmployeeSerializer,
     HireOptionsSerializer,
@@ -33,6 +45,7 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
     module = "people"
     action_codes = {
         "list": "people.view_records",
+        "directory_options": "people.view_records",
         "retrieve": "people.view_records",
         "employment_history": "people.view_records",
         "private_details": "people.view_records",
@@ -60,6 +73,39 @@ class PeopleEmployeeViewSet(viewsets.ReadOnlyModelViewSet):
             "private_details": MaskedPrivateDetailsSerializer,
             "reveal": RevealIdentifierSerializer,
         }.get(self.action, super().get_serializer_class())
+
+    @action(detail=False, url_path="directory-options", filter_backends=[],
+            pagination_class=None, serializer_class=DirectoryOptionsSerializer)
+    def directory_options(self, request):
+        department_ids = self.get_queryset().order_by().values("department_id")
+        return Response(self.get_serializer({
+            "departments": Department.objects.filter(pk__in=department_ids).order_by("name"),
+            "statuses": dict(EmployeeProfile.EmploymentStatus.choices),
+        }).data)
+
+    @extend_schema(parameters=[OptionsDateSerializer], responses={200: EmploymentOptionsSerializer})
+    @action(detail=True, url_path="employment-options", filter_backends=[], pagination_class=None,
+            permission_classes=[CanPreviewEmployment], serializer_class=EmploymentOptionsSerializer)
+    def employment_options(self, request, pk=None):
+        employee = self.get_object()
+        params = OptionsDateSerializer(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        day = params.validated_data.get("effective_from", timezone.localdate())
+        options = employment_options(employee, day, self.get_queryset())
+        return Response(self.get_serializer(options).data, headers={"Cache-Control": "no-store"})
+
+    @extend_schema(request=EmploymentProposalSerializer, responses={200: EmploymentPreviewSerializer})
+    @action(
+        detail=True, methods=["post"], url_path="employment-preview", filter_backends=[],
+        permission_classes=[CanPreviewEmployment], parser_classes=[JSONParser],
+        serializer_class=EmploymentProposalSerializer, pagination_class=None,
+    )
+    def employment_preview(self, request, pk=None):
+        employee = self.get_object()
+        proposal = self.get_serializer(data=request.data)
+        proposal.is_valid(raise_exception=True)
+        result = preview_employment(employee, proposal.validated_data)
+        return Response(EmploymentPreviewSerializer(result).data, headers={"Cache-Control": "no-store"})
 
     @extend_schema(responses=EmploymentHistorySerializer(many=True))
     @action(detail=True, url_path="employment-history", filter_backends=[])

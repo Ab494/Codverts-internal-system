@@ -75,7 +75,7 @@ export function PhaseModal({
         </>
       }
     >
-      <form id="phase-form" onSubmit={submit} className="space-y-4 text-[15px]">
+      <form id="phase-form" onSubmit={submit} className="space-y-4 text-[0.9rem]">
         <Field label="Name">
           <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         </Field>
@@ -110,11 +110,11 @@ export function PhaseModal({
             <Input type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
-        <p className="text-[13px] text-muted">
+        <p className="text-xs text-muted">
           Payment is the share of the project price due when this phase completes. All phases together can
           allocate up to 100%.
         </p>
-        {error && <p className="text-[14px] text-red-600">{error}</p>}
+        {error && <p className="text-[0.85rem] text-red-600">{error}</p>}
       </form>
     </Modal>
   );

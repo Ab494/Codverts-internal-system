@@ -64,7 +64,7 @@ function InfoCard({
 }) {
   return (
     <section className="flex h-full flex-col overflow-hidden rounded-card border border-line">
-      <h3 className="flex items-center gap-2 border-b border-line bg-gray-50 px-4 py-2.5 text-[15px] font-semibold text-ink">
+      <h3 className="flex items-center gap-2 border-b border-line bg-gray-50 px-4 py-2.5 text-[0.9rem] font-semibold text-ink">
         <Icon className="h-4 w-4" />
         {title}
       </h3>
@@ -75,7 +75,7 @@ function InfoCard({
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="-mx-4 flex items-start justify-between gap-4 px-4 py-2 text-[15px] transition-colors hover:bg-gray-50">
+    <div className="-mx-4 flex items-start justify-between gap-4 px-4 py-2 text-[0.9rem] transition-colors hover:bg-gray-50">
       <dt className="text-muted">{label}</dt>
       <dd className="break-words text-right font-medium text-ink">{children}</dd>
     </div>
@@ -145,8 +145,8 @@ export function TechnicalRecordPanel({
             <Code className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-[17px] font-semibold text-ink">Technical details</h2>
-            <p className="text-[14px] text-muted">System configuration and access information</p>
+            <h2 className="text-base font-semibold text-ink">Technical details</h2>
+            <p className="text-[0.85rem] text-muted">System configuration and access information</p>
           </div>
         </div>
         {!editing && !isLoading && !isError && !readOnly && (
@@ -217,7 +217,7 @@ export function TechnicalRecordPanel({
                 </InfoRow>
                 {doc && showDoc && (
                   <div className="py-3">
-                    <div className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-3 text-[14px] text-ink">{doc}</div>
+                    <div className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-gray-50 p-3 text-[0.85rem] text-ink">{doc}</div>
                   </div>
                 )}
               </InfoCard>

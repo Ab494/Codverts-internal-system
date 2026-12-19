@@ -101,3 +101,26 @@ class EmployeeDocumentTests(APITestCase):
         with self.captureOnCommitCallbacks(execute=True):
             item.delete()
         self.assertFalse(path.exists())
+
+    def test_employee_filter_preserves_document_category_permissions(self):
+        self.client.force_authenticate(self.hr)
+        letter = self.upload()
+        self.assertEqual(letter.status_code, 201)
+        self.assertEqual(self.upload(category="contract").status_code, 201)
+        other = EmployeeProfile.objects.get(user=self.other)
+        EmployeeDocument.objects.create(
+            employee=other, category="letter", title="Other letter",
+            file="employee-documents/other-fixture", original_name="other.pdf",
+        )
+        params = {"employee": self.profile.pk}
+        self.assertEqual(self.client.get(self.url, params).data["count"], 2)
+        self.client.force_authenticate(self.clerk)
+        response = self.client.get(self.url, params)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        row, = response.data["results"]
+        self.assertEqual(row["id"], letter.data["id"])
+        self.assertEqual(row["employee"], self.profile.pk)
+        self.assertEqual(self.client.get(self.url, {**params, "category": "contract"}).data["count"], 0)
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self.client.get(self.url, params).status_code, 403)

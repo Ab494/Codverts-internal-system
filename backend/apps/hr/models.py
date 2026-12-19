@@ -76,6 +76,8 @@ class EmploymentRecord(models.Model):
         HIRED = "hired", "Hired"
         PROMOTION = "promotion", "Promotion"
         TRANSFER = "transfer", "Transfer"
+        SUPERVISOR = "supervisor", "Supervisor change"
+        POSITION = "position", "Position assignment"
         STATUS_CHANGE = "status_change", "Status change"
         CONTRACT_CHANGE = "contract_change", "Contract change"
         CORRECTION = "correction", "Correction"
@@ -214,6 +216,25 @@ class EmployeePrivate(models.Model):
         if not digest:
             return cls.objects.none()
         return cls.objects.filter(**{f"{name}_hash": digest})
+
+
+class NextOfKin(models.Model):
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.CASCADE, related_name="next_of_kin")
+    full_name = models.CharField(max_length=120)
+    relationship = models.CharField(max_length=80)
+    phone = models.CharField(max_length=30)
+    alternative_phone = models.CharField(max_length=30, blank=True)
+    email = models.EmailField(blank=True)
+    address = models.CharField(max_length=300, blank=True)
+    is_primary = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-is_primary", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["employee"], condition=Q(is_primary=True), name="hr_one_primary_kin"
+            ),
+        ]
 
 
 class SensitiveAccessLog(models.Model):
@@ -386,6 +407,152 @@ class EmployeeDocument(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+class EmploymentChangeRequest(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        CANCELLED = "cancelled", "Cancelled"
+
+    employee = models.ForeignKey(EmployeeProfile, on_delete=models.PROTECT, related_name="change_requests")
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def reference(self):
+        return f"EC-{self.pk:06d}"
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+        indexes = [models.Index(fields=["employee", "requester", "status"], name="hr_change_owner_status")]
+        constraints = [
+            models.CheckConstraint(condition=Q(version__gte=1), name="hr_change_version_positive"),
+            models.CheckConstraint(
+                condition=Q(status="draft", cancelled_at__isnull=True) | Q(status="cancelled", cancelled_at__isnull=False),
+                name="hr_change_cancellation_state",
+            ),
+        ]
+
+
+class EmploymentChangeRevision(models.Model):
+    class Kind(models.TextChoices):
+        PROMOTION = "promotion", "Promotion"
+        TRANSFER = "transfer", "Department transfer"
+        SUPERVISOR = "supervisor", "Supervisor change"
+        TYPE = "employment_type", "Employment type change"
+        POSITION = "position", "Position assignment"
+
+    request = models.ForeignKey(EmploymentChangeRequest, on_delete=models.PROTECT, related_name="revisions")
+    number = models.PositiveIntegerField()
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    effective_from = models.DateField()
+    base_record = models.ForeignKey(EmploymentRecord, on_delete=models.PROTECT, related_name="+")
+    justification = models.TextField(max_length=2000)
+    proposal = models.JSONField()
+    comparison = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-number"]
+        constraints = [
+            models.UniqueConstraint(fields=["request", "number"], name="hr_change_revision_number"),
+        ]
+
+
+class EmploymentChangeEvidence(models.Model):
+    revision = models.ForeignKey(EmploymentChangeRevision, on_delete=models.PROTECT, related_name="evidence")
+    document = models.ForeignKey(EmployeeDocument, on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["revision", "document"], name="hr_change_revision_document"),
+        ]
+
+
+class EmploymentApprovalRoute(models.Model):
+    """Versioned named route. The newest configuration applies to new submissions only."""
+    primary = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    alternate = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
+    configured_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.CheckConstraint(condition=~Q(primary=models.F("alternate")), name="hr_distinct_route_users"),
+        ]
+
+
+class EmploymentSubmission(models.Model):
+    revision = models.OneToOneField(EmploymentChangeRevision, on_delete=models.PROTECT, related_name="submission")
+    route = models.ForeignKey(EmploymentApprovalRoute, on_delete=models.PROTECT, related_name="+")
+    approver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    skipped_primary = models.BooleanField(default=False)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+
+
+class EmploymentDecision(models.Model):
+    class Outcome(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        RETURNED = "returned", "Returned for correction"
+        REJECTED = "rejected", "Rejected"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    submission = models.OneToOneField(EmploymentSubmission, on_delete=models.PROTECT, related_name="decision")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    outcome = models.CharField(max_length=16, choices=Outcome.choices)
+    comment = models.TextField(max_length=2000, blank=True)
+    decided_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(outcome__in=["approved", "withdrawn"]) |
+                (Q(outcome__in=["returned", "rejected"]) & ~Q(comment="")),
+                name="hr_decision_valid_feedback",
+            ),
+        ]
+
+
+class EmploymentReviewHold(models.Model):
+    """Only one pending or approved-but-unapplied employment change per employee."""
+    employee = models.OneToOneField(EmployeeProfile, on_delete=models.PROTECT, related_name="+")
+    submission = models.OneToOneField(EmploymentSubmission, on_delete=models.PROTECT, related_name="hold")
+
+
+class EmploymentApplicationAttempt(models.Model):
+    """One execution outcome. Technical errors and personal data stay out of this log."""
+    class Result(models.TextChoices):
+        APPLIED = "applied", "Applied"
+        BLOCKED = "blocked", "Review required"
+        FAILED = "failed", "Failed"
+
+    submission = models.ForeignKey(EmploymentSubmission, on_delete=models.PROTECT, related_name="attempts")
+    record = models.OneToOneField(EmploymentRecord, null=True, on_delete=models.PROTECT, related_name="+")
+    result = models.CharField(max_length=12, choices=Result.choices)
+    source = models.CharField(max_length=12, choices=[("approval", "Approval"), ("command", "Command"), ("retry", "Retry")])
+    code = models.CharField(max_length=40, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["submission"], condition=Q(result="applied"), name="hr_apply_submission_once",
+            ),
+            models.CheckConstraint(
+                condition=(Q(result="applied", record__isnull=False, code="") |
+                           (Q(result__in=["blocked", "failed"], record__isnull=True) & ~Q(code=""))),
+                name="hr_apply_outcome_record",
+            ),
+        ]
 
 
 class EmploymentContract(models.Model):

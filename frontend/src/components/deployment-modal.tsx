@@ -86,7 +86,7 @@ export function DeploymentModal({
         </>
       }
     >
-      <form id="deployment-form" onSubmit={submit} className="space-y-4 text-[15px]">
+      <form id="deployment-form" onSubmit={submit} className="space-y-4 text-[0.9rem]">
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-sm font-medium text-gray-700">Client</label>
@@ -132,7 +132,7 @@ export function DeploymentModal({
         <Field label="Notes">
           <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
-        {error && <p className="text-[14px] text-red-600">{error}</p>}
+        {error && <p className="text-[0.85rem] text-red-600">{error}</p>}
       </form>
     </Modal>
   );

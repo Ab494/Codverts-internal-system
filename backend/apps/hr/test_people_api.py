@@ -6,7 +6,7 @@ from django.urls import reverse
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import Role, RolePermission, User
-from apps.organization.models import EmployeeProfile
+from apps.organization.models import Department, EmployeeProfile
 
 from .models import EmployeePrivate, EmploymentRecord, SensitiveAccessLog
 from .test_models import TEST_KEY
@@ -53,6 +53,38 @@ class PeopleAPITests(APITestCase):
         for payload in (row, detail.data):
             for name in ("national_id", "date_of_birth", "bank_account_number"):
                 self.assertNotIn(name, payload)
+
+    def test_directory_options_are_scoped_and_require_view_records(self):
+        url = reverse("people-employee-directory-options")
+        self.client.force_authenticate(self.profile.user)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_authenticate(self.reader)
+        Department.objects.create(name="Unused")
+        self.assertEqual(self.client.get(url).data["departments"], [])
+        team = Department.objects.create(name="Engineering")
+        self.profile.department = team
+        self.profile.save(update_fields=["department"])
+        response = self.client.get(url, {"search": "no-match"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {
+            "departments": [{"id": team.pk, "name": team.name}],
+            "statuses": dict(EmployeeProfile.EmploymentStatus.choices),
+        })
+
+    def test_directory_filters_combine(self):
+        team = Department.objects.create(name="Engineering")
+        self.profile.department = team
+        self.profile.save(update_fields=["department"])
+        url = reverse("people-employee-list")
+        self.client.force_authenticate(self.reader)
+        params = {"search": "Amina", "department": team.pk,
+                  "employment_type": "full_time", "employment_status": "active"}
+        self.assertEqual(self.client.get(url, params).data["count"], 1)
+        other = Department.objects.create(name="Other")
+        for field, value in [("department", other.pk), ("employment_status", "suspended"),
+                             ("employment_type", "intern"), ("search", "no-match")]:
+            with self.subTest(field=field):
+                self.assertEqual(self.client.get(url, {**params, field: value}).data["count"], 0)
 
     def test_people_record_endpoints_require_view_permission(self):
         self.client.force_authenticate(self.profile.user)

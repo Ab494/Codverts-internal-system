@@ -6,16 +6,18 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
-import { fetchDocumentEmployees } from "@/lib/employee-documents-api";
+import { fetchDocumentEmployees, type DocumentEmployeeOption } from "@/lib/employee-documents-api";
 import { CONTRACT_KINDS, fetchSignedDocuments, saveContract, type ContractKind, type EmploymentContract } from "@/lib/employment-contracts-api";
 import { firstError } from "@/lib/errors";
 
-export function ContractEditor({ contract, onClose, onSaved }: {
+export function ContractEditor({ contract, fixedEmployee, onClose, onSaved }: {
+  fixedEmployee?: DocumentEmployeeOption;
   contract?: EmploymentContract;
   onClose: () => void;
   onSaved: (employee: string) => void;
 }) {
-  const [employee, setEmployee] = useState(contract ? String(contract.employee) : "");
+  const [selection, setEmployee] = useState(contract ? String(contract.employee) : "");
+  const employee = fixedEmployee ? String(fixedEmployee.id) : selection;
   const [kind, setKind] = useState<ContractKind | "">(contract?.kind ?? "");
   const [start, setStart] = useState(contract?.start_date ?? "");
   const [end, setEnd] = useState(contract?.end_date ?? "");
@@ -24,13 +26,14 @@ export function ContractEditor({ contract, onClose, onSaved }: {
   const employees = useQuery({
     queryKey: ["employee-documents", "employee-options"],
     queryFn: ({ signal }) => fetchDocumentEmployees(signal),
+    enabled: !fixedEmployee,
   });
   const documents = useQuery({
     queryKey: ["contracts", "signed-documents", employee],
     queryFn: ({ signal }) => fetchSignedDocuments(employee, signal),
     enabled: !!employee,
   });
-  const person = employees.data?.find((item) => String(item.id) === employee);
+  const person = fixedEmployee ?? employees.data?.find((item) => String(item.id) === employee);
   const save = useMutation({
     mutationFn: (selectedKind: ContractKind) => saveContract(contract?.id, {
       employee: Number(employee), kind: selectedKind, start_date: start, end_date: end || null,
@@ -49,7 +52,9 @@ export function ContractEditor({ contract, onClose, onSaved }: {
         event.preventDefault();
         if (person && kind && !save.isPending) save.mutate(kind);
       }}>
-        <Field label="Employee">
+        {fixedEmployee ? (
+          <p className="text-sm font-medium">{fixedEmployee.name} · {fixedEmployee.employee_id}</p>
+        ) : <Field label="Employee">
           <Select aria-label="Employee" required value={employee} disabled={employees.isPending}
             onChange={(event) => { setEmployee(event.target.value); setDocument(""); }}>
             <option value="">{employees.isPending ? "Loading employees…" : "Choose an employee"}</option>
@@ -58,7 +63,7 @@ export function ContractEditor({ contract, onClose, onSaved }: {
             ))}
           </Select>
           {employees.isError && <Button variant="secondary" size="sm" onClick={() => void employees.refetch()}>Retry loading employees</Button>}
-        </Field>
+        </Field>}
         <Field label="Contract type">
           <Select aria-label="Contract type" required value={kind} onChange={(event) => setKind(event.target.value as ContractKind | "")}>
             <option value="">Choose a contract type</option>

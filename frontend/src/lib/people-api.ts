@@ -8,6 +8,9 @@ export interface PeopleProfile extends TeamMember {
 export interface EmploymentHistoryEntry {
   id: number;
   effective_from: string;
+  department: number | null;
+  position: number | null;
+  supervisor: number | null;
   department_name: string;
   position_title: string;
   supervisor_name: string;
@@ -29,9 +32,32 @@ export type MaskedIdentifiers = Record<Identifier, string>;
 
 const employees = "/people/employees/";
 
-export async function fetchPeople(page: number, search: string, employmentType: string, signal: AbortSignal) {
+interface DirectoryOptions {
+  departments: { id: number; name: string }[];
+  statuses: Record<string, string>;
+}
+
+export async function fetchDirectoryOptions(signal: AbortSignal) {
+  const { data } = await apiClient.get<DirectoryOptions>(`${employees}directory-options/`, { signal });
+  return data;
+}
+
+interface DirectoryFilters {
+  search: string;
+  department: string;
+  employmentType: string;
+  status: string;
+}
+
+export async function fetchPeople(page: number, filters: DirectoryFilters, signal: AbortSignal) {
   const { data } = await apiClient.get<PaginatedResponse<TeamMember>>(employees, {
-    params: { page, search: search.trim() || undefined, employment_type: employmentType || undefined },
+    params: {
+      page,
+      search: filters.search.trim() || undefined,
+      department: filters.department || undefined,
+      employment_type: filters.employmentType || undefined,
+      employment_status: filters.status || undefined,
+    },
     signal,
   });
   return data;
@@ -99,4 +125,19 @@ export async function fetchHireOptions(signal: AbortSignal) {
 export async function hireEmployee(input: HireInput, signal: AbortSignal) {
   const { data } = await apiClient.post<PeopleProfile>(`${employees}hire/`, input, { signal });
   return data;
+}
+
+export interface PersonalDetails {
+  date_of_birth: string | null;
+  emergency_contact_name: string;
+  emergency_contact_phone: string;
+}
+
+export async function fetchPersonalDetails(id: string, signal: AbortSignal) {
+  const { data } = await apiClient.get<PersonalDetails>(`${employees}${id}/personal-details/`, { signal });
+  return data;
+}
+
+export async function updatePersonalDetails(id: string, changes: Partial<PersonalDetails>, signal: AbortSignal) {
+  await apiClient.patch(`${employees}${id}/personal-details/`, changes, { signal });
 }

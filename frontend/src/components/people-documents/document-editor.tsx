@@ -9,16 +9,18 @@ import { Modal } from "@/components/ui/modal";
 import { firstError } from "@/lib/errors";
 import {
   DOCUMENT_CATEGORIES, fetchDocumentEmployees, updateEmployeeDocument, uploadEmployeeDocument,
-  type DocumentCategory, type EmployeeDocument,
+  type DocumentCategory, type DocumentEmployeeOption, type EmployeeDocument,
 } from "@/lib/employee-documents-api";
 
-export function DocumentEditor({ item, categories, onClose, onSaved }: {
+export function DocumentEditor({ item, fixedEmployee, categories, onClose, onSaved }: {
+  fixedEmployee?: DocumentEmployeeOption;
   item?: EmployeeDocument;
   categories: DocumentCategory[];
   onClose: () => void;
   onSaved: (title: string) => void;
 }) {
-  const [employee, setEmployee] = useState("");
+  const [selection, setEmployee] = useState("");
+  const employee = fixedEmployee ? String(fixedEmployee.id) : selection;
   const [category, setCategory] = useState<DocumentCategory | "">(categories.length === 1 ? categories[0] : "");
   const [title, setTitle] = useState(item?.title ?? "");
   const [expires, setExpires] = useState(item?.expires_on ?? "");
@@ -27,7 +29,7 @@ export function DocumentEditor({ item, categories, onClose, onSaved }: {
   const employees = useQuery({
     queryKey: ["employee-documents", "employee-options"],
     queryFn: ({ signal }) => fetchDocumentEmployees(signal),
-    enabled: !item,
+    enabled: !item && !fixedEmployee,
   });
 
   const save = useMutation({
@@ -60,9 +62,10 @@ export function DocumentEditor({ item, categories, onClose, onSaved }: {
         event.preventDefault();
         if (title.trim() && (item || (employee && category && file)) && !save.isPending) save.mutate();
       }}>
+        {fixedEmployee && <p className="text-sm font-medium">{fixedEmployee.name} · {fixedEmployee.employee_id}</p>}
         {!item && (
           <>
-            <Field label="Employee">
+            {!fixedEmployee && <Field label="Employee">
               <Select aria-label="Employee" required value={employee} disabled={employees.isPending}
                 onChange={(event) => setEmployee(event.target.value)}>
                 <option value="">{employees.isPending ? "Loading employees…" : "Choose an employee"}</option>
@@ -73,7 +76,7 @@ export function DocumentEditor({ item, categories, onClose, onSaved }: {
                 ))}
               </Select>
               {employees.isError && <Button variant="secondary" size="sm" onClick={() => void employees.refetch()}>Retry loading employees</Button>}
-            </Field>
+            </Field>}
             <Field label="Document type">
               <Select aria-label="Document type" required value={category}
                 onChange={(event) => setCategory(event.target.value as DocumentCategory | "")}>

@@ -20,14 +20,14 @@
 /* Tables */
 .account-management-enterprise table {
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 0.9rem;
 }
 
 .account-management-enterprise table th {
   background-color: #f0f1f3;
   color: #374151;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 
@@ -53,10 +53,10 @@
 /* Form controls */
 .account-management-enterprise input:not([type="checkbox"]):not([type="radio"]),
 .account-management-enterprise select {
-  min-height: 36px;
+  min-height: 2.4rem;
   padding-top: 6px;
   padding-bottom: 6px;
-  font-size: 14px;
+  font-size: 0.9rem;
   background-color: #fff;
 }
 
@@ -74,7 +74,7 @@
 }
 
 .account-management-enterprise dialog header h2 {
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
   padding: 0;
 }

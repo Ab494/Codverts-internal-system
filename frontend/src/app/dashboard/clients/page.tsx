@@ -34,7 +34,7 @@ const STATUS_OPTIONS = [
   { value: "archived", label: "Archived" },
 ];
 
-const TH = "whitespace-nowrap text-[15px]";
+const TH = "whitespace-nowrap text-[0.9rem]";
 const TD = "px-4 py-2.5 align-middle";
 
 export default function ClientsPage() {
@@ -78,8 +78,8 @@ export default function ClientsPage() {
       <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
         <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
-            <h1 className="text-[19px] font-semibold text-ink">Clients register</h1>
-            <p className="text-[14px] text-muted">Every client, their status and who looks after them.</p>
+            <h1 className="text-lg font-semibold text-ink">Clients register</h1>
+            <p className="text-[0.85rem] text-muted">Every client, their status and who looks after them.</p>
           </div>
           <Can code="clients.add_client">
             <Link href="/dashboard/clients/new" className={buttonClass("primary")}>
@@ -135,7 +135,7 @@ export default function ClientsPage() {
         </div>
 
         {isError ? (
-          <p className="px-4 pb-4 text-[15px] text-red-600">Failed to load clients.</p>
+          <p className="px-4 pb-4 text-[0.9rem] text-red-600">Failed to load clients.</p>
         ) : isLoading ? (
           <div className="space-y-2 px-4 pb-4">
             {[0, 1, 2, 3, 4].map((i) => (
@@ -151,7 +151,7 @@ export default function ClientsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto border-t border-line">
-            <table className="w-full text-left text-[15px]">
+            <table className="w-full text-left text-[0.9rem]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
                   <SortableTh label="Company" field="name" ordering={ordering} onSort={sortBy} className={TH} />
@@ -174,7 +174,7 @@ export default function ClientsPage() {
                       </Link>
                     </td>
                     <td className={TD}>
-                      <StatusBadge status={client.status} className="text-[13px]" />
+                      <StatusBadge status={client.status} className="text-xs" />
                     </td>
                     <td className={`${TD} text-gray-600`}>{client.industry || "-"}</td>
                     <td className={`${TD} text-gray-600`}>{client.account_manager_name || "Unassigned"}</td>

@@ -131,6 +131,11 @@ class HirePositionOptionSerializer(serializers.ModelSerializer):
         fields = ["id", "title", "department"]
 
 
+class DirectoryOptionsSerializer(serializers.Serializer):
+    departments = HireDepartmentOptionSerializer(many=True)
+    statuses = serializers.DictField(child=serializers.CharField())
+
+
 class HireOptionsSerializer(serializers.Serializer):
     accounts = HireAccountOptionSerializer(many=True)
     supervisors = HireAccountOptionSerializer(many=True)

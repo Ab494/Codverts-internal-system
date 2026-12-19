@@ -33,7 +33,7 @@ class ContractFilter(FilterSet):
 
     class Meta:
         model = EmploymentContract
-        fields = ["status"]
+        fields = ["status", "employee"]
 
     def filter_status(self, queryset, name, value):
         today = timezone.localdate()

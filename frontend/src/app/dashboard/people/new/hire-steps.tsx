@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "../people.module.css";
 import type { ComponentProps } from "react";
 
 import { Field, Input, Select } from "@/components/ui/field";
@@ -38,16 +39,21 @@ function TextField({ label, ...props }: ComponentProps<typeof Input> & { label: 
 export function PersonStep({ draft, setValue, options }: StepProps) {
   return (
     <div className="space-y-4">
-      <Field label="Account">
-        <Select aria-label="Account" value={draft.accountMode}
-          onChange={(event) => setValue("accountMode", event.target.value)}>
-          <option value="existing">Use an existing account</option>
-          <option value="new">Create a new account</option>
-        </Select>
-      </Field>
+      <fieldset className={styles.account}>
+        <legend>Account setup</legend>
+        {["existing", "new"].map((mode) => (
+          <label key={mode}>
+            <input type="radio" name="accountMode" value={mode}
+              checked={draft.accountMode === mode}
+              disabled={mode === "existing" && !options.accounts.length}
+              onChange={() => setValue("accountMode", mode)} />
+            {mode === "existing" ? "Use an existing account" : "Create a new account"}
+          </label>
+        ))}
+      </fieldset>
       {draft.accountMode === "existing" ? (
-        <Field label="Existing account">
-          <Select aria-label="Existing account" value={draft.account} required
+        <Field label="Link to account">
+          <Select aria-label="Link to account" value={draft.account} required
             onChange={(event) => setValue("account", event.target.value)}>
             <option value="">{options.accounts.length ? "Choose an account" : "No unassigned accounts"}</option>
             {options.accounts.map((user) => (
@@ -67,7 +73,7 @@ export function PersonStep({ draft, setValue, options }: StepProps) {
             maxLength={128} value={draft.password} onChange={(event) => setValue("password", event.target.value)} />
         </div>
       )}
-      <TextField label="Employee ID" required maxLength={20} value={draft.employeeId}
+      <TextField label="Staff number" required maxLength={20} value={draft.employeeId}
         onChange={(event) => setValue("employeeId", event.target.value)} />
     </div>
   );
@@ -163,7 +169,7 @@ export function CheckStep({ draft, options, details }: Omit<StepProps, "setValue
   const facts = [
     ["Employee", personName],
     ["Work email", draft.accountMode === "existing" ? account?.email : draft.email],
-    ["Employee ID", draft.employeeId],
+    ["Staff number", draft.employeeId],
     ["Position", position?.title ?? draft.positionTitle],
     ["Department", department?.name || "Unassigned"],
     ["Supervisor", supervisor?.full_name || supervisor?.email || "Unassigned"],

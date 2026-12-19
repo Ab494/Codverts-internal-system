@@ -17,7 +17,6 @@ import {
   Layers,
   Settings,
   Boxes,
-  FolderKanban,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -205,7 +204,7 @@ function NavLink({
       onClick={onNavigate}
       className={cn(
         "relative flex items-center gap-3 rounded-control transition-colors",
-        nested ? "px-3 py-1.5 text-[13px]" : "px-3 py-2 text-sm",
+        nested ? "px-3 py-1.5 text-xs" : "px-3 py-2 text-sm",
         active
           ? "bg-[#12B8D0]/15 font-semibold text-white"
           : "text-white/75 hover:bg-white/10 hover:text-white",
@@ -224,7 +223,7 @@ function NavLink({
         className={cn("shrink-0", nested ? "h-3.5 w-3.5" : "h-4 w-4", active ? "text-[#12B8D0]" : "text-white/55")}
         aria-hidden="true"
       />
-      {item.label}
+      <span className="min-w-0 [overflow-wrap:anywhere]">{item.label}</span>
     </Link>
   );
 }
@@ -232,23 +231,24 @@ function NavLink({
 function SidebarContent({
   items,
   pathname,
-  collapsed,
-  onToggle,
+  currentItem,
   onNavigate,
   empty,
 }: {
   items: NavItem[];
   pathname: string;
-  collapsed: Record<string, boolean>;
-  onToggle: (section: string) => void;
+  currentItem: NavItem | undefined;
   onNavigate: () => void;
   empty: boolean;
 }) {
+  const [openSection, setOpenSection] = useState<string | null>(currentItem?.section ?? null);
+  const [openGroup, setOpenGroup] = useState<string | null>(currentItem?.group ?? null);
+
   const [dashboard, ...topItems] = items.filter((item) => !item.section);
   const sections = Array.from(new Set(items.flatMap((item) => item.section ? [item.section] : [])));
 
   function renderSection(section: string) {
-    const isCollapsed = !!collapsed[section];
+    const isCollapsed = openSection !== section;
     const SectionIcon = SECTION_ICONS[section] ?? Layers;
     const sectionItems = items.filter((item) => item.section === section);
     const groups = Array.from(new Set(sectionItems.flatMap((item) => item.group ? [item.group] : [])));
@@ -256,7 +256,7 @@ function SidebarContent({
       <div key={section} className={section === "My space" ? undefined : "pt-4"}>
         <button
           type="button"
-          onClick={() => onToggle(section)}
+          onClick={() => setOpenSection((open) => open === section ? null : section)}
           aria-expanded={!isCollapsed}
           className="flex w-full items-center gap-3 rounded-control px-3 py-2 text-sm text-white/80 transition-colors hover:bg-white/10"
         >
@@ -276,13 +276,13 @@ function SidebarContent({
               ))}
             {groups.map((group) => {
               const links = sectionItems.filter((item) => item.group === group);
-              const isOpen = !collapsed[group];
+              const isOpen = openGroup === group;
               return (
                 <div key={group}>
-                  <button type="button" aria-expanded={isOpen} onClick={() => onToggle(group)}
-                    className="flex w-full items-center gap-2 rounded-control px-3 py-1.5 text-left text-[13px] text-white/75 hover:bg-white/10">
+                  <button type="button" aria-expanded={isOpen} onClick={() => setOpenGroup((open) => open === group ? null : group)}
+                    className="flex w-full items-center gap-2 rounded-control px-3 py-1.5 text-left text-xs text-white/75 hover:bg-white/10">
                     <ListChecks className="h-3.5 w-3.5 shrink-0 text-white/55" aria-hidden="true" />
-                    <span className="flex-1">{group}</span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{group}</span>
                     <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", !isOpen && "-rotate-90")} aria-hidden="true" />
                   </button>
                   {isOpen && (
@@ -296,7 +296,7 @@ function SidebarContent({
             {section === "HR" && (
               <div className="px-3 pt-2 text-white/65">
                 <p className="text-xs font-medium">Coming soon</p>
-                <ul className="mt-1 space-y-1.5 text-[13px]">
+                <ul className="mt-1 space-y-1.5 text-xs">
                   {UPCOMING_HR_AREAS.map((area) => <li key={area}>{area}</li>)}
                 </ul>
               </div>
@@ -329,7 +329,6 @@ function SidebarContent({
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -345,12 +344,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     queryFn: ({ signal }) => fetchOperatorAccess(signal),
     enabled: !!me,
   });
-  const hrCollapsed = !NAV_ITEMS.some((item) => item.section === "HR" && pathname.startsWith(item.href));
-
-  const lifecycleCollapsed = !NAV_ITEMS.some((item) =>
-    item.group === EMPLOYEE_LIFECYCLE_GROUP && pathname.startsWith(item.href),
-  );
-  const sectionDefaults: Record<string, boolean> = { HR: hrCollapsed, [EMPLOYEE_LIFECYCLE_GROUP]: lifecycleCollapsed };
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -359,13 +352,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
-
-  function toggleSection(section: string) {
-    setCollapsed((prev) => ({
-      ...prev,
-      [section]: !(prev[section] ?? sectionDefaults[section] ?? false),
-    }));
-  }
 
   function canOpen(item: NavItem) {
     if (item.requiresAccountManagement) return !!operatorAccess?.has_access;
@@ -392,8 +378,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <SidebarContent
       items={visibleItems}
       pathname={pathname}
-      collapsed={{ ...sectionDefaults, ...collapsed }}
-      onToggle={toggleSection}
+      key={pathname}
+      currentItem={currentItem}
       onNavigate={() => setDrawerOpen(false)}
       empty={!isLoading && !!me && visibleItems.length === 0}
     />
@@ -423,7 +409,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             className="absolute inset-0 bg-black/40"
             onClick={() => setDrawerOpen(false)}
           />
-          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col bg-brand-900 text-white shadow-xl">
+          <aside className="absolute inset-y-0 left-0 flex w-64 max-w-full flex-col bg-brand-900 text-white shadow-xl">
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4">
               <div className="flex items-center gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-control bg-white/15 text-sm font-bold ring-1 ring-white/20">

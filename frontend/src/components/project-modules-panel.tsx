@@ -82,7 +82,7 @@ function ModuleForm({
         </>
       }
     >
-      <form id="project-module-form" onSubmit={submit} className="space-y-4 text-[15px]">
+      <form id="project-module-form" onSubmit={submit} className="space-y-4 text-[0.9rem]">
         <Field label="Name">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. POS, Reports" autoFocus />
         </Field>
@@ -102,7 +102,7 @@ function ModuleForm({
             <PersonSelect value={ownerId} onChange={setOwnerId} />
           </div>
         </div>
-        {error && <p className="text-[14px] text-red-600">{error}</p>}
+        {error && <p className="text-[0.85rem] text-red-600">{error}</p>}
       </form>
     </Modal>
   );
@@ -148,8 +148,8 @@ export function ProjectModulesPanel({ projectId }: { projectId: number }) {
     <section className="rounded-card border border-line bg-surface shadow-card">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
         <div>
-          <h2 className="text-[17px] font-semibold text-ink">Modules</h2>
-          <p className="text-[14px] text-muted">The functional pieces of this system.</p>
+          <h2 className="text-base font-semibold text-ink">Modules</h2>
+          <p className="text-[0.85rem] text-muted">The functional pieces of this system.</p>
         </div>
         <div className="flex items-center gap-2">
           {!isLoading && missing.length > 0 && (
@@ -168,10 +168,10 @@ export function ProjectModulesPanel({ projectId }: { projectId: number }) {
         </div>
       </header>
 
-      {actionError && <p className="px-4 pt-3 text-[14px] text-red-600">{actionError}</p>}
+      {actionError && <p className="px-4 pt-3 text-[0.85rem] text-red-600">{actionError}</p>}
 
       {isError ? (
-        <p className="p-4 text-[15px] text-red-600">Failed to load modules.</p>
+        <p className="p-4 text-[0.9rem] text-red-600">Failed to load modules.</p>
       ) : isLoading ? (
         <div className="p-4">
           <Skeleton className="h-24 w-full" />
@@ -185,7 +185,7 @@ export function ProjectModulesPanel({ projectId }: { projectId: number }) {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-[15px]">
+          <table className="w-full text-left text-[0.9rem]">
             <thead className="border-b border-line bg-gray-50 text-gray-600">
               <tr>
                 <th className={TH}>Module</th>
@@ -201,7 +201,7 @@ export function ProjectModulesPanel({ projectId }: { projectId: number }) {
                   <td className={`${TD} font-medium text-ink`}>{m.name}</td>
                   <td className={`${TD} max-w-md truncate text-gray-600`}>{m.description || "-"}</td>
                   <td className={TD}>
-                    <StatusBadge status={m.status} className="text-[13px]" />
+                    <StatusBadge status={m.status} className="text-xs" />
                   </td>
                   <td className={`${TD} text-gray-600`}>{m.owner_name || "Unassigned"}</td>
                   <td className={TD}>

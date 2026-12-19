@@ -42,18 +42,18 @@ export function StatTile({
     <>
       <div className="relative min-w-0 flex-1 p-4 text-left">
         <Icon className="absolute right-3 top-3 h-12 w-12 opacity-20" aria-hidden="true" />
-        <div className={cn("font-bold leading-tight", compact ? "break-words pr-10 text-[20px]" : "text-[28px]")}>
+        <div className={cn("font-bold leading-tight", compact ? "break-words pr-10 text-lg" : "text-2xl")}>
           {value}
         </div>
-        <div className="mt-1 text-[14px]">{label}</div>
-        {hint && <div className="text-[13px] opacity-90">{hint}</div>}
+        <div className="mt-1 text-[0.85rem]">{label}</div>
+        {hint && <div className="text-xs opacity-90">{hint}</div>}
         {progress !== undefined && (
           <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-black/20">
             <div className="h-full rounded-full bg-white" style={{ width: `${Math.min(Math.max(progress, 0), 100)}%` }} />
           </div>
         )}
       </div>
-      <div className="flex items-center justify-center gap-1 bg-black/10 py-1.5 text-[13px]">
+      <div className="flex items-center justify-center gap-1 bg-black/10 py-1.5 text-xs">
         {interactive ? (
           <>
             More info <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

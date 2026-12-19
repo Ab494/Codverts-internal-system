@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,6 +49,30 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 
 type Tab = "overview" | "invoice" | "items" | "payments" | "renewal";
 
+function readInvoiceTab(): Tab {
+  const hash = window.location.hash.slice(1);
+  return hash === "invoice" || hash === "items" || hash === "payments" || hash === "renewal"
+    ? hash : "overview";
+}
+
+function subscribeToTab(notify: () => void) {
+  window.addEventListener("hashchange", notify);
+  window.addEventListener("popstate", notify);
+  window.addEventListener("codverts:invoice-tab", notify);
+  return () => {
+    window.removeEventListener("hashchange", notify);
+    window.removeEventListener("popstate", notify);
+    window.removeEventListener("codverts:invoice-tab", notify);
+  };
+}
+
+function selectTab(next: Tab) {
+  window.history.replaceState(window.history.state, "", `#${next}`);
+  // replaceState does not fire hashchange.
+  window.dispatchEvent(new Event("codverts:invoice-tab"));
+}
+
+
 /** "KES 16,000", with cents only when there are any. */
 const kes = (v: string | number) => {
   const n = Number(v || 0);
@@ -91,7 +115,7 @@ function Card({
   return (
     <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
       <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-        <h2 className="flex items-center gap-2 text-[16px] font-semibold text-ink">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
           <Icon className="h-4 w-4 text-brand-600" aria-hidden="true" />
           {title}
         </h2>
@@ -107,14 +131,14 @@ function Stat({ icon: Icon, label, children }: { icon: LucideIcon; label: string
     <div className="flex items-start gap-3 border-l border-line pl-6 first:border-l-0 first:pl-0">
       <Icon className="mt-0.5 h-5 w-5 text-brand-600" aria-hidden="true" />
       <div>
-        <dt className="text-[13px] text-muted">{label}</dt>
-        <dd className="text-[16px] font-semibold text-ink">{children}</dd>
+        <dt className="text-xs text-muted">{label}</dt>
+        <dd className="text-sm font-semibold text-ink">{children}</dd>
       </div>
     </div>
   );
 }
 
-const MENU_ITEM = "flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-[15px] hover:bg-gray-100";
+const MENU_ITEM = "flex w-full items-center gap-2 rounded-control px-3 py-2 text-left text-[0.9rem] hover:bg-gray-100";
 
 function MoreMenu({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -152,7 +176,7 @@ export default function InvoiceDetailPage() {
   const queryClient = useQueryClient();
   const { can } = useCan();
   const { confirm, confirmDialog } = useConfirm();
-  const [tab, setTab] = useState<Tab>("overview");
+  const tab = useSyncExternalStore<Tab>(subscribeToTab, readInvoiceTab, () => "overview");
   const [showPayment, setShowPayment] = useState(false);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("mpesa");
@@ -164,17 +188,6 @@ export default function InvoiceDetailPage() {
   const [itemModule, setItemModule] = useState("");
   const [itemQty, setItemQty] = useState("1");
   const [itemPrice, setItemPrice] = useState("0");
-
-  // Open on the tab named in the link (#items, #payments).
-  useEffect(() => {
-    const h = window.location.hash.replace("#", "");
-    if (h === "invoice" || h === "items" || h === "payments" || h === "renewal") setTab(h);
-  }, []);
-
-  function selectTab(next: Tab) {
-    setTab(next);
-    window.history.replaceState(null, "", `#${next}`);
-  }
 
   const { data: invoice, isLoading, isError } = useQuery({
     queryKey: ["invoice", id],
@@ -380,11 +393,11 @@ export default function InvoiceDetailPage() {
               <FileText className="h-7 w-7" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-[22px] font-semibold leading-tight text-ink">{invoice.reference}</h1>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[15px] text-gray-600">
+              <h1 className="text-xl font-semibold leading-tight text-ink">{invoice.reference}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[0.9rem] text-gray-600">
                 {invoice.client_name}
-                <StatusBadge status={invoice.status} className="text-[13px]" />
-                <span className="text-[14px] text-muted">
+                <StatusBadge status={invoice.status} className="text-xs" />
+                <span className="text-[0.85rem] text-muted">
                   {INVOICE_TYPE_LABELS[invoice.invoice_type] ?? invoice.invoice_type}
                 </span>
               </div>
@@ -398,7 +411,7 @@ export default function InvoiceDetailPage() {
               {formatDate(invoice.due_date)}
               {note && (
                 <span
-                  className={`ml-2 rounded-control px-2 py-0.5 text-[12px] font-medium ${
+                  className={`ml-2 rounded-control px-2 py-0.5 text-xs font-medium ${
                     note.late ? "bg-red-50 text-red-700" : "bg-brand-50 text-brand-600"
                   }`}
                 >
@@ -407,7 +420,7 @@ export default function InvoiceDetailPage() {
               )}
             </Stat>
             <Stat icon={Wallet} label="Balance due">
-              <span className="text-[22px]">{kes(invoice.balance_due)}</span>
+              <span className="text-xl">{kes(invoice.balance_due)}</span>
             </Stat>
           </dl>
         </div>
@@ -423,7 +436,7 @@ export default function InvoiceDetailPage() {
             aria-selected={tab === t.key}
             onClick={() => selectTab(t.key)}
             className={cn(
-              "-mb-px whitespace-nowrap border-b-2 px-1 pb-2.5 pt-1 text-[15px] transition-colors",
+              "-mb-px whitespace-nowrap border-b-2 px-1 pb-2.5 pt-1 text-[0.9rem] transition-colors",
               tab === t.key ? "border-danger font-medium text-ink" : "border-transparent text-muted hover:text-ink",
             )}
           >
@@ -438,7 +451,7 @@ export default function InvoiceDetailPage() {
           onClick={() => {
             confirm({ title: `Issue ${invoice.reference}?`, message: "Its lines can no longer be changed.", confirmLabel: "Issue invoice" }, () => issue.mutate());
           }}
-          className="-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-1 pb-2.5 pt-1 text-[15px] font-medium text-brand-600 transition-colors hover:text-ink disabled:opacity-50"
+          className="-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-1 pb-2.5 pt-1 text-[0.9rem] font-medium text-brand-600 transition-colors hover:text-ink disabled:opacity-50"
         >
           <Send className="h-4 w-4" aria-hidden="true" />
           {issue.isPending ? "Issuing..." : "Issue invoice"}
@@ -448,16 +461,16 @@ export default function InvoiceDetailPage() {
 
       {confirmDialog}
 
-      {error && <p className="text-[15px] text-red-600">{error}</p>}
+      {error && <p className="text-[0.9rem] text-red-600">{error}</p>}
 
       {tab === "overview" && (
         <div className="space-y-4">
           <div className="grid gap-4 lg:grid-cols-[3fr_2fr] lg:items-start">
             <Card icon={User} title="Client information">
               <div className="grid gap-5 p-4 sm:grid-cols-2">
-                <div className="space-y-1.5 text-[15px]">
-                  <p className="text-[13px] text-muted">Company</p>
-                  <p className="text-[16px] font-semibold text-ink">{invoice.client_name}</p>
+                <div className="space-y-1.5 text-[0.9rem]">
+                  <p className="text-xs text-muted">Company</p>
+                  <p className="text-sm font-semibold text-ink">{invoice.client_name}</p>
                   {primary && (
                     <p className="text-gray-600">
                       Attn: {`${primary.first_name} ${primary.last_name}`.trim()}
@@ -477,8 +490,8 @@ export default function InvoiceDetailPage() {
                     </p>
                   )}
                 </div>
-                <div className="space-y-1.5 border-line text-[15px] sm:border-l sm:pl-5">
-                  <p className="flex items-center gap-2 text-[13px] text-muted">
+                <div className="space-y-1.5 border-line text-[0.9rem] sm:border-l sm:pl-5">
+                  <p className="flex items-center gap-2 text-xs text-muted">
                     <MapPin className="h-4 w-4 text-gray-400" aria-hidden="true" />
                     Billing address
                   </p>
@@ -500,7 +513,7 @@ export default function InvoiceDetailPage() {
             </Card>
 
             <Card icon={Receipt} title="Invoice summary">
-              <dl className="divide-y divide-line text-[15px]">
+              <dl className="divide-y divide-line text-[0.9rem]">
                 <div className="flex justify-between px-4 py-2">
                   <dt className="text-gray-600">Subtotal</dt>
                   <dd className="tabular-nums">{kes(invoice.subtotal)}</dd>
@@ -513,7 +526,7 @@ export default function InvoiceDetailPage() {
                   <dt className="text-gray-600">Tax ({Number(invoice.tax_percent)}%)</dt>
                   <dd className="tabular-nums">{kes(invoice.tax_amount)}</dd>
                 </div>
-                <div className="flex justify-between bg-brand-50 px-4 py-2.5 text-[17px] font-semibold text-ink">
+                <div className="flex justify-between bg-brand-50 px-4 py-2.5 text-base font-semibold text-ink">
                   <dt>Total</dt>
                   <dd className="tabular-nums">{kes(invoice.total)}</dd>
                 </div>
@@ -535,7 +548,7 @@ export default function InvoiceDetailPage() {
 
           {invoice.notes && (
             <Card icon={FileText} title="Notes">
-              <p className="whitespace-pre-line px-4 py-3 text-[15px] text-gray-700">{invoice.notes}</p>
+              <p className="whitespace-pre-line px-4 py-3 text-[0.9rem] text-gray-700">{invoice.notes}</p>
             </Card>
           )}
         </div>
@@ -618,7 +631,7 @@ export default function InvoiceDetailPage() {
             </form>
           )}
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-[15px]">
+            <table className="w-full text-left text-[0.9rem]">
               <thead className="border-b border-line bg-gray-50 text-gray-600">
                 <tr>
                   <th className="w-12 px-4 py-2.5 font-medium">#</th>
@@ -665,16 +678,16 @@ export default function InvoiceDetailPage() {
         >
           <dl className="grid grid-cols-3 divide-x divide-line border-b border-line text-center">
             <div className="px-4 py-3">
-              <dt className="text-[13px] text-muted">Total</dt>
-              <dd className="text-[17px] font-semibold tabular-nums text-ink">{kes(invoice.total)}</dd>
+              <dt className="text-xs text-muted">Total</dt>
+              <dd className="text-base font-semibold tabular-nums text-ink">{kes(invoice.total)}</dd>
             </div>
             <div className="px-4 py-3">
-              <dt className="text-[13px] text-muted">Paid</dt>
-              <dd className="text-[17px] font-semibold tabular-nums text-ink">{kes(invoice.amount_paid)}</dd>
+              <dt className="text-xs text-muted">Paid</dt>
+              <dd className="text-base font-semibold tabular-nums text-ink">{kes(invoice.amount_paid)}</dd>
             </div>
             <div className="px-4 py-3">
-              <dt className="text-[13px] text-muted">Balance due</dt>
-              <dd className="text-[17px] font-semibold tabular-nums text-ink">{kes(invoice.balance_due)}</dd>
+              <dt className="text-xs text-muted">Balance due</dt>
+              <dd className="text-base font-semibold tabular-nums text-ink">{kes(invoice.balance_due)}</dd>
             </div>
           </dl>
 
@@ -725,7 +738,7 @@ export default function InvoiceDetailPage() {
           {invoice.payments.length === 0 ? (
             <div className="px-4 py-6">
               <p className="font-medium text-ink">No payments recorded yet.</p>
-              <p className="text-[14px] text-muted">
+              <p className="text-[0.85rem] text-muted">
                 {invoice.status === "cancelled"
                   ? "This invoice was cancelled."
                   : isDraft
@@ -735,7 +748,7 @@ export default function InvoiceDetailPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-[15px]">
+              <table className="w-full text-left text-[0.9rem]">
                 <thead className="border-b border-line bg-gray-50 text-gray-600">
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Date</th>

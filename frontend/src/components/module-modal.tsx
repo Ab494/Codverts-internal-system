@@ -72,7 +72,7 @@ export function ModuleModal({
         </>
       }
     >
-      <form id="module-form" onSubmit={submit} className="space-y-4 text-[15px]">
+      <form id="module-form" onSubmit={submit} className="space-y-4 text-[0.9rem]">
         <Field label="Name">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. POS, Inventory, SMS" autoFocus />
         </Field>
@@ -92,7 +92,7 @@ export function ModuleModal({
             <PersonSelect value={ownerId} onChange={setOwnerId} />
           </div>
         </div>
-        {error && <p className="text-[14px] text-red-600">{error}</p>}
+        {error && <p className="text-[0.85rem] text-red-600">{error}</p>}
       </form>
     </Modal>
   );
