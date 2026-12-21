@@ -52,24 +52,24 @@ function StatCard({
 }) {
   return (
     <div
-      className="flex h-full flex-col overflow-hidden rounded-card text-white shadow-sm"
+      className="flex h-full flex-col overflow-hidden rounded-card text-white"
       style={{ backgroundColor: color }}
     >
-      <div className="relative flex-1 p-4">
-        <Icon className="absolute right-3 top-3 h-14 w-14 opacity-20" aria-hidden="true" />
-        <div className="text-3xl font-bold">{value}</div>
+      <div className="relative flex-1 p-3">
+        <Icon className="absolute right-3 top-3 h-12 w-12 opacity-20" aria-hidden="true" />
+        <div className="text-2xl font-bold tabular-nums">{value}</div>
         <div className="mt-1 text-sm">{title}</div>
         {hint && <div className="text-xs opacity-90">{hint}</div>}
       </div>
       {href ? (
         <Link
           href={href}
-          className="flex items-center justify-center gap-1 bg-black/10 py-1.5 text-xs transition-colors hover:bg-black/20"
+          className="flex items-center justify-center gap-1 bg-black/10 py-1 text-xs transition-colors hover:bg-black/20"
         >
           More info <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       ) : (
-        <div className="bg-black/10 py-1.5 text-xs">&nbsp;</div>
+        <div className="bg-black/10 py-1 text-xs">&nbsp;</div>
       )}
     </div>
   );
@@ -168,10 +168,10 @@ export default function DashboardHome() {
   }
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-3 px-4 py-3 sm:px-5">
       <h1 className="text-xl font-semibold text-ink">Dashboard</h1>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {clients && (
           <StatCard icon={Building2} title="Clients" color="#17a2b8" value={clients.total}
             hint={`${clients.active} active`} href="/dashboard/clients" />

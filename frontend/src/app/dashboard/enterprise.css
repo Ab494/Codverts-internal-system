@@ -1,0 +1,72 @@
+@media screen {
+  .dashboard-enterprise {
+    --radius-control: 3px;
+    --radius-card: 4px;
+    --shadow-card: none;
+    min-width: 0;
+  }
+
+  .dashboard-enterprise .rounded-card {
+    border-radius: 4px;
+  }
+
+  .dashboard-enterprise .rounded-control {
+    border-radius: 3px;
+  }
+
+  .dashboard-enterprise .shadow-card {
+    box-shadow: none;
+  }
+
+  /* Data tables */
+  .dashboard-enterprise table {
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+
+  .dashboard-enterprise table th {
+    background-color: #f0f1f3;
+    color: #374151;
+    font-weight: 600;
+    font-size: var(--text-xs);
+  }
+
+  .dashboard-enterprise table th,
+  .dashboard-enterprise table td {
+    padding: 9px 12px;
+    border: 1px solid #dfe2e6;
+    vertical-align: middle;
+  }
+
+  .dashboard-enterprise table tbody tr:nth-child(even) {
+    background-color: #f5f5f5;
+  }
+
+  .dashboard-enterprise table tbody tr:hover {
+    background-color: #edf2f5;
+  }
+
+  /* Form controls */
+  .dashboard-enterprise input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]),
+  .dashboard-enterprise select {
+    min-height: 2.4rem;
+    border-radius: 3px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    font-size: 0.9rem;
+  }
+
+  .dashboard-enterprise textarea {
+    border-radius: 3px;
+  }
+
+  /* Dialogs */
+  .dashboard-enterprise dialog {
+    border-radius: 4px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+  }
+
+  .dashboard-enterprise details {
+    border-radius: 3px;
+  }
+}
