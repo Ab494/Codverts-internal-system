@@ -14,6 +14,7 @@ from rest_framework.permissions import BasePermission
 from apps.accounts.permissions import has_code
 from apps.organization.models import EmployeeProfile
 
+from .position_lifecycle import CreatePosition, EditPosition, Transition, change_position, create_position
 from .models import EmploymentRecord, Position, PositionCapacity
 from .position_capacity import CapacityChange, CapacityHistory, authorize, balance, forecast
 
@@ -121,6 +122,36 @@ class PositionViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Position.objects.none()
 
     lookup_value_regex = "[0-9]{1,18}"
+
+    def _write(self, request, form_type, pk=None):
+        form = form_type(data=request.data)
+        form.is_valid(raise_exception=True)
+        if pk is None:
+            job = create_position(request.user, **form.validated_data)
+        else:
+            job = change_position(request.user, pk, self.action, **form.validated_data)
+        row = register_rows(timezone.localdate()).get(pk=job.pk)
+        return Response(PositionRow(row).data, status=201 if pk is None else 200)
+
+    @extend_schema(request=CreatePosition, responses={201: PositionRow})
+    @action(detail=False, methods=["post"])
+    def add(self, request):
+        return self._write(request, CreatePosition)
+
+    @extend_schema(request=EditPosition, responses=PositionRow)
+    @action(detail=True, methods=["post"])
+    def edit(self, request, pk=None):
+        return self._write(request, EditPosition, pk)
+
+    @extend_schema(request=Transition, responses=PositionRow)
+    @action(detail=True, methods=["post"])
+    def deactivate(self, request, pk=None):
+        return self._write(request, Transition, pk)
+
+    @extend_schema(request=Transition, responses=PositionRow)
+    @action(detail=True, methods=["post"])
+    def reactivate(self, request, pk=None):
+        return self._write(request, Transition, pk)
 
     @extend_schema(request=CapacityChange, responses={201: CapacityHistory})
     @action(detail=True, methods=["post"])

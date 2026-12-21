@@ -7,6 +7,7 @@ from apps.accounts.models import Role, User
 from apps.accounts.permissions import has_code
 from apps.organization.models import EmployeeProfile
 
+from .position_lifecycle import create_position
 from .models import EmployeePrivate, EmploymentRecord, Position, SECRET_FIELDS
 
 
@@ -81,6 +82,10 @@ def add_employment_record(
 ):
     """Append a validated record and refresh the employee's current profile."""
     profile = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
+    if position is not None:
+        position = Position.objects.select_for_update().get(pk=position.pk)
+        if not position.is_active and effective_from >= timezone.localdate() and status != "terminated":
+            raise ValidationError({"position": "Choose an active position."})
     record = EmploymentRecord(
         employee=profile,
         effective_from=effective_from,
@@ -119,7 +124,7 @@ def hire_employee(
             if position is None:
                 if not has_code(actor, "people.manage_positions"):
                     raise PermissionDenied("Your role cannot add positions. Choose an existing position.")
-                position, _ = Position.objects.get_or_create(title=position_title, department=department)
+                position = create_position(actor, title=position_title, department=department, hiring=True)
             position = Position.objects.select_for_update().filter(pk=position.pk, is_active=True).first()
             if position is None:
                 raise ValidationError({"position": "Choose an active position."})

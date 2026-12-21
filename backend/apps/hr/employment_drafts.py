@@ -18,6 +18,7 @@ from .documents import permitted_categories
 from .employment_preview import (
     CanPreviewEmployment, EmploymentPreviewSerializer, EmploymentProposalSerializer, preview_employment,
 )
+from .position_lifecycle import lock_proposed_position
 from .models import (
     EmployeeDocument, EmploymentChangeEvidence, EmploymentChangeRequest, EmploymentChangeRevision,
 )
@@ -100,6 +101,7 @@ class DraftDetail(DraftSummary):
 
 def append_revision(employee, actor, data, draft=None):
     proposal = data["proposal"]
+    lock_proposed_position(proposal)
     result = preview_employment(employee, proposal)
     kind = EmploymentChangeRevision.Kind
     required = {

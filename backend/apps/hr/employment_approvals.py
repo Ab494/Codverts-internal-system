@@ -22,6 +22,7 @@ from .employment_drafts import (
     CancelInput, DraftConflict, DraftProposal, RevisionOutput, StrictInput, review_state,
 )
 from .employment_preview import EmploymentPreviewSerializer, preview_employment
+from .position_lifecycle import lock_proposed_position
 from .models import (
     EmploymentApprovalRoute, EmploymentChangeRequest, EmploymentDecision,
     EmploymentReviewHold, EmploymentSubmission,
@@ -188,6 +189,7 @@ class SubmitEmploymentView(ReviewAccess, generics.GenericAPIView):
             raise DraftConflict("Reload the request. Returned or withdrawn proposals need a new revision.")
         if EmploymentReviewHold.objects.filter(employee=employee).exists():
             raise DraftConflict("This employee has a pending or approved change awaiting application.")
+        lock_proposed_position(revision.proposal)
         recheck(employee, revision, request.user)
         route = EmploymentApprovalRoute.objects.select_related("primary", "alternate").first()
         if not route:
