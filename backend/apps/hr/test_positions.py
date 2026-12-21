@@ -39,7 +39,7 @@ class PositionRegisterTests(APITestCase):
 
     def person(self, number):
         user = User.objects.create(email=f"staff-{number}@example.test")
-        return EmployeeProfile.objects.create(user=user, employee_id=f"POS-{number}", job_title="Engineer")
+        return EmployeeProfile.objects.create(user=user, employee_id=f"STAFF-TEST-{number}", job_title="Engineer")
 
     def assign(self, person, position, days=0, status="active"):
         EmploymentRecord.objects.create(
@@ -93,7 +93,21 @@ class PositionRegisterTests(APITestCase):
         self.assertEqual(result.data["department_name"], self.team.name)
         self.assertIn("no-store", result["Cache-Control"])
         self.assertNotIn("example.test", result.content.decode())
-        self.assertNotIn("POS-", result.content.decode())
+        self.assertNotIn("STAFF-TEST-", result.content.decode())
+        self.assertEqual(
+            result.data["position_code"],
+            f"POS-{self.local.pk:06d}",
+        )
+        self.assertSetEqual(
+            set(result.data),
+            {
+                "id", "title", "description", "department",
+                "department_name", "position_code", "capacity_version",
+                "authorized_headcount", "vacant", "over_capacity",
+                "projection", "is_active", "current_assignments",
+                "as_of", "updated_at",
+            },
+        )
         self.assertNotIn("vacancies", result.data)
 
     def test_scoped_search_and_validation(self):

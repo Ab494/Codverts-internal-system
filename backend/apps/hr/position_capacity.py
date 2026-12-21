@@ -1,0 +1,98 @@
+"""Capacity authorizations and aggregate, non-binding staffing forecasts."""
+from collections import Counter
+
+from django.db import transaction
+from django.db.models import F, OuterRef, Subquery
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers
+from rest_framework.exceptions import APIException
+
+from apps.organization.models import EmployeeProfile
+
+from .models import EmploymentDecision, EmploymentRecord, EmploymentReviewHold, Position, PositionCapacity
+
+
+class CapacityChange(serializers.Serializer):
+    version = serializers.IntegerField(min_value=0, max_value=2147483646)
+    authorized_headcount = serializers.IntegerField(min_value=0, max_value=2147483647, allow_null=True)
+    reason = serializers.CharField(max_length=500, trim_whitespace=True)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) - set(self.fields):
+            raise serializers.ValidationError({"detail": "Unexpected capacity fields."})
+        return super().to_internal_value(data)
+
+
+class CapacityHistory(serializers.ModelSerializer):
+    class Meta:
+        model = PositionCapacity
+        fields = ("version", "authorized_headcount", "reason", "recorded_by", "recorded_at")
+        read_only_fields = fields
+
+
+class CapacityConflict(APIException):
+    status_code = 409
+    default_detail = "Capacity has changed. Refresh the register before saving."
+
+
+@transaction.atomic
+def authorize(pk, actor, *, version, authorized_headcount, reason):
+    position = get_object_or_404(Position.objects.select_for_update(), pk=pk)
+    prior = position.capacity_revisions.first()
+    if version != (prior.version if prior else 0):
+        raise CapacityConflict()
+    if authorized_headcount == (prior.authorized_headcount if prior else None):
+        raise serializers.ValidationError({"authorized_headcount": "Enter a different capacity."})
+    return PositionCapacity.objects.create(
+        position=position, recorded_by=actor, reason=reason, version=version + 1,
+        authorized_headcount=authorized_headcount,
+    )
+
+
+def balance(limit, occupied):
+    return {
+        "vacant": None if limit is None else max(limit - occupied, 0),
+        "over_capacity": None if limit is None else max(occupied - limit, 0),
+    }
+
+
+def assignments(day):
+    # Pick the effective record before considering status or position.
+    last = EmploymentRecord.objects.filter(
+        employee_id=OuterRef("employee_id"), effective_from__lte=day,
+    ).order_by("-effective_from", "-pk").values("pk")[:1]
+    rows = EmploymentRecord.objects.filter(pk=Subquery(last)).order_by().values_list(
+        "employee_id", "pk", "status", "position_id",
+    )
+    return {employee: (pk, None if status == EmployeeProfile.EmploymentStatus.TERMINATED else position)
+            for employee, pk, status, position in rows.iterator()}
+
+
+def forecast(today, day):
+    """Net employee moves between dates. Later recorded history supersedes a planned move."""
+    current = assignments(today)
+    future = assignments(day)
+    holds = EmploymentReviewHold.objects.filter(
+        submission__decision__outcome=EmploymentDecision.Outcome.APPROVED,
+        submission__attempts__isnull=True,
+        submission__revision__request__employee_id=F("employee_id"),
+        submission__revision__request__status="draft",
+        submission__revision__effective_from__gt=today,
+        submission__revision__effective_from__lte=day,
+    ).values_list("employee_id", "submission__revision__base_record_id",
+                  "submission__revision__comparison__after__position")
+    active = set(Position.objects.filter(is_active=True).values_list("pk", flat=True))
+    for employee, base, target in holds.iterator():
+        # A changed base also covers a subsequent transfer, correction or exit.
+        if future.get(employee, (None, None))[0] == base and target in active:
+            future[employee] = (base, target)
+
+    incoming, outgoing = Counter(), Counter()
+    for employee, (_, target) in future.items():
+        source = current.get(employee, (None, None))[1]
+        if source != target:
+            if source:
+                outgoing[source] += 1
+            if target:
+                incoming[target] += 1
+    return incoming, outgoing, Counter(target for _, target in future.values() if target)

@@ -1,4 +1,4 @@
-"""HR position register. A position can have many employees and no defined capacity."""
+"""HR position register. A position can have many employees and optional capacity."""
 
 from django.db.models import Count, IntegerField, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Coalesce, Lower
@@ -6,12 +6,16 @@ from django.utils import timezone
 from django.utils.cache import patch_cache_control
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import serializers, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.response import Response
 from rest_framework.permissions import BasePermission
 
 from apps.accounts.permissions import has_code
 from apps.organization.models import EmployeeProfile
 
-from .models import EmploymentRecord, Position
+from .models import EmploymentRecord, Position, PositionCapacity
+from .position_capacity import CapacityChange, CapacityHistory, authorize, balance, forecast
 
 
 class CanReadPositionRegister(BasePermission):
@@ -25,6 +29,7 @@ class CanReadPositionRegister(BasePermission):
 
 
 class RegisterFilters(serializers.Serializer):
+    project_on = serializers.DateField(required=False)
     search = serializers.CharField(required=False, max_length=120, allow_blank=True)
     department = serializers.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     scope = serializers.ChoiceField(choices=["all", "global", "department"], default="all")
@@ -37,7 +42,37 @@ class RegisterFilters(serializers.Serializer):
         return attrs
 
 
+class Projection(serializers.Serializer):
+    project_on = serializers.DateField()
+    incoming = serializers.IntegerField()
+    outgoing = serializers.IntegerField()
+    occupied = serializers.IntegerField()
+    vacant = serializers.IntegerField(allow_null=True)
+    over_capacity = serializers.IntegerField(allow_null=True)
+
+
 class PositionRow(serializers.ModelSerializer):
+    position_code = serializers.CharField(read_only=True)
+    capacity_version = serializers.IntegerField(read_only=True)
+    authorized_headcount = serializers.IntegerField(read_only=True, allow_null=True)
+    vacant = serializers.IntegerField(read_only=True, allow_null=True)
+    over_capacity = serializers.IntegerField(read_only=True, allow_null=True)
+    projection = Projection(read_only=True, allow_null=True)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        limit = instance.authorized_headcount
+        data.update(balance(limit, instance.current_assignments))
+        if plan := self.context.get("plan"):
+            day, incoming, outgoing, totals = plan
+            pk = instance.pk
+            count = totals[pk]
+            data["projection"] = {
+                "project_on": day.isoformat(), "incoming": incoming[pk], "outgoing": outgoing[pk],
+                "occupied": count, **balance(limit, count),
+            }
+        return data
+
     department_name = serializers.CharField(source="department.name", allow_null=True, read_only=True)
     current_assignments = serializers.IntegerField(read_only=True)
     as_of = serializers.DateField(read_only=True)
@@ -46,6 +81,7 @@ class PositionRow(serializers.ModelSerializer):
         model = Position
         fields = (
             "id", "title", "description", "department", "department_name",
+            "position_code", "capacity_version", "authorized_headcount", "vacant", "over_capacity", "projection",
             "is_active", "current_assignments", "as_of", "updated_at",
         )
         read_only_fields = fields
@@ -64,11 +100,14 @@ def register_rows(today):
         .exclude(status=EmployeeProfile.EmploymentStatus.TERMINATED)
         .order_by().values("position_id").annotate(total=Count("pk")).values("total")
     )
+    capacity = PositionCapacity.objects.filter(position_id=OuterRef("pk")).order_by("-version")
     return (
         Position.objects.select_related("department")
         .annotate(
             current_assignments=Coalesce(Subquery(occupants, output_field=IntegerField()), 0),
             as_of=Value(today),
+            capacity_version=Coalesce(Subquery(capacity.values("version")[:1]), 0),
+            authorized_headcount=Subquery(capacity.values("authorized_headcount")[:1]),
         )
         .order_by(Lower("title"), Lower("department__name"), "pk")
     )
@@ -81,15 +120,51 @@ class PositionViewSet(viewsets.ReadOnlyModelViewSet):
     filter_backends = []
     queryset = Position.objects.none()
 
+    lookup_value_regex = "[0-9]{1,18}"
+
+    @extend_schema(request=CapacityChange, responses={201: CapacityHistory})
+    @action(detail=True, methods=["post"])
+    def capacity(self, request, pk=None):
+        form = CapacityChange(data=request.data)
+        form.is_valid(raise_exception=True)
+        revision = authorize(pk, request.user, **form.validated_data)
+        return Response(CapacityHistory(revision).data, status=201)
+
+    @extend_schema(responses=CapacityHistory(many=True))
+    @action(detail=True, methods=["get"], url_path="capacity-history")
+    def capacity_history(self, request, pk=None):
+        rows = self.get_object().capacity_revisions.all()
+        page = self.paginate_queryset(rows)
+        if page is not None:
+            return self.get_paginated_response(CapacityHistory(page, many=True).data)
+        return Response(CapacityHistory(rows, many=True).data)
+
+    def get_serializer_context(self):
+        context = super().get_serializer_context()
+        if self.action == "list" and getattr(self, "project_on", None):
+            context["plan"] = (self.project_on, *forecast(self.today, self.project_on))
+        return context
+
     def get_queryset(self):
-        rows = register_rows(timezone.localdate())
+        self.today = timezone.localdate()
+        rows = register_rows(self.today)
         if self.action != "list":
             return rows
         filters = RegisterFilters(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
         params = filters.validated_data
+        self.project_on = params.get("project_on")
+        if self.project_on:
+            if not has_code(self.request.user, "people.view_employment_requests"):
+                raise PermissionDenied("Employment request visibility is required for forecasts.")
+            if self.project_on <= self.today:
+                raise serializers.ValidationError({"project_on": "Choose a future date."})
         if term := params.get("search"):
-            rows = rows.filter(Q(title__icontains=term) | Q(department__name__icontains=term))
+            match = Q(title__icontains=term) | Q(department__name__icontains=term)
+            digits = term[4:]
+            if term[:4].upper() == "POS-" and digits.isascii() and digits.isdigit() and int(digits) < 2**63:
+                match |= Q(pk=int(digits))
+            rows = rows.filter(match)
         if "department" in params:
             rows = rows.filter(department_id=params["department"])
         if params["scope"] != "all":
