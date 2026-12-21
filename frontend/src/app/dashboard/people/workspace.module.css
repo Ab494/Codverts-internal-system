@@ -1,0 +1,116 @@
+.frame {
+  --gutter: clamp(16px, 2.3vw, 36px);
+  min-width: 0;
+  color: var(--color-ink);
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 2px;
+  border-bottom: 1px solid var(--color-line);
+  margin-bottom: 20px;
+}
+.frame > .tabs { margin: var(--gutter) var(--gutter) 20px; }
+.tabs a {
+  padding: 10px 16px;
+  margin-bottom: -1px;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+  color: var(--color-brand-800);
+  font-size: .9rem;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.tabs a:hover { background: #eef1f8; }
+.tabs a[aria-current="page"] {
+  background: white;
+  color: var(--color-ink);
+  border-color: var(--color-line) var(--color-line) white;
+  box-shadow: inset 0 3px var(--color-brand-800);
+  font-weight: 600;
+}
+.tabs a:focus-visible, .resources a:focus-visible {
+  outline: 2px solid var(--color-brand-800);
+  outline-offset: -2px;
+}
+.documents > div:first-child { max-width: none; padding: 0 var(--gutter) var(--gutter); }
+.identity { display: grid; gap: 3px; min-width: 9rem; }
+.identity span, .note, .resources dt { font-size: .85rem; color: var(--color-muted); }
+.note { margin-top: 14px; }
+.asOf { margin-left: auto; }
+.table > div:has(> table) {
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  overflow-x: auto;
+}
+.table table { min-width: 850px; }
+.register .table .metric { text-align: right; font-variant-numeric: tabular-nums; }
+.metric strong { color: #982b22; }
+.resources { padding: 0 var(--gutter) var(--gutter); font-size: .9rem; }
+.resources h1 { font-size: 1.4rem; font-weight: 650; margin-bottom: 18px; }
+.resources label { display: grid; gap: 6px; max-width: 30rem; margin-bottom: 18px; font-weight: 550; }
+.resources input { min-height: 48px; font-size: .9rem; font-weight: 400; background: white; }
+.resources ul, .resources dl { background: white; border: 1px solid var(--color-line); border-radius: 9px; }
+.resources li, .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  padding: 14px 18px;
+  overflow-wrap: anywhere;
+}
+.resources li + li { border-top: 1px solid var(--color-line); }
+.resources strong { margin-right: auto; font-weight: 600; }
+.resources a { color: var(--color-brand-800); font-weight: 550; }
+.resources a:hover { text-decoration: underline; }
+.resources dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 18px; padding: 18px; }
+.resources dd { margin-top: 4px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .tabs a { padding: 9px 10px; font-size: .85rem; }
+  .tabs a[aria-current="page"] { border-bottom-color: var(--color-line); }
+  .asOf { margin-left: 0; }
+}
+
+.register .add { min-height: 46px; font-size: .9rem; gap: 8px; }
+.dialog {
+  margin: auto;
+  width: min(32rem, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  background: white;
+  color: var(--color-ink);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px #0f172a38;
+}
+.dialog::backdrop { background: #10193280; }
+.dialog form { padding: clamp(18px, 3vw, 30px); }
+.dialog h2 { font-size: 1.3rem; font-weight: 650; }
+.dialog fieldset, .dialog label { display: grid; min-width: 0; }
+.dialog fieldset { gap: 16px; margin: 20px 0 14px; }
+.dialog label { gap: 6px; font-weight: 550; font-size: .9rem; }
+.dialog input, .dialog select, .dialog textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  font-weight: 400;
+  border: 1px solid #c6cdd8;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: white;
+}
+.dialog textarea { resize: vertical; }
+.dialog p { font-size: .85rem; color: var(--color-muted); }
+.dialog p[role="alert"] { color: #a32722; margin-top: 12px; }
+.actions, .success { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.actions { justify-content: flex-end; border-top: 1px solid var(--color-line); padding-top: 18px; margin-top: 20px; }
+.actions button, .success button { font-size: .85rem; min-height: 44px; }
+.success {
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: #e7f6ef;
+  color: #155339;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}

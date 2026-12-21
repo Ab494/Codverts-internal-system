@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { DocumentsPage } from "@/components/people-documents/documents-page";
+import { fetchMe } from "@/lib/auth";
+import { Departments, StatutoryFields } from "./staff-resources";
+import { PositionRegister } from "./position-register";
+import workspace from "./workspace.module.css";
+import { Suspense, useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { Button, buttonClass } from "@/components/ui/button";
@@ -63,6 +69,65 @@ const columns: Column<TeamMember>[] = [
 const initialFilters = { search: "", department: "", employmentType: "", status: "" };
 
 export default function PeoplePage() {
+  return (
+    <Suspense fallback={<p className="p-5 text-sm">Loading People…</p>}>
+      <PeopleWorkspace />
+    </Suspense>
+  );
+}
+
+function PeopleWorkspace() {
+  const params = useSearchParams();
+  const { ready, can } = useCan();
+  const account = useQuery({ queryKey: ["me"], queryFn: fetchMe });
+  if (account.isError) return <EmptyState title="Couldn’t load your account"
+    action={<Button onClick={() => void account.refetch()}>Try again</Button>} />;
+  if (!ready || !account.data) return <p className="p-5 text-sm">Loading People…</p>;
+  if (!can("people.view_records")) return <StaffRecords viewer={account.data.id} department="" />;
+
+  const documents = can("people.view_documents") || can("people.manage_documents")
+    || can("people.view_contracts") || can("people.manage_contracts");
+  const positions = can("people.manage_positions");
+  const statutory = can("people.view_sensitive_ids");
+  const tabs = [
+    { key: "staff", label: "Staff records", visible: true },
+    { key: "documents", label: "Staff documents", visible: documents },
+    { key: "statutory", label: "Statutory fields", visible: statutory },
+    { key: "departments", label: "Departments", visible: true },
+    { key: "positions", label: "Positions", visible: positions },
+  ].filter((item) => item.visible);
+  const selected = params.get("tab") || "staff";
+  const tab = tabs.find((item) => item.key === selected)?.key;
+  const raw = params.get("department") || "";
+  const department = /^[1-9]\d{0,17}$/.test(raw) ? raw : "";
+  const viewer = account.data.id;
+
+  const navigation = (
+      <nav aria-label="Staff administration" className={workspace.tabs}>
+        {tabs.map((item) => (
+          <Link key={item.key} aria-current={item.key === tab ? "page" : undefined}
+            href={item.key === "staff" ? "/dashboard/people" : `/dashboard/people?tab=${item.key}`}
+            scroll={false}>
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+  );
+  return (
+    <div className={workspace.frame} key={viewer}>
+      {tab !== "staff" && tab !== "positions" && navigation}
+      {!tab && <EmptyState title="This section is unavailable"
+        action={<Link href="/dashboard/people">Back to staff records</Link>} />}
+      {tab === "staff" && <StaffRecords viewer={viewer} navigation={navigation} key={department} department={department} />}
+      {tab === "documents" && <div className={workspace.documents}><DocumentsPage scope="hr" /></div>}
+      {tab === "statutory" && <StatutoryFields viewer={viewer} />}
+      {tab === "departments" && <Departments viewer={viewer} positions={positions} />}
+      {tab === "positions" && <PositionRegister navigation={navigation} key={department} viewer={viewer} department={department} />}
+    </div>
+  );
+}
+
+function StaffRecords({ department, viewer, navigation }: { department: string; viewer: number; navigation?: React.ReactNode }) {
   const { ready, can } = useCan();
   const allowed = can("people.view_records");
   const hireAction = can("people.hire") && (
@@ -71,16 +136,16 @@ export default function PeoplePage() {
     </Link>
   );
   const [page, setPage] = useState(1);
-  const [filters, setFilters] = useState(initialFilters);
+  const [filters, setFilters] = useState({ ...initialFilters, department });
   const deferredFilters = useDeferredValue(filters);
   const filtered = Object.values(filters).some((value) => value.trim() !== "");
   const options = useQuery({
-    queryKey: ["people", "directory", "options"],
+    queryKey: ["people", "departments", viewer],
     queryFn: ({ signal }) => fetchDirectoryOptions(signal),
     enabled: allowed,
   });
   const query = useQuery({
-    queryKey: ["people", "directory", page, deferredFilters],
+    queryKey: ["people", "directory", viewer, page, deferredFilters],
     queryFn: ({ signal }) => fetchPeople(page, deferredFilters, signal),
     enabled: allowed,
   });
@@ -110,6 +175,7 @@ export default function PeoplePage() {
           </span>
           {hireAction}
         </header>
+        {navigation}
         <div className={styles.filters}>
           <label>
             Search staff
@@ -129,6 +195,8 @@ export default function PeoplePage() {
               onChange={(event) => changeFilter("department", event.target.value)}
             >
               <option value="">All departments</option>
+              {filters.department && !options.data?.departments.some((d) => String(d.id) === filters.department) &&
+                <option value={filters.department}>Department #{filters.department}</option>}
               {options.data?.departments.map(({ id, name }) => (
                 <option key={id} value={id}>{name}</option>
               ))}
