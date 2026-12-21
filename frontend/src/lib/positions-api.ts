@@ -76,3 +76,33 @@ export async function changePosition({
   });
   return data;
 }
+
+export interface CapacityRevision {
+  version: number;
+  authorized_headcount: number | null;
+  reason: string;
+  recorded_by: number;
+  recorded_by_name?: string;
+  recorded_at: string;
+}
+
+export async function fetchCapacityHistory(id: number, page: number, signal: AbortSignal) {
+  const { data } = await apiClient.get<PaginatedResponse<CapacityRevision>>(
+    `/people/positions/${id}/capacity-history/`, { params: { page }, signal },
+  );
+  return data;
+}
+
+export async function saveCapacity(input: {
+  id: number;
+  version: number;
+  headcount: number | null;
+  reason: string;
+}) {
+  const { data } = await apiClient.post<CapacityRevision>(`/people/positions/${input.id}/capacity/`, {
+    version: input.version,
+    authorized_headcount: input.headcount,
+    reason: input.reason.trim(),
+  });
+  return data;
+}

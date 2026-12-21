@@ -14,6 +14,7 @@ import { formatDate } from "@/lib/format";
 import { fetchPositionDepartments, fetchPositions, type PositionRow } from "@/lib/positions-api";
 import { AddPosition } from "./add-position";
 import { PositionActionDialog, type Selection } from "./position-action";
+import { CapacityDialog } from "./position-capacity";
 import styles from "./people.module.css";
 import ui from "./workspace.module.css";
 
@@ -33,12 +34,15 @@ const columns: Column<PositionRow>[] = [
 ];
 
 export function PositionRegister({ viewer, department, navigation }: { viewer: number; department: string; navigation: React.ReactNode }) {
+  const [capacity, setCapacity] = useState<PositionRow | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const actions: Column<PositionRow> = {
     header: "Actions",
     cell: (row) => (
       <div className={ui.rowActions}>
+        <button type="button" aria-label={`Capacity for ${row.title} ${row.position_code}`}
+          onClick={() => setCapacity(row)}>Capacity</button>
         {row.is_active && <button type="button" aria-label={`Edit ${row.title} ${row.position_code}`}
           onClick={() => setSelection({ row, action: "edit" })}>Edit</button>}
         <button type="button" className={row.is_active ? ui.stop : undefined}
@@ -82,6 +86,13 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
             }} />
         </header>
         {navigation}
+        {capacity && (
+          <CapacityDialog viewer={viewer} row={capacity} onDismiss={() => setCapacity(null)}
+            onSaved={(revision) => {
+              setNotice(`${capacity.title} (${capacity.position_code}) · Authorized headcount changed from ${capacity.authorized_headcount ?? "not set"} to ${revision.authorized_headcount ?? "not set"} · Revision ${revision.version}`);
+              setCapacity(null);
+            }} />
+        )}
         {selection && (
           <PositionActionDialog {...selection} departments={options.data?.departments}
             onDismiss={() => setSelection(null)}
