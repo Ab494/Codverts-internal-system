@@ -11,10 +11,12 @@ from .next_of_kin import KinViewSet
 from .offboarding import OffboardingViewSet
 from .onboarding import OnboardingViewSet
 from .personal_details import PersonalDetailsView
+from .positions import PositionViewSet
 from .recruitment import ApplicantViewSet, VacancyViewSet
 from .views import PeopleEmployeeViewSet
 
 router = SimpleRouter()
+router.register("positions", PositionViewSet, basename="people-position")
 router.register("employment-reviews", EmploymentReviewViewSet, basename="employment-review")
 router.register(
     r"employees/(?P<employee_id>[0-9]+)/employment-drafts", EmploymentDraftViewSet, basename="employment-draft",

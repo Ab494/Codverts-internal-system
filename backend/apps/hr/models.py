@@ -63,6 +63,28 @@ class Position(models.Model):
     def __str__(self):
         return f"{self.title} ({self.department})" if self.department_id else self.title
 
+    @property
+    def position_code(self):
+        return f"POS-{self.pk:06d}" if self.pk is not None else None
+
+
+class PositionCapacity(models.Model):
+    """Each row records a new authorization. No row or a null limit means unspecified."""
+    position = models.ForeignKey(Position, on_delete=models.PROTECT, related_name="capacity_revisions")
+    version = models.PositiveIntegerField()
+    authorized_headcount = models.PositiveIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=500)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-version"]
+        constraints = [
+            models.UniqueConstraint(fields=["position", "version"], name="hr_capacity_position_version"),
+            models.CheckConstraint(condition=Q(version__gte=1), name="hr_capacity_positive_version"),
+            models.CheckConstraint(condition=~Q(reason=""), name="hr_capacity_reason_required"),
+        ]
+
 
 class EmploymentRecord(models.Model):
     """
