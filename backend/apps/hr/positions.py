@@ -14,6 +14,7 @@ from rest_framework.permissions import BasePermission
 from apps.accounts.permissions import has_code
 from apps.organization.models import Department, EmployeeProfile
 
+from .position_assignments import AssignmentRow, assignment_details
 from .position_lifecycle import CreatePosition, EditPosition, Transition, change_position, create_position
 from .models import EmploymentRecord, Position, PositionCapacity
 from .position_capacity import CapacityChange, CapacityHistory, authorize, balance, forecast
@@ -99,17 +100,20 @@ class PositionRow(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-def register_rows(today):
+def current_records(today):
     # Resolve across ALL positions and statuses first. Filtering before resolving
     # the latest record would restore former assignments after moves or exits.
     latest = EmploymentRecord.objects.filter(
         employee_id=OuterRef("employee_id"), effective_from__lte=today,
     ).order_by("-effective_from", "-pk").values("pk")[:1]
+    return EmploymentRecord.objects.filter(
+        effective_from__lte=today, pk=Subquery(latest),
+    ).exclude(status=EmployeeProfile.EmploymentStatus.TERMINATED)
+
+
+def register_rows(today):
     occupants = (
-        EmploymentRecord.objects.filter(
-            position_id=OuterRef("pk"), effective_from__lte=today, pk=Subquery(latest),
-        )
-        .exclude(status=EmployeeProfile.EmploymentStatus.TERMINATED)
+        current_records(today).filter(position_id=OuterRef("pk"))
         .order_by().values("position_id").annotate(total=Count("pk")).values("total")
     )
     capacity = PositionCapacity.objects.filter(position_id=OuterRef("pk")).order_by("-version")
@@ -140,6 +144,20 @@ class PositionViewSet(viewsets.ReadOnlyModelViewSet):
         # Match the scope accepted by CreatePosition, even before the first hire.
         rows = Department.objects.only("id", "name").order_by(Lower("name"), "pk")
         return Response(PositionOptions({"departments": rows}).data)
+
+    @extend_schema(responses=AssignmentRow(many=True))
+    @action(detail=True, methods=["get"])
+    def assignments(self, request, pk=None):
+        position = self.get_object()
+        rows = current_records(self.today).filter(position=position).select_related(
+            "employee__user", "department",
+        ).order_by("employee__employee_id", "employee_id")
+        page = self.paginate_queryset(rows)
+        data = assignment_details(
+            list(rows) if page is None else page, position.pk, self.today,
+            has_code(request.user, "people.view_employment_requests"),
+        )
+        return Response(data) if page is None else self.get_paginated_response(data)
 
     def _write(self, request, form_type, pk=None):
         form = form_type(data=request.data)

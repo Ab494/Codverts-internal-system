@@ -112,6 +112,24 @@ class ProjectionTests(FlowFixture, APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return {r["id"]: r for r in response.data["results"]}
 
+    def test_current_occupant_shows_only_eligible_approval(self):
+        url = reverse("people-position-assignments", args=[self.source.pk])
+
+        def occupant():
+            self.client.force_authenticate(self.planner)
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            return response.data["results"][0]
+
+        self.assertIsNone(occupant()["next_move"])
+        submission = self.pending()
+        self.assertIsNone(occupant()["next_move"])
+        self.assertEqual(self.decide(submission).status_code, 200)
+        self.assertEqual(occupant()["next_move"], "Approved move to Lead")
+        self.assertEqual(occupant()["move_date"], self.tomorrow.isoformat())
+        add_employment_record(self.person, effective_from=self.today, reason="correction", position=self.source)
+        self.assertIsNone(occupant()["next_move"])
+
     def test_draft_pending_and_approved_move(self):
         PositionCapacity.objects.create(position=self.source, version=1, authorized_headcount=0,
                                         recorded_by=self.planner, reason="Reorganization")
