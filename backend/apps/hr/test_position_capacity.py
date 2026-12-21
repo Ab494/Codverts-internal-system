@@ -49,6 +49,24 @@ class CapacityTests(APITestCase):
         self.assertTrue(all(r["recorded_by"] == self.manager.pk for r in rows))
         self.assertEqual(rows[0]["reason"], "Annual plan")
 
+    def test_history_includes_current_actor_name_without_email_fallback(self):
+        self.manager.first_name = ""
+        self.manager.last_name = ""
+        self.manager.save(update_fields=["first_name", "last_name"])
+        saved = self.save()
+        self.assertEqual(saved.status_code, 201)
+        self.assertEqual(saved.data["recorded_by_name"], "")
+        self.assertEqual(saved.data["recorded_by"], self.manager.pk)
+        self.manager.first_name = "Amina"
+        self.manager.last_name = "Otieno"
+        self.manager.save(update_fields=["first_name", "last_name"])
+        history = self.client.get(self.history)
+        self.assertEqual(history.status_code, 200)
+        row = history.data["results"][0]
+        self.assertEqual(row["recorded_by_name"], "Amina Otieno")
+        self.assertEqual(row["recorded_by"], self.manager.pk)
+        self.assertNotIn(self.manager.email, str(row))
+
     def test_stale_and_unchanged_writes_preserve_audit(self):
         self.assertEqual(self.save().status_code, 201)
         self.assertEqual(self.save(authorized_headcount=3).status_code, 409)

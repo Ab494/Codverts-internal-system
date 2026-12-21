@@ -24,9 +24,15 @@ class CapacityChange(serializers.Serializer):
 
 
 class CapacityHistory(serializers.ModelSerializer):
+    recorded_by_name = serializers.SerializerMethodField()
+
+    def get_recorded_by_name(self, obj) -> str:
+        actor = obj.recorded_by
+        return " ".join(part.strip() for part in (actor.first_name, actor.last_name) if part and part.strip())
+
     class Meta:
         model = PositionCapacity
-        fields = ("version", "authorized_headcount", "reason", "recorded_by", "recorded_at")
+        fields = ("version", "authorized_headcount", "reason", "recorded_by", "recorded_by_name", "recorded_at")
         read_only_fields = fields
 
 

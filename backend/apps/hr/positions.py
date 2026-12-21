@@ -182,7 +182,7 @@ class PositionViewSet(viewsets.ReadOnlyModelViewSet):
     @extend_schema(responses=CapacityHistory(many=True))
     @action(detail=True, methods=["get"], url_path="capacity-history")
     def capacity_history(self, request, pk=None):
-        rows = self.get_object().capacity_revisions.all()
+        rows = self.get_object().capacity_revisions.select_related("recorded_by")
         page = self.paginate_queryset(rows)
         if page is not None:
             return self.get_paginated_response(CapacityHistory(page, many=True).data)
