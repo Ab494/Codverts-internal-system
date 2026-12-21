@@ -16,6 +16,7 @@ import { AddPosition } from "./add-position";
 import { PositionActionDialog, type Selection } from "./position-action";
 import { CapacityDialog } from "./position-capacity";
 import { ForecastControls, movementColumns } from "./position-forecast";
+import { AssignmentTable } from "./position-assignments";
 import styles from "./people.module.css";
 import ui from "./workspace.module.css";
 
@@ -27,7 +28,6 @@ const columns: Column<PositionRow>[] = [
   ) },
   { header: "Department", cell: (item) => item.department_name ?? "Global" },
   { header: "Authorized", className: ui.metric, cell: (item) => item.authorized_headcount ?? "Not set" },
-  { header: "Occupied", className: ui.metric, cell: (item) => item.current_assignments },
   { header: "Vacant", className: ui.metric, cell: (item) => item.vacant ?? "—" },
   { header: "Over capacity", className: ui.metric, cell: (item) =>
     item.over_capacity ? <strong>{item.over_capacity}</strong> : item.over_capacity ?? "—" },
@@ -172,9 +172,15 @@ export function PositionRegister({ viewer, department, navigation, canForecast }
             action={<Button onClick={() => void query.refetch()}>Try again</Button>} />
         ) : (
           <div aria-busy={query.isFetching} className={ui.table}>
-            <DataTable rows={result?.results} columns={projectOn ? forecastColumns : [...columns, actions]} rowKey={(item) => item.id}
-              isLoading={query.isPending} emptyTitle={filtered ? "No matching positions" : "No positions yet"}
-              emptyDescription={filtered ? "Try a different search or clear the filters." : undefined} />
+            {!projectOn && result?.results.length ? (
+              <AssignmentTable key={JSON.stringify(deferred)} rows={result.results} viewer={viewer}
+                canForecast={canForecast} columns={columns} actions={actions} />
+            ) : (
+              <DataTable rows={result?.results} columns={projectOn ? forecastColumns : [...columns, actions]}
+                rowKey={(item) => item.id} isLoading={query.isPending}
+                emptyTitle={filtered ? "No matching positions" : "No positions yet"}
+                emptyDescription={filtered ? "Try a different search or clear the filters." : undefined} />
+            )}
           </div>
         )}
         {!!result?.count && <p className={ui.note}>Vacancies and overcapacity are shown only when authorized headcount is set.</p>}

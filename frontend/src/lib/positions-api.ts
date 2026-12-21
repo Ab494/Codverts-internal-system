@@ -118,3 +118,22 @@ export async function saveCapacity(input: {
   });
   return data;
 }
+
+export interface PositionAssignment {
+  employee: number;
+  staff_number: string;
+  name: string;
+  department: string | null;
+  status: string;
+  employment_type: string;
+  assigned_since: string;
+  next_move?: string | null;
+  move_date?: string | null;
+}
+
+export async function fetchPositionAssignments(id: number, page: number, signal: AbortSignal) {
+  const { data } = await apiClient.get<PaginatedResponse<PositionAssignment>>(
+    `/people/positions/${id}/assignments/`, { params: { page }, signal },
+  );
+  return data;
+}

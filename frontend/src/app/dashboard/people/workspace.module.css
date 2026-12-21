@@ -215,3 +215,73 @@
   .planning label { width: 100%; }
   .planning input { flex: 1 1 100%; }
 }
+
+.occupiedLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -8px 0;
+  cursor: pointer;
+  color: var(--color-brand-800);
+  font-weight: 650;
+}
+.occupiedLink[aria-expanded="true"] svg { transform: rotate(180deg); }
+.occupiedLink:focus-visible, .staffPanel a:focus-visible {
+  outline: 2px solid var(--color-brand-800);
+  outline-offset: 2px;
+}
+.rosterTable { container-type: inline-size; background: white; }
+.register .rosterTable .selectedPosition > td { background: #edf5fa; }
+.register .rosterTable .detailRow > td {
+  padding: 0;
+  background: #f6f9fc;
+  border-top: 1px solid #d7e5ee;
+  white-space: normal;
+}
+.staffPanel {
+  position: sticky;
+  left: 0;
+  width: min(100%, 100cqi);
+  box-sizing: border-box;
+  border-inline-start: 3px solid #087c9a;
+  padding: 0 18px;
+  color: var(--color-ink);
+  text-align: left;
+}
+.staffPanel > p, .staffPanel > div { padding-block: 14px; }
+.staffPanel li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 4fr) auto;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 16px 0;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.staffPanel li + li { border-top: 1px solid var(--color-line); }
+.staffPanel dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.staffMember { display: grid; gap: 2px; }
+.staffPanel dt, .staffMember span { color: #516174; font-size: .82rem; }
+.staffPanel dd { margin-top: 2px; }
+.staffPanel li > p { grid-column: 1 / -1; font-size: .85rem; }
+.staffPanel a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  color: var(--color-brand-800);
+  font-weight: 550;
+}
+.staffPanel a:hover { text-decoration: underline; }
+@container (max-width: 1100px) {
+  .staffPanel li { grid-template-columns: minmax(0, 1fr) auto; }
+  .staffPanel dl { grid-column: 1 / -1; grid-row: 2; }
+}
+@container (max-width: 650px) {
+  .staffPanel li { grid-template-columns: minmax(0, 1fr); }
+  .staffPanel dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .staffPanel a { grid-row: 4; }
+}
