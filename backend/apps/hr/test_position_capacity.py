@@ -149,6 +149,26 @@ class ProjectionTests(FlowFixture, APITestCase):
         self.assertEqual(new["projection"]["vacant"], 2)
         self.assertEqual(EmploymentRecord.objects.filter(employee=self.person).count(), 2)
 
+    def assert_reviewer_excluded(self):
+        rows = self.plan()
+        self.assertEqual(rows[self.source.pk]["projection"]["occupied"], 1)
+        self.assertEqual(rows[self.target.pk]["projection"]["incoming"], 0)
+        url = reverse("people-position-assignments", args=[self.source.pk])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIsNone(response.data["results"][0]["next_move"])
+
+    def test_inactive_approver_excluded_from_both_views(self):
+        self.assertEqual(self.decide(self.pending()).status_code, 200)
+        self.primary.is_active = False
+        self.primary.save(update_fields=["is_active"])
+        self.assert_reviewer_excluded()
+
+    def test_revoked_approver_excluded_from_both_views(self):
+        self.assertEqual(self.decide(self.pending()).status_code, 200)
+        self.primary.roles.clear()
+        self.assert_reviewer_excluded()
+
     def test_changed_base_excludes_stale_approval(self):
         self.assertEqual(self.decide(self.pending()).status_code, 200)
         add_employment_record(self.person, effective_from=self.today, reason="correction", position=self.source)

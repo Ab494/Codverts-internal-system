@@ -7,8 +7,10 @@ from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
+from apps.accounts.models import User
 from apps.organization.models import EmployeeProfile
 
+from .employment_approvals import eligible
 from .models import EmploymentDecision, EmploymentRecord, EmploymentReviewHold, Position, PositionCapacity
 
 
@@ -74,21 +76,41 @@ def assignments(day):
             for employee, pk, status, position in rows.iterator()}
 
 
-def forecast(today, day):
-    """Net employee moves between dates. Later recorded history supersedes a planned move."""
-    current = assignments(today)
-    future = assignments(day)
+def planned_moves(today, *, ids=None, through=None):
     holds = EmploymentReviewHold.objects.filter(
         submission__decision__outcome=EmploymentDecision.Outcome.APPROVED,
         submission__attempts__isnull=True,
         submission__revision__request__employee_id=F("employee_id"),
         submission__revision__request__status="draft",
         submission__revision__effective_from__gt=today,
-        submission__revision__effective_from__lte=day,
-    ).values_list("employee_id", "submission__revision__base_record_id",
-                  "submission__revision__comparison__after__position")
+        submission__approver_id=F("submission__decision__actor_id"),
+        submission__approver__is_active=True,
+    ).exclude(
+        submission__approver_id=F("employee__user_id"),
+    ).exclude(
+        submission__approver_id=F("submission__revision__request__requester_id"),
+    )
+    if ids is not None:
+        holds = holds.filter(employee_id__in=ids)
+    if through is not None:
+        holds = holds.filter(submission__revision__effective_from__lte=through)
+    rows = list(holds.values_list(
+        "submission__approver_id", "employee_id", "submission__revision__effective_from",
+        "submission__revision__base_record_id", "submission__revision__comparison__after__position",
+    ))
+    # Resolve permissions once per distinct reviewer using the application policy.
+    reviewers = User.objects.in_bulk({row[0] for row in rows})
+    allowed = {pk for pk, user in reviewers.items() if eligible(user)}
+    return [(employee, day, base, target) for reviewer, employee, day, base, target in rows
+            if reviewer in allowed]
+
+
+def forecast(today, day):
+    """Net employee moves between dates. Later recorded history supersedes a planned move."""
+    current = assignments(today)
+    future = assignments(day)
     active = set(Position.objects.filter(is_active=True).values_list("pk", flat=True))
-    for employee, base, target in holds.iterator():
+    for employee, _, base, target in planned_moves(today, through=day):
         # A changed base also covers a subsequent transfer, correction or exit.
         if future.get(employee, (None, None))[0] == base and target in active:
             future[employee] = (base, target)

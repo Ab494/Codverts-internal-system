@@ -1,10 +1,10 @@
 """Position occupants. Resolve history in batches for only the requested page."""
-from django.db.models import F
 from rest_framework import serializers
 
 from apps.organization.models import EmployeeProfile
 
-from .models import EmploymentDecision, EmploymentRecord, EmploymentReviewHold, Position
+from .models import EmploymentRecord, Position
+from .position_capacity import planned_moves
 
 
 class AssignmentRow(serializers.Serializer):
@@ -20,16 +20,7 @@ class AssignmentRow(serializers.Serializer):
 
 
 def approved_moves(ids, today):
-    holds = EmploymentReviewHold.objects.filter(
-        employee_id__in=ids,
-        submission__decision__outcome=EmploymentDecision.Outcome.APPROVED,
-        submission__attempts__isnull=True,
-        submission__revision__request__employee_id=F("employee_id"),
-        submission__revision__request__status="draft",
-        submission__revision__effective_from__gt=today,
-    ).values_list("employee_id", "submission__revision__effective_from",
-                  "submission__revision__base_record_id", "submission__revision__comparison__after__position")
-    pending = list(holds)
+    pending = planned_moves(today, ids=ids)
     titles = dict(Position.objects.filter(
         pk__in=[target for _, _, _, target in pending if target], is_active=True,
     ).values_list("pk", "title"))
