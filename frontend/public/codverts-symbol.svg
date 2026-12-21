@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     viewBox="0 0 256 256">
+  <g fill="#FFFFFF" transform="translate(-235 -395)">
+    <path d="M124 16 Q125 10 132 14 L229 74 Q236 80 227 80 L130 75 Q120 75 120 65 Z" transform="translate(235 395)"/>
+    <path d="M43 57 Q45 51 52 54 L106 72 Q113 74 109 82 L86 153 Q84 159 77 157 L22 139 Q15 137 18 130 Z" transform="translate(235 395)"/>
+    <path d="M30 205 L70 176 Q77 171 83 179 L136 252 Q140 260 131 256 L31 211 Q25 208 30 205 Z" transform="translate(235 395)"/>
+    <path d="M151 216 L237 208 Q244 207 238 213 L179 253 Q172 258 168 251 L149 224 Q145 218 151 216 Z" transform="translate(235 395)"/>
+  </g>
+</svg>

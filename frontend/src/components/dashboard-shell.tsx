@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import Image from "next/image";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -366,14 +367,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const denied = !!me && !!currentItem && !canOpen(currentItem) &&
     (!currentItem.requiresAccountManagement || (!operatorAccessPending && !operatorAccessError));
 
-  const crumbs: string[] = [];
-  if (currentItem) {
-    if (currentItem.section) crumbs.push(currentItem.section);
-    crumbs.push(currentItem.label);
-    const rest = pathname.slice(currentItem.href.length).split("/").filter(Boolean);
-    if (rest.length) crumbs.push(rest[0] === "new" ? "New" : "Details");
-  }
-
   const sidebar = (
     <SidebarContent
       items={visibleItems}
@@ -389,11 +382,15 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-screen overflow-hidden bg-page">
 
       {/* DESKTOP SIDEBAR: independent from the page scroll */}
-      <aside className="hidden h-full w-60 shrink-0 flex-col border-r border-white/10 bg-brand-900 shadow-[2px_0_8px_rgba(7,59,86,0.12)] lg:flex">
+      <aside className="hidden h-full w-60 shrink-0 flex-col border-r border-white/10 bg-[#075B80] shadow-[2px_0_8px_rgba(7,59,86,0.12)] lg:flex">
         <div className="flex h-14 shrink-0 items-center gap-2 border-b border-white/10 px-4 text-white">
-          <div className="flex h-8 w-8 items-center justify-center rounded-control bg-white/15 text-sm font-bold ring-1 ring-white/20">
-            C
-          </div>
+          <Image
+            src="/codverts-symbol.svg"
+            alt="Codverts logo"
+            width={40}
+            height={40}
+            className="h-10 w-10 shrink-0 object-contain"
+          />
           <span className="text-sm font-semibold">Codverts Ops</span>
         </div>
 
@@ -409,12 +406,16 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             className="absolute inset-0 bg-black/40"
             onClick={() => setDrawerOpen(false)}
           />
-          <aside className="absolute inset-y-0 left-0 flex w-64 max-w-full flex-col bg-brand-900 text-white shadow-xl">
+          <aside className="absolute inset-y-0 left-0 flex w-64 max-w-full flex-col bg-[#075B80] text-white shadow-xl">
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4">
               <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-control bg-white/15 text-sm font-bold ring-1 ring-white/20">
-                  C
-                </div>
+                <Image
+            src="/codverts-symbol.svg"
+            alt="Codverts logo"
+            width={40}
+            height={40}
+            className="h-10 w-10 shrink-0 object-contain"
+          />
                 <span className="text-sm font-semibold">Codverts Ops</span>
               </div>
               <button
@@ -446,17 +447,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </button>
-
-            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
-              {crumbs.map((crumb, idx) => (
-                <span key={`${crumb}-${idx}`} className="flex items-center gap-2 truncate">
-                  {idx > 0 && <span className="text-white/40">/</span>}
-                  <span className={idx === crumbs.length - 1 ? "font-medium text-white" : "text-white/70"}>
-                    {crumb}
-                  </span>
-                </span>
-              ))}
-            </nav>
 
             <div className="ml-auto flex items-center gap-1">
               {me && <NotificationBell key={me.id} accountId={me.id} showMeetings={me.modules.includes("meetings")} />}
