@@ -1,5 +1,7 @@
 "use client";
 
+import "./enterprise.css";
+
 import { ProtectedRoute } from "@/components/protected-route";
 import { DashboardShell } from "@/components/dashboard-shell";
 
@@ -10,7 +12,11 @@ export default function DashboardLayout({
 }) {
   return (
     <ProtectedRoute>
-      <DashboardShell>{children}</DashboardShell>
+      <DashboardShell>
+        <div className="dashboard-enterprise">
+          {children}
+        </div>
+      </DashboardShell>
     </ProtectedRoute>
   );
 }
