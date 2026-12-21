@@ -88,6 +88,7 @@ function PeopleWorkspace() {
   const documents = can("people.view_documents") || can("people.manage_documents")
     || can("people.view_contracts") || can("people.manage_contracts");
   const positions = can("people.manage_positions");
+  const canForecast = can("people.view_employment_requests");
   const statutory = can("people.view_sensitive_ids");
   const tabs = [
     { key: "staff", label: "Staff records", visible: true },
@@ -122,7 +123,7 @@ function PeopleWorkspace() {
       {tab === "documents" && <div className={workspace.documents}><DocumentsPage scope="hr" /></div>}
       {tab === "statutory" && <StatutoryFields viewer={viewer} />}
       {tab === "departments" && <Departments viewer={viewer} positions={positions} />}
-      {tab === "positions" && <PositionRegister navigation={navigation} key={department} viewer={viewer} department={department} />}
+      {tab === "positions" && <PositionRegister canForecast={canForecast} navigation={navigation} key={`positions-${department}-${canForecast}`} viewer={viewer} department={department} />}
     </div>
   );
 }

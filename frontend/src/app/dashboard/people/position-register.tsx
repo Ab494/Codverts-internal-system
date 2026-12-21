@@ -15,6 +15,7 @@ import { fetchPositionDepartments, fetchPositions, type PositionRow } from "@/li
 import { AddPosition } from "./add-position";
 import { PositionActionDialog, type Selection } from "./position-action";
 import { CapacityDialog } from "./position-capacity";
+import { ForecastControls, movementColumns } from "./position-forecast";
 import styles from "./people.module.css";
 import ui from "./workspace.module.css";
 
@@ -33,7 +34,23 @@ const columns: Column<PositionRow>[] = [
   { header: "Status", cell: (item) => <StatusBadge status={item.is_active ? "active" : "inactive"} /> },
 ];
 
-export function PositionRegister({ viewer, department, navigation }: { viewer: number; department: string; navigation: React.ReactNode }) {
+const forecastColumns: Column<PositionRow>[] = [
+  ...columns.slice(0, 3),
+  { header: "Staff today", className: ui.metric, cell: (row) => row.current_assignments },
+  ...movementColumns,
+  { header: "Status today", cell: (row) => <StatusBadge status={row.is_active ? "active" : "inactive"} /> },
+];
+
+interface RegisterProps {
+  viewer: number;
+  department: string;
+  navigation: React.ReactNode;
+  canForecast: boolean;
+}
+
+export function PositionRegister({ viewer, department, navigation, canForecast }: RegisterProps) {
+  const [forecast, setForecast] = useState("");
+  const projectOn = canForecast ? forecast : "";
   const [capacity, setCapacity] = useState<PositionRow | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -55,15 +72,17 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
   };
   const [state, setState] = useState({ page: 1, filters: { ...defaults, department } });
   const { filters } = state;
-  const deferred = useDeferredValue(state);
+  const delayed = useDeferredValue(state);
+  const deferred = delayed.page === state.page ? delayed : state;
   const filtered = Object.values(filters).some(Boolean);
   const options = useQuery({
     queryKey: ["people", "position-departments", viewer],
     queryFn: ({ signal }) => fetchPositionDepartments(signal),
   });
   const query = useQuery({
-    queryKey: ["people", "positions", viewer, deferred],
-    queryFn: ({ signal }) => fetchPositions(deferred.page, deferred.filters, signal),
+    queryKey: ["people", "positions", viewer, deferred, projectOn],
+    ...(projectOn ? { gcTime: 0, retry: false } : {}),
+    queryFn: ({ signal }) => fetchPositions(deferred.page, deferred.filters, signal, projectOn),
   });
   const result = query.data;
   const asOf = result?.results[0]?.as_of;
@@ -79,13 +98,18 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
           <h1>Positions</h1>
           <span aria-live="polite">{result && `${result.count} ${result.count === 1 ? "position" : "positions"}`}</span>
           {asOf && <span className={ui.asOf}>As of {formatDate(asOf + "T12:00:00")}</span>}
-          <AddPosition departments={options.data?.departments} department={filters.department}
+          {!projectOn && <AddPosition departments={options.data?.departments} department={filters.department}
             onCreated={(row) => {
               setNotice(`Created ${row.title} (${row.position_code}) · ${row.department_name ?? "Global"}`);
               setState({ page: 1, filters: { ...defaults, search: row.position_code } });
-            }} />
+            }} />}
         </header>
         {navigation}
+        {canForecast && <ForecastControls asOf={asOf} applied={projectOn} onApply={(day) => {
+          setNotice(null);
+          setForecast(day);
+          setState((old) => ({ ...old, page: 1 }));
+        }} />}
         {capacity && (
           <CapacityDialog viewer={viewer} row={capacity} onDismiss={() => setCapacity(null)}
             onSaved={(revision) => {
@@ -127,13 +151,13 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
               {options.data?.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </Select>
           </label>
-          <label>Status
+          <label>{projectOn ? "Status today" : "Status"}
             <Select value={filters.status} onChange={(e) => change("status", e.target.value)}>
               <option value="">All statuses</option><option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </Select>
           </label>
-          <label>Assignments
+          <label>{projectOn ? "Assignments today" : "Assignments"}
             <Select value={filters.assigned} onChange={(e) => change("assigned", e.target.value)}>
               <option value="">All positions</option><option value="yes">With staff</option>
               <option value="no">Without staff</option>
@@ -144,11 +168,11 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
         {options.isError && <p role="alert" className={ui.note}>Couldn’t load departments.{" "}
           <Button variant="secondary" onClick={() => void options.refetch()}>Retry</Button></p>}
         {query.isError ? (
-          <EmptyState title="Couldn’t load positions" description={firstError(query.error)}
+          <EmptyState title={projectOn ? "Couldn’t load forecast" : "Couldn’t load positions"} description={firstError(query.error)}
             action={<Button onClick={() => void query.refetch()}>Try again</Button>} />
         ) : (
           <div aria-busy={query.isFetching} className={ui.table}>
-            <DataTable rows={result?.results} columns={[...columns, actions]} rowKey={(item) => item.id}
+            <DataTable rows={result?.results} columns={projectOn ? forecastColumns : [...columns, actions]} rowKey={(item) => item.id}
               isLoading={query.isPending} emptyTitle={filtered ? "No matching positions" : "No positions yet"}
               emptyDescription={filtered ? "Try a different search or clear the filters." : undefined} />
           </div>

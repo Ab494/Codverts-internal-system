@@ -16,6 +16,14 @@ export interface PositionRow {
   as_of: string;
   updated_at: string;
   capacity_version: number;
+  projection?: {
+    project_on: string;
+    incoming: number;
+    outgoing: number;
+    occupied: number;
+    vacant: number | null;
+    over_capacity: number | null;
+  } | null;
 }
 
 export interface PositionFilters {
@@ -25,12 +33,13 @@ export interface PositionFilters {
   assigned: string;
 }
 
-export async function fetchPositions(page: number, filters: PositionFilters, signal: AbortSignal) {
+export async function fetchPositions(page: number, filters: PositionFilters, signal: AbortSignal, projectOn = "") {
   const globalOnly = filters.department === "global";
   const { data } = await apiClient.get<PaginatedResponse<PositionRow>>("/people/positions/", {
     signal,
     params: {
       page,
+      project_on: projectOn || undefined,
       search: filters.search.trim() || undefined,
       scope: globalOnly ? "global" : undefined,
       department: globalOnly ? undefined : filters.department || undefined,
@@ -38,6 +47,9 @@ export async function fetchPositions(page: number, filters: PositionFilters, sig
       assigned: filters.assigned || undefined,
     },
   });
+  if (projectOn && data.results.some((row) => row.projection?.project_on !== projectOn)) {
+    throw new Error("The forecast date did not match the requested date. Refresh and try again.");
+  }
   return data;
 }
 
