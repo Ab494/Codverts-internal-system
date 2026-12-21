@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import BasePermission
 
 from apps.accounts.permissions import has_code
-from apps.organization.models import EmployeeProfile
+from apps.organization.models import Department, EmployeeProfile
 
 from .position_lifecycle import CreatePosition, EditPosition, Transition, change_position, create_position
 from .models import EmploymentRecord, Position, PositionCapacity
@@ -27,6 +27,17 @@ class CanReadPositionRegister(BasePermission):
             and has_code(user, "people.view_records")
             and has_code(user, "people.manage_positions")
         )
+
+
+class PositionDepartment(serializers.ModelSerializer):
+    class Meta:
+        model = Department
+        fields = ("id", "name")
+        read_only_fields = fields
+
+
+class PositionOptions(serializers.Serializer):
+    departments = PositionDepartment(many=True, read_only=True)
 
 
 class RegisterFilters(serializers.Serializer):
@@ -122,6 +133,13 @@ class PositionViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Position.objects.none()
 
     lookup_value_regex = "[0-9]{1,18}"
+
+    @extend_schema(responses=PositionOptions)
+    @action(detail=False, methods=["get"], pagination_class=None)
+    def departments(self, request):
+        # Match the scope accepted by CreatePosition, even before the first hire.
+        rows = Department.objects.only("id", "name").order_by(Lower("name"), "pk")
+        return Response(PositionOptions({"departments": rows}).data)
 
     def _write(self, request, form_type, pk=None):
         form = form_type(data=request.data)

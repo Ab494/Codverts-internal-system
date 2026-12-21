@@ -36,6 +36,26 @@ class LifecycleTests(APITestCase):
             position=job, department=self.team,
         )
 
+    def test_department_options_include_empty_departments_before_first_position(self):
+        empty = Department.objects.create(name="Engineering")
+        url = reverse("people-position-departments")
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(set(response.data), {"departments"})
+        rows = response.data["departments"]
+        self.assertIn({"id": empty.pk, "name": empty.name}, rows)
+        self.assertIn({"id": self.team.pk, "name": self.team.name}, rows)
+        self.assertFalse(Position.objects.filter(department=empty).exists())
+        added = self.add(title="Engineer", department=empty.pk)
+        self.assertEqual(added.status_code, 201, added.data)
+        self.assertEqual(added.data["department"], empty.pk)
+
+    def test_position_department_options_require_both_grants(self):
+        url = reverse("people-position-departments")
+        for code in ("manage_positions", "view_records"):
+            self.client.force_authenticate(operator(code, code))
+            self.assertEqual(self.client.get(url).status_code, 403)
+
     def test_explicit_scope_normalization_and_hiring_reuse(self):
         self.assertEqual(self.add(title="Planner").status_code, 400)
         row = self.add(title="  software   ENGINEER ", department=None)
