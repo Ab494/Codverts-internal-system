@@ -13,6 +13,7 @@ import { firstError } from "@/lib/errors";
 import { formatDate } from "@/lib/format";
 import { fetchPositionDepartments, fetchPositions, type PositionRow } from "@/lib/positions-api";
 import { AddPosition } from "./add-position";
+import { PositionActionDialog, type Selection } from "./position-action";
 import styles from "./people.module.css";
 import ui from "./workspace.module.css";
 
@@ -32,7 +33,22 @@ const columns: Column<PositionRow>[] = [
 ];
 
 export function PositionRegister({ viewer, department, navigation }: { viewer: number; department: string; navigation: React.ReactNode }) {
-  const [created, setCreated] = useState<PositionRow | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const actions: Column<PositionRow> = {
+    header: "Actions",
+    cell: (row) => (
+      <div className={ui.rowActions}>
+        {row.is_active && <button type="button" aria-label={`Edit ${row.title} ${row.position_code}`}
+          onClick={() => setSelection({ row, action: "edit" })}>Edit</button>}
+        <button type="button" className={row.is_active ? ui.stop : undefined}
+          aria-label={`${row.is_active ? "Deactivate" : "Reactivate"} ${row.title} ${row.position_code}`}
+          onClick={() => setSelection({ row, action: row.is_active ? "deactivate" : "reactivate" })}>
+          {row.is_active ? "Deactivate" : "Reactivate"}
+        </button>
+      </div>
+    ),
+  };
   const [state, setState] = useState({ page: 1, filters: { ...defaults, department } });
   const { filters } = state;
   const deferred = useDeferredValue(state);
@@ -48,7 +64,7 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
   const result = query.data;
   const asOf = result?.results[0]?.as_of;
   function change(key: keyof typeof filters, value: string) {
-    setCreated(null);
+    setNotice(null);
     setState((old) => ({ page: 1, filters: { ...old.filters, [key]: value } }));
   }
 
@@ -61,15 +77,25 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
           {asOf && <span className={ui.asOf}>As of {formatDate(asOf + "T12:00:00")}</span>}
           <AddPosition departments={options.data?.departments} department={filters.department}
             onCreated={(row) => {
-              setCreated(row);
+              setNotice(`Created ${row.title} (${row.position_code}) · ${row.department_name ?? "Global"}`);
               setState({ page: 1, filters: { ...defaults, search: row.position_code } });
             }} />
         </header>
         {navigation}
-        {created && (
+        {selection && (
+          <PositionActionDialog {...selection} departments={options.data?.departments}
+            onDismiss={() => setSelection(null)}
+            onSaved={(row) => {
+              const verb = { edit: "Updated", deactivate: "Deactivated", reactivate: "Reactivated" }[selection.action];
+              setNotice(`${verb} ${row.title} (${row.position_code}) · ${row.department_name ?? "Global"}`);
+              setSelection(null);
+              setState((old) => ({ ...old, page: 1 }));
+            }} />
+        )}
+        {notice && (
           <div className={ui.success} role="status">
-            <span>Created <strong>{created.title}</strong> ({created.position_code}) · {created.department_name ?? "Global"}</span>
-            <Button variant="ghost" onClick={() => { setCreated(null); setState({ page: 1, filters: defaults }); }}>
+            <span>{notice}</span>
+            <Button variant="ghost" onClick={() => { setNotice(null); setState({ page: 1, filters: defaults }); }}>
               Show all positions
             </Button>
           </div>
@@ -102,7 +128,7 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
               <option value="no">Without staff</option>
             </Select>
           </label>
-          {filtered && <Button variant="ghost" onClick={() => { setCreated(null); setState({ page: 1, filters: defaults }); }}>Clear filters</Button>}
+          {filtered && <Button variant="ghost" onClick={() => { setNotice(null); setState({ page: 1, filters: defaults }); }}>Clear filters</Button>}
         </div>
         {options.isError && <p role="alert" className={ui.note}>Couldn’t load departments.{" "}
           <Button variant="secondary" onClick={() => void options.refetch()}>Retry</Button></p>}
@@ -111,7 +137,7 @@ export function PositionRegister({ viewer, department, navigation }: { viewer: n
             action={<Button onClick={() => void query.refetch()}>Try again</Button>} />
         ) : (
           <div aria-busy={query.isFetching} className={ui.table}>
-            <DataTable rows={result?.results} columns={columns} rowKey={(item) => item.id}
+            <DataTable rows={result?.results} columns={[...columns, actions]} rowKey={(item) => item.id}
               isLoading={query.isPending} emptyTitle={filtered ? "No matching positions" : "No positions yet"}
               emptyDescription={filtered ? "Try a different search or clear the filters." : undefined} />
           </div>

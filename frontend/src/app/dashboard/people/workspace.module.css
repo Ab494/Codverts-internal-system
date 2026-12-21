@@ -114,3 +114,17 @@
   font-size: .9rem;
   overflow-wrap: anywhere;
 }
+
+.rowActions { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.rowActions button {
+  min-height: 40px;
+  color: var(--color-brand-800);
+  font-size: .85rem;
+  font-weight: 550;
+  cursor: pointer;
+}
+.rowActions button:hover { text-decoration: underline; }
+.rowActions .stop { color: #9b2920; }
+.dialog .retire { background: #9b2920; color: white; }
+.dialog .context { margin-top: 6px; overflow-wrap: anywhere; }
+.dialog :is(input, select):disabled { background: #eef1f5; color: #475569; }

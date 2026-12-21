@@ -58,3 +58,21 @@ export async function fetchPositionDepartments(signal: AbortSignal) {
   );
   return data;
 }
+
+export type PositionAction = "edit" | "deactivate" | "reactivate";
+
+export async function changePosition({
+  row, action, reason, changes,
+}: {
+  row: PositionRow;
+  action: PositionAction;
+  reason: string;
+  changes: Partial<NewPosition>;
+}) {
+  const { data } = await apiClient.post<PositionRow>(`/people/positions/${row.id}/${action}/`, {
+    ...(action === "edit" ? changes : {}),
+    updated_at: row.updated_at,
+    reason: reason.trim(),
+  });
+  return data;
+}
