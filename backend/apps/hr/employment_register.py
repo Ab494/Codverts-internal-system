@@ -7,6 +7,7 @@ from django.views.decorators.cache import never_cache
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, serializers
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
 from .employment_approvals import allowed, eligible, require
 from .models import EmploymentApplicationAttempt, EmploymentChangeRevision
@@ -58,6 +59,8 @@ class EmploymentRegisterView(generics.ListAPIView):
 
     @extend_schema(parameters=[Filters])
     def get(self, request, *args, **kwargs):
+        if request.query_params.get("count_only") == "1":
+            return Response({"count": self.get_queryset().count()})
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):

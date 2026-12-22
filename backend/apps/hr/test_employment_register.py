@@ -43,6 +43,51 @@ class RegisterTests(FlowFixture, APITestCase):
         review = reverse("employment-review-detail", args=[pk])
         self.assertEqual(self.client.get(review).status_code, 200)
 
+    def test_review_history_respects_each_assignment(self):
+        first = self.pending()
+        self.assertEqual(self.decide(first, "returned", comment="Clarify schedule").status_code, 200)
+        self.assertEqual(self.revise(3).status_code, 200)
+        self.route(self.other)
+        result = self.submit(version=4)
+        self.assertEqual(result.status_code, 201)
+        latest = reverse("employment-review-detail", args=[result.data["id"]])
+        old = reverse("employment-review-detail", args=[first])
+        self.client.force_authenticate(self.other)
+        response = self.client.get(latest)
+        self.assertEqual([item["number"] for item in response.data["history"]], [2])
+        self.assertNotIn("Clarify schedule", response.content.decode())
+        self.client.force_authenticate(self.primary)
+        self.assertEqual(self.client.get(latest).status_code, 404)
+        for actor in (self.viewer, self.author):
+            self.client.force_authenticate(actor)
+            history = self.client.get(latest).data["history"]
+            self.assertEqual([item["number"] for item in history], [2, 1])
+            self.assertEqual(history[1]["decision"]["comment"], "Clarify schedule")
+            self.assertIsNone(history[0]["decision"])
+            self.assertEqual(len(self.client.get(old).data["history"]), 1)
+
+    def test_alternate_inbox_and_review_event(self):
+        self.route(self.author, self.other)
+        submission = self.submit().data["id"]
+        self.assertEqual(self.rows(self.author, scope="assigned"), [])
+        counts = {"scope": "assigned", "count_only": "1"}
+        self.assertEqual(self.get_register(self.viewer, **counts).status_code, 403)
+        self.assertEqual(self.get_register(self.author, **counts).data, {"count": 0})
+        self.assertEqual(self.get_register(self.other, **counts).data, {"count": 1})
+        row, = self.rows(self.other, scope="assigned")
+        self.assertEqual(row["submission_id"], submission)
+        url = reverse("employment-review-detail", args=[submission])
+        response = self.client.get(url)
+        event, = response.data["history"]
+        self.assertTrue(event["skipped_primary"])
+        self.assertTrue(event["is_reviewer"])
+        self.assertIn(f"#{self.other.pk}", event["reviewer"])
+        self.assertNotIn("@example.test", response.content.decode())
+        self.assertNotIn("document_ids", event)
+        self.assertEqual(self.decide(submission, "rejected", actor=self.other, comment="Incorrect").status_code, 200)
+        self.assertEqual(self.rows(self.other, scope="assigned"), [])
+        self.assertEqual(self.client.get(url).data["history"][0]["decision"]["outcome"], "rejected")
+
     def test_grants(self):
         for actor in (operator("read", "view_records"), operator("only", "view_employment_requests")):
             self.assertEqual(self.get_register(actor).status_code, 403)

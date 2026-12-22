@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, extend_schema_field
 from rest_framework import generics, mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -181,12 +181,40 @@ class ReviewSummary(serializers.ModelSerializer):
                   "route", "approver", "skipped_primary", "submitted_at", "state", "application_status")
 
 
+class ReviewEvent(serializers.ModelSerializer):
+    number = serializers.IntegerField(source="revision.number")
+    reviewer = serializers.SerializerMethodField()
+    is_reviewer = serializers.SerializerMethodField()
+
+    decision = DecisionOutput(read_only=True, allow_null=True)
+
+    def get_is_reviewer(self, obj) -> bool:
+        return obj.approver_id == self.context["request"].user.pk
+
+    def get_reviewer(self, obj) -> str:
+        return route_person(obj.approver)["label"]
+
+    class Meta:
+        model = EmploymentSubmission
+        fields = ("number", "reviewer", "is_reviewer", "skipped_primary", "submitted_at", "decision")
+
+
 class ReviewDetail(ReviewSummary):
+    history = serializers.SerializerMethodField()
+
+    @extend_schema_field(ReviewEvent(many=True))
+    def get_history(self, obj):
+        # Repeat the viewer's scope for each submission. An older link cannot reveal later revisions.
+        visible = self.context["view"].get_queryset().filter(
+            revision__request_id=obj.revision.request_id, revision__number__lte=obj.revision.number,
+        ).select_related("approver").order_by("-revision__number")
+        return ReviewEvent(visible, many=True, context=self.context).data
+
     revision = RevisionOutput(read_only=True)
     decision = DecisionOutput(read_only=True, allow_null=True)
 
     class Meta(ReviewSummary.Meta):
-        fields = ReviewSummary.Meta.fields + ("decision",)
+        fields = ReviewSummary.Meta.fields + ("decision", "history")
 
 
 class DecisionInput(CancelInput):
