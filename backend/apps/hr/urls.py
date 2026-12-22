@@ -6,6 +6,7 @@ from .contracts import EmploymentContractViewSet
 from .documents import EmployeeDocumentViewSet
 from .employment_approvals import EmploymentReviewViewSet, EmploymentRouteView, SubmitEmploymentView
 from .employment_drafts import EmploymentDraftViewSet
+from .employment_register import EmploymentRegisterView
 from .leave_policies import LeaveTypeListView, LeaveTypeUpdateView
 from .next_of_kin import KinViewSet
 from .offboarding import OffboardingViewSet
@@ -33,6 +34,7 @@ router.register("onboarding", OnboardingViewSet, basename="onboarding")
 router.register("offboarding", OffboardingViewSet, basename="offboarding")
 
 urlpatterns = router.urls + [
+    path("employment-changes/", EmploymentRegisterView.as_view(), name="employment-register"),
     path("employment-approval-route/", EmploymentRouteView.as_view(), name="employment-approval-route"),
     path("employees/<int:employee_id>/employment-drafts/<int:pk>/submit/",
          SubmitEmploymentView.as_view(), name="employment-draft-submit"),

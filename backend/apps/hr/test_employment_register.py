@@ -1,0 +1,88 @@
+from django.urls import reverse
+from rest_framework.test import APITestCase
+
+from .models import EmploymentApplicationAttempt
+from .test_employment_approvals import FlowFixture, operator
+
+
+class RegisterTests(FlowFixture, APITestCase):
+    url = reverse("employment-register")
+
+    def get_register(self, actor, **params):
+        self.client.force_authenticate(actor)
+        return self.client.get(self.url, params)
+
+    def rows(self, actor, **params):
+        response = self.get_register(actor, **params)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn("no-store", response["Cache-Control"])
+        return response.data["results"]
+
+    def test_private_draft_and_minimal_fields(self):
+        self.assertEqual(self.rows(self.viewer), [])
+        self.assertEqual(self.rows(self.primary), [])
+        self.assertEqual(self.rows(operator("peer", "view_records", "edit_records")), [])
+        row, = self.rows(self.author, scope="mine")
+        self.assertEqual(row["state"], "draft")
+        self.assertEqual(row["approver_name"], "")
+        self.assertEqual(set(row), {"reference", "staff_number", "employee_name", "employee", "kind",
+                                    "effective_from", "number", "state", "requester_name", "approver_name"})
+        self.assertEqual(row["employee"], self.person.pk)
+        self.assertEqual(self.client.post(self.url, {}, format="json").status_code, 405)
+
+    def test_grants(self):
+        for actor in (operator("read", "view_records"), operator("only", "view_employment_requests")):
+            self.assertEqual(self.get_register(actor).status_code, 403)
+        self.assertEqual(self.get_register(self.viewer, scope="assigned").status_code, 403)
+        self.author.is_active = False
+        self.assertEqual(self.get_register(self.author).status_code, 403)
+
+    def test_latest_revision_does_not_inherit_visibility(self):
+        pk = self.pending()
+        self.assertEqual(self.rows(self.primary, scope="assigned")[0]["state"], "pending")
+        self.assertEqual(self.rows(self.other), [])
+        self.assertEqual(self.decide(pk, "returned", comment="Review").status_code, 200)
+        self.assertEqual(self.rows(self.primary, scope="assigned"), [])
+        self.assertEqual(self.rows(self.viewer)[0]["state"], "returned")
+        self.assertEqual(self.revise(3).status_code, 200)
+        self.assertEqual(self.rows(self.viewer), [])
+        self.assertEqual(self.rows(self.primary), [])
+        self.assertEqual(self.submit(version=4).status_code, 201)
+        row, = self.rows(self.viewer)
+        self.assertEqual((row["number"], row["state"]), (2, "pending"))
+
+    def test_filters_and_cancellation(self):
+        ref = f"EC-{self.pk:06d}"
+        for term in (ref.lower(), "flow-01"):
+            row, = self.rows(self.author, search=term, kind="employment_type", state="draft")
+            self.assertEqual(row["reference"], ref)
+        self.assertEqual(self.rows(self.author, kind="promotion"), [])
+        for field in ("kind", "scope", "state"):
+            self.assertEqual(self.get_register(self.author, **{field: "bad"}).status_code, 400)
+        url = reverse("employment-draft-cancel", args=[self.person.pk, self.pk])
+        self.assertEqual(self.post(self.author, url, version=1).status_code, 200)
+        self.assertEqual(self.rows(self.author)[0]["state"], "cancelled")
+
+    def test_scheduled_and_latest_attempt(self):
+        pk = self.scheduled_submission()
+        self.assertEqual(self.decide(pk).status_code, 200)
+        self.assertEqual(self.rows(self.viewer, state="scheduled")[0]["state"], "scheduled")
+        for result in ("failed", "blocked"):
+            EmploymentApplicationAttempt.objects.create(
+                submission_id=pk, result=result, source="retry", code="comparison_invalid",
+            )
+            row, = self.rows(self.viewer)
+            self.assertEqual(row["state"], result)
+
+    def test_submit_permission_revocation_limits_owner_to_unsubmitted_drafts(self):
+        self.pending()
+        self.author.roles.clear()
+        editor = operator("editor", "view_records", "edit_records")
+        self.author.roles.add(*editor.roles.all())
+        self.author.refresh_from_db()
+        fresh = type(self.author).objects.get(pk=self.author.pk)
+        self.assertEqual(self.rows(fresh), [])
+
+    def test_applied(self):
+        self.assertEqual(self.decide(self.pending()).status_code, 200)
+        self.assertEqual(self.rows(self.viewer)[0]["state"], "applied")
