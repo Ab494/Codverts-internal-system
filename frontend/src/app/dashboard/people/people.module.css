@@ -222,3 +222,18 @@
   .hiring li { font-size: 0.85rem; }
   .hiring input:not([type="radio"]), .hiring select, .filters input, .filters select { font-size: 0.9rem; }
 }
+
+/* Match the employment changes register row spacing. */
+@media screen and (min-width: 768px) {
+  .directory section[aria-label="Staff register"] tbody tr {
+    height: 64px;
+  }
+
+  .directory section[aria-label="Staff register"] tbody td {
+    vertical-align: middle;
+  }
+
+  .directory section[aria-label="Staff register"] thead tr {
+    height: 38px;
+  }
+}
