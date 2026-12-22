@@ -1,0 +1,143 @@
+.modal.modal {
+  position: fixed;
+  inset: 7vh 0 auto;
+  margin: 0 auto;
+  max-height: 86dvh;
+  padding: 0;
+  overflow: hidden;
+  background: #ffffff;
+  color: var(--color-ink);
+  border: 1px solid #dfe2e6;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 25%);
+}
+
+.medium {
+  width: min(800px, calc(100vw - 32px));
+}
+
+.large {
+  width: min(1050px, calc(100vw - 32px));
+}
+
+.modal::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.container {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(86dvh - 2px);
+  min-width: 0;
+}
+
+.modal .header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 16px;
+  padding: 16px;
+  background: #ffffff;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.modal .header h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.modal .closeIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: #777777;
+  cursor: pointer;
+}
+
+.closeIcon:hover {
+  color: #111827;
+  background: #f3f4f6;
+}
+
+.closeIcon:focus-visible {
+  outline: 2px solid #075b80;
+  outline-offset: 2px;
+}
+
+.modal .body {
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 16px 30px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #ffffff;
+}
+
+.modal .footer {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px;
+  background: #ffffff;
+  border-top: 1px solid #e5e7eb;
+}
+
+.modal .footer button {
+  min-height: 38px;
+  padding: 7px 14px;
+  font-size: 16px;
+  border-radius: 3px;
+}
+
+.modal button:global(.bg-ink) {
+  background: #075b80;
+  color: #ffffff;
+}
+
+.modal button:global(.bg-ink):hover:not(:disabled) {
+  background: #064766;
+}
+
+@media (max-width: 640px) {
+  .modal.modal {
+    inset: 16px 0 auto;
+    max-height: calc(100dvh - 32px);
+  }
+
+  .container {
+    max-height: calc(100dvh - 34px);
+  }
+
+  .modal .header h2 {
+    font-size: 20px;
+  }
+
+  .modal .body {
+    padding: 16px;
+  }
+}
+
+/* Legacy primary submit buttons. */
+.modal button[type="submit"]:global(.bg-gray-900) {
+  background: #075b80;
+  color: #ffffff;
+}
+
+.modal button[type="submit"]:global(.bg-gray-900):hover:not(:disabled) {
+  background: #064766;
+}
