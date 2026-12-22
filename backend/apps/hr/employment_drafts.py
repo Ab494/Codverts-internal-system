@@ -67,7 +67,8 @@ class RevisionOutput(serializers.ModelSerializer):
 
     def get_document_ids(self, obj) -> list[int]:
         categories = permitted_categories(self.context["request"].user)
-        return [link.document_id for link in obj.evidence.all() if link.document.category in categories]
+        return [link.document_id for link in obj.evidence.all()
+                if link.document.employee_id == obj.request.employee_id and link.document.category in categories]
 
 
 def review_state(revision):
@@ -185,6 +186,11 @@ class EmploymentDraftViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, v
         data = payload.validated_data
         employee = get_object_or_404(EmployeeProfile.objects.select_for_update(), pk=employee_id)
         draft = self.locked_draft(data["version"])
+        categories = permitted_categories(request.user)
+        if draft.revisions.first().evidence.exclude(
+            document__employee=employee, document__category__in=categories,
+        ).exists():
+            raise serializers.ValidationError("Access to all current supporting documents is required to revise this request.")
         append_revision(employee, request.user, data, draft)
         return Response(DraftSummary(draft).data)
 

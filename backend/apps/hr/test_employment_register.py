@@ -25,10 +25,23 @@ class RegisterTests(FlowFixture, APITestCase):
         row, = self.rows(self.author, scope="mine")
         self.assertEqual(row["state"], "draft")
         self.assertEqual(row["approver_name"], "")
-        self.assertEqual(set(row), {"reference", "staff_number", "employee_name", "employee", "kind",
+        self.assertEqual(set(row), {"request_id", "submission_id", "is_owner", "reference", "staff_number", "employee_name", "employee", "kind",
                                     "effective_from", "number", "state", "requester_name", "approver_name"})
         self.assertEqual(row["employee"], self.person.pk)
         self.assertEqual(self.client.post(self.url, {}, format="json").status_code, 405)
+
+    def test_detail_links_are_scoped(self):
+        row, = self.rows(self.author)
+        self.assertTrue(row["is_owner"])
+        self.assertEqual(row["request_id"], self.pk)
+        self.assertIsNone(row["submission_id"])
+        pk = self.pending()
+        row, = self.rows(self.primary)
+        self.assertFalse(row["is_owner"])
+        self.assertEqual(row["submission_id"], pk)
+        self.assertEqual(self.client.get(self.detail).status_code, 403)
+        review = reverse("employment-review-detail", args=[pk])
+        self.assertEqual(self.client.get(review).status_code, 200)
 
     def test_grants(self):
         for actor in (operator("read", "view_records"), operator("only", "view_employment_requests")):
@@ -86,3 +99,24 @@ class RegisterTests(FlowFixture, APITestCase):
     def test_applied(self):
         self.assertEqual(self.decide(self.pending()).status_code, 200)
         self.assertEqual(self.rows(self.viewer)[0]["state"], "applied")
+
+    def test_revision_cannot_silently_drop_restricted_evidence(self):
+        from .models import EmployeeDocument
+
+        doc = EmployeeDocument.objects.create(employee=self.person, category="letter", title="Letter",
+                                              file="employee-documents/test", original_name="letter.pdf")
+        self.data["document_ids"] = [doc.pk]
+        pk = self.create()
+        url = reverse("employment-draft-detail", args=[self.person.pk, pk])
+        revision = self.client.get(url).data["revisions"][0]
+        self.assertEqual(revision["document_ids"], [doc.pk])
+        self.assertNotIn("document_titles", revision)
+        self.assertNotIn("letter.pdf", str(revision))
+        self.author.roles.clear()
+        editor = operator("limited", "view_records", "edit_records")
+        self.author.roles.add(*editor.roles.all())
+        self.client.force_authenticate(type(self.author).objects.get(pk=self.author.pk))
+        self.assertEqual(self.client.get(url).data["revisions"][0]["document_ids"], [])
+        payload = {**self.data, "document_ids": [], "version": 1}
+        self.assertEqual(self.client.put(url, payload, format="json").status_code, 400)
+        self.assertEqual(self.client.get(url).data["version"], 1)

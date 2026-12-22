@@ -213,6 +213,7 @@ class EmploymentApprovalTests(FlowFixture, APITestCase):
         self.client.force_authenticate(self.primary)
         result = self.client.get(reverse("employment-review-detail", args=[pk]))
         self.assertEqual(result.data["revision"]["document_ids"], [])
+        self.assertNotIn("document_titles", result.data["revision"])
         self.assertEqual(self.decide(pk).status_code, 403)
         self.assertFalse(EmploymentDecision.objects.exists())
 

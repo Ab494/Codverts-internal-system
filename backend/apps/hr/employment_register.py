@@ -23,6 +23,13 @@ class Filters(serializers.Serializer):
 
 
 class RegisterRow(serializers.ModelSerializer):
+    request_id = serializers.IntegerField(read_only=True)
+    submission_id = serializers.IntegerField(source="submission.pk", allow_null=True, read_only=True)
+    is_owner = serializers.SerializerMethodField()
+
+    def get_is_owner(self, obj) -> bool:
+        return obj.request.requester_id == self.context["request"].user.pk
+
     reference = serializers.CharField(source="request.reference", read_only=True)
     employee = serializers.IntegerField(source="request.employee_id", read_only=True)
     staff_number = serializers.CharField(source="request.employee.employee_id", read_only=True)
@@ -33,7 +40,7 @@ class RegisterRow(serializers.ModelSerializer):
 
     class Meta:
         model = EmploymentChangeRevision
-        fields = ("reference", "employee", "employee_name", "staff_number", "kind", "effective_from",
+        fields = ("request_id", "submission_id", "is_owner", "reference", "employee", "employee_name", "staff_number", "kind", "effective_from",
                   "number", "state", "requester_name", "approver_name")
         read_only_fields = fields
 
@@ -88,7 +95,7 @@ class EmploymentRegisterView(generics.ListAPIView):
             submission__revision_id=OuterRef("pk"),
         ).order_by("-pk").values("result")[:1]
         rows = EmploymentChangeRevision.objects.filter(visible, pk=Subquery(latest)).select_related(
-            "request__employee",
+            "request__employee", "submission",
         ).defer("proposal", "comparison", "justification").annotate(
             employee_name=full_name("request__employee__user"),
             requester_name=full_name("request__requester"),
