@@ -1,5 +1,5 @@
 """Named employment review. Apply due approvals and reserve future changes."""
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -13,7 +13,7 @@ from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.accounts.models import User
+from apps.accounts.models import RolePermission, User
 from apps.accounts.permissions import has_code
 from apps.organization.models import EmployeeProfile
 
@@ -45,6 +45,7 @@ def require(condition):
 
 
 class RouteInput(StrictInput):
+    expected_route = serializers.IntegerField(required=False, min_value=0, max_value=9223372036854775807)
     primary = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
     alternate = serializers.IntegerField(min_value=1, max_value=9223372036854775807, allow_null=True)
 
@@ -53,6 +54,29 @@ class RouteOutput(serializers.ModelSerializer):
     class Meta:
         model = EmploymentApprovalRoute
         fields = ("id", "primary", "alternate", "configured_by", "created_at")
+
+
+def route_person(user):
+    if user is None:
+        return None
+    name = f"{user.first_name} {user.last_name}".strip()
+    return {"id": user.pk, "label": f"{name or 'User'} #{user.pk}"}
+
+
+def route_settings():
+    # Approval is a sensitive grant. Narrow the pool before checking both permissions.
+    granted = RolePermission.objects.filter(code="people.approve_employment_changes")
+    pool = User.objects.filter(is_active=True).filter(
+        Q(is_superuser=True) | Q(roles__in=granted.values("role_id"))
+    ).distinct().order_by("first_name", "last_name", "pk")
+    recent = EmploymentApprovalRoute.objects.select_related("primary", "alternate", "configured_by")[:10]
+    return {
+        "history": [{
+            "id": row.pk, "primary": route_person(row.primary), "alternate": route_person(row.alternate),
+            "configured_by": route_person(row.configured_by), "created_at": row.created_at,
+        } for row in recent],
+        "candidates": [route_person(user) for user in pool if eligible(user)],
+    }
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -64,6 +88,8 @@ class EmploymentRouteView(generics.GenericAPIView):
     @extend_schema(responses={200: RouteOutput})
     def get(self, request):
         require(allowed(request.user, "manage_approval_flows"))
+        if request.query_params.get("settings") == "1":
+            return Response(route_settings())
         route = EmploymentApprovalRoute.objects.first()
         if not route:
             return Response(status=204)
@@ -76,7 +102,17 @@ class EmploymentRouteView(generics.GenericAPIView):
         form = self.get_serializer(data=request.data)
         form.is_valid(raise_exception=True)
         data = form.validated_data
-        ids = [pk for pk in data.values() if pk is not None]
+        # Serialize even the first configuration, when no row exists to lock.
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(45005, 1)")
+        if "expected_route" in data:
+            current = EmploymentApprovalRoute.objects.first()
+            if data["expected_route"] != (current.pk if current else 0):
+                raise DraftConflict("Approval settings changed. Reload settings and review the latest route.")
+            if current and (current.primary_id, current.alternate_id) == (data["primary"], data["alternate"]):
+                raise serializers.ValidationError({"detail": "This approval route is already in use."})
+        ids = [pk for pk in (data["primary"], data["alternate"]) if pk is not None]
         users = User.objects.in_bulk(ids)
         if len(users) != len(ids) or not all(eligible(user) for user in users.values()):
             raise serializers.ValidationError({"detail": "Choose distinct active employment approvers."})

@@ -90,6 +90,44 @@ class FlowFixture:
 
 
 class EmploymentApprovalTests(FlowFixture, APITestCase):
+    def test_route_settings_private_and_eligible_only(self):
+        url = self.route_url + "?settings=1"
+        self.client.force_authenticate(self.viewer)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        missing = operator("missing", "approve_employment_changes")
+        self.other.is_active = False
+        self.other.save(update_fields=["is_active"])
+        self.client.force_authenticate(self.config)
+        result = self.client.get(url)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data["history"], [])
+        ids = {person["id"] for person in result.data["candidates"]}
+        self.assertIn(self.primary.pk, ids)
+        self.assertTrue(ids.isdisjoint({self.other.pk, missing.pk, self.viewer.pk}))
+        self.assertNotIn("@example.test", result.content.decode())
+        self.assertIn("no-store", result["Cache-Control"])
+        self.assertEqual(self.client.get(self.route_url).status_code, 204)
+
+    def test_route_version_and_existing_reviewer(self):
+        def save(expected, primary):
+            return self.post(self.config, self.route_url, primary=primary.pk, alternate=None,
+                             expected_route=expected)
+
+        first = save(0, self.primary)
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(self.submit().status_code, 201)
+        self.assertEqual(save(0, self.other).status_code, 409)
+        self.assertEqual(save(first.data["id"], self.primary).status_code, 400)
+        second = save(first.data["id"], self.other)
+        self.assertEqual(second.status_code, 201)
+        self.assertEqual(save(first.data["id"], self.primary).status_code, 409)
+        history = self.client.get(self.route_url + "?settings=1").data["history"]
+        self.assertEqual([entry["id"] for entry in history], [second.data["id"], first.data["id"]])
+        self.assertEqual(history[0]["configured_by"]["id"], self.config.pk)
+        submission = EmploymentSubmission.objects.get()
+        self.assertEqual(submission.route_id, first.data["id"])
+        self.assertEqual(submission.approver_id, self.primary.pk)
+
     def test_no_route_or_spoofed_reviewer(self):
         self.assertEqual(self.submit().status_code, 409)
         self.assertEqual(self.submit(approver=self.author.pk).status_code, 400)
