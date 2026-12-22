@@ -15,6 +15,7 @@ import { apiClient } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
 import { firstError } from "@/lib/errors";
 import type { PaginatedResponse } from "@/lib/types";
+import { ApprovalSettings } from "./approval-settings";
 import { RequestPanel } from "./request-panel";
 import styles from "./people.module.css";
 import ui from "./workspace.module.css";
@@ -63,6 +64,7 @@ const columns: Column<Row>[] = [
 ];
 
 interface Props {
+  manageRoute: boolean;
   viewer: number;
   editor: boolean;
   reviewer: boolean;
@@ -72,7 +74,8 @@ interface Props {
 
 const initial = { search: "", state: "", kind: "", scope: "all", page: 1 };
 
-export function ChangeRegister({ viewer, editor, reviewer, oversight, navigation }: Props) {
+export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversight, navigation }: Props) {
+  const [settings, setSettings] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [filters, setFilters] = useState(initial);
@@ -103,8 +106,11 @@ export function ChangeRegister({ viewer, editor, reviewer, oversight, navigation
         <span aria-live="polite">{result && `${result.count} ${result.count === 1 ? "request" : "requests"}`}</span>
         <Button className="ml-auto" variant="secondary" disabled={query.isFetching}
           onClick={() => void query.refetch()}>Refresh</Button>
+        {manageRoute && <Button variant="secondary" aria-expanded={settings}
+          onClick={() => setSettings(!settings)}>Approval settings</Button>}
       </header>
       {navigation}
+      {manageRoute && settings && <ApprovalSettings viewer={viewer} />}
       <div className={styles.filters}>
         <label>Search requests
           <Search size={16} aria-hidden="true" />
