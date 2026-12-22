@@ -80,34 +80,45 @@ export interface SavedRevision {
   created_at: string;
 }
 
+export interface ReviewEvent {
+  number: number;
+  reviewer: string;
+  is_reviewer: boolean;
+  skipped_primary: boolean;
+  submitted_at: string;
+  decision: {
+    outcome: "approved" | "rejected" | "returned" | "withdrawn";
+    decided_at: string;
+    comment: string;
+  } | null;
+}
+
 export interface RequestDetail {
   version: number;
   reference: string;
   workflow_status: string;
   revisions: SavedRevision[];
-  feedback?: string;
+  history?: ReviewEvent[];
 }
 
 export const draftPath = (employee: number, request: number) => root(String(employee)) + "drafts/" + request + "/";
 
 export async function requestDetails(employee: number, request: number, submission: number | null,
   own: boolean, signal: AbortSignal): Promise<RequestDetail> {
-  if (own) {
-    const { data } = await apiClient.get<RequestDetail>(draftPath(employee, request), { signal });
-    if (submission && ["returned", "rejected"].includes(data.workflow_status)) {
-      const review = await apiClient.get<{ decision: { comment: string } | null }>(
-        `/people/employment-reviews/${submission}/`, { signal },
-      );
-      return { ...data, feedback: review.data.decision?.comment };
-    }
-    return data;
+  const draft = own ? (await apiClient.get<RequestDetail>(draftPath(employee, request), { signal })).data : null;
+  if (!submission) {
+    if (draft) return draft;
+    throw new Error("This request has no visible submission.");
   }
-  if (!submission) throw new Error("This request has no visible submission.");
   const { data } = await apiClient.get<{
-    reference: string; version: number; state: string; revision: SavedRevision; decision: { comment: string } | null;
+    reference: string; version: number; state: string; revision: SavedRevision; history: ReviewEvent[];
   }>(`/people/employment-reviews/${submission}/`, { signal });
-  return { reference: data.reference, version: data.version, revisions: [data.revision],
-    workflow_status: data.state, feedback: data.decision?.comment };
+  if (draft && (draft.reference !== data.reference || draft.version !== data.version ||
+      draft.revisions[0]?.number !== data.revision.number || (draft.workflow_status !== "cancelled" && draft.workflow_status !== data.state))) {
+    throw new Error("Request changed. Refresh the register.");
+  }
+  return { reference: data.reference, version: data.version, revisions: draft?.revisions ?? [data.revision],
+    workflow_status: draft?.workflow_status ?? data.state, history: data.history };
 }
 
 export async function reviseChange(employee: number, request: number, version: number,

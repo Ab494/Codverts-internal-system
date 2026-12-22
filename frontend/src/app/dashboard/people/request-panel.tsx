@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api-client";
-import { changeKinds, draftPath, requestDetails, type SavedRevision } from "@/lib/employment-change-api";
+import { changeKinds, draftPath, requestDetails, type ReviewEvent, type SavedRevision } from "@/lib/employment-change-api";
+import { downloadEmployeeDocument } from "@/lib/employee-documents-api";
+import { formatDateTime } from "@/lib/format";
 import { firstError } from "@/lib/errors";
 import { fetchEmploymentHistory, type EmploymentHistoryEntry } from "@/lib/people-api";
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/team-api";
@@ -26,11 +28,11 @@ interface DocumentScope {
 }
 
 async function documentTitle(employee: number, id: number, signal: AbortSignal) {
-  const { data } = await apiClient.get<{ id: number; employee: number; title: string }>(
+  const { data } = await apiClient.get<{ id: number; employee: number; title: string; original_name: string }>(
     `/people/documents/${id}/`, { signal, params: { employee } },
   );
   if (data.employee !== employee || data.id !== id) throw new Error("Document unavailable");
-  return data.title;
+  return { id: data.id, title: data.title, original_name: data.original_name };
 }
 
 function DocumentTitle({ viewer, employee, id }: DocumentScope & { id: number }) {
@@ -39,7 +41,19 @@ function DocumentTitle({ viewer, employee, id }: DocumentScope & { id: number })
     queryFn: ({ signal }) => documentTitle(employee, id, signal),
     retry: false, gcTime: 0,
   });
-  return <li>{title.isPending ? "Loading title…" : title.isError ? "Document unavailable" : title.data}</li>;
+  const download = useMutation({
+    mutationFn: (item: { id: number; original_name: string }) => downloadEmployeeDocument("hr", item),
+    retry: false, gcTime: 0,
+  });
+  if (title.isPending) return <li>Loading title…</li>;
+  if (title.isError) return <li>Document unavailable</li>;
+  const item = title.data;
+  return <li>{item.title}{" "}
+    <Button variant="ghost" disabled={download.isPending} onClick={() => download.mutate(item)}>
+      {download.isPending ? "Downloading…" : "Download"}
+    </Button>
+    {download.isError && <span role="alert">Could not download this document.</span>}
+  </li>;
 }
 
 function EvidenceTitles({ viewer, employee, ids }: DocumentScope & { ids: number[] }) {
@@ -100,6 +114,27 @@ function EditRequest({ row, viewer, version, revision, documents, close, saved }
     edit={{ request: row.request_id, version, revision, saved }} />;
 }
 
+const outcomes = {
+  returned: "Returned for correction", rejected: "Rejected", withdrawn: "Withdrawn by requester", approved: "Approved",
+};
+
+function ReviewHistory({ events, assigned }: { events: ReviewEvent[]; assigned: boolean }) {
+  return <section className={css.history} aria-label="Review history">
+    <h3>Review history</h3>
+    <ol>{events.map((event) => (
+      <li key={event.number}>
+        <strong>Revision {event.number} · {event.decision ? outcomes[event.decision.outcome]
+          : assigned ? "Awaiting your review" : "Awaiting review"}</strong>
+        <p>Submitted {formatDateTime(event.submitted_at)} · {event.skipped_primary ? "Alternate" : "Primary"} reviewer
+          {" "}{event.reviewer}</p>
+        {event.decision && <p>{event.decision.outcome === "withdrawn" ? "Withdrawn" : "Decision recorded"}
+          {" "}{formatDateTime(event.decision.decided_at)}</p>}
+        {event.decision?.comment && <p className={css.reason}>{event.decision.comment}</p>}
+      </li>
+    ))}</ol>
+  </section>;
+}
+
 type Action = "submit" | "cancel";
 
 export function RequestPanel({ row, viewer, editor, done }: Props) {
@@ -134,7 +169,7 @@ export function RequestPanel({ row, viewer, editor, done }: Props) {
       <Button variant="secondary" onClick={() => void detail.refetch()}>Try again</Button>
     </div>
   );
-  const { reference, version, revisions, workflow_status: status, feedback } = detail.data;
+  const { reference, version, revisions, workflow_status: status, history } = detail.data;
   const [latest, ...past] = revisions;
   const expected = ["scheduled", "due", "applied", "blocked", "failed"].includes(row.state) ? "approved" : row.state;
   if (reference !== row.reference || latest?.number !== row.number || status !== expected) {
@@ -145,7 +180,8 @@ export function RequestPanel({ row, viewer, editor, done }: Props) {
   return (
     <section className={css.panel} aria-label={reference + " details"}>
       <Revision item={latest} viewer={viewer} employee={row.employee} />
-      {feedback && <p className={css.reason}>Reviewer comment · {feedback}</p>}
+      {history && history.length > 0 && <ReviewHistory events={history}
+        assigned={history[0].is_reviewer && can("people.approve_employment_changes")} />}
       {past.length > 0 && <details>
         <summary>Previous revisions ({past.length})</summary>
         {past.map((item) => <Revision key={item.number} item={item} viewer={viewer} employee={row.employee} />)}

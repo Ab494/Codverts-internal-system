@@ -79,6 +79,18 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
   const [expanded, setExpanded] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [filters, setFilters] = useState(initial);
+  const inbox = useQuery({
+    queryKey: ["people", "employment-changes", viewer, "inbox", reviewer],
+    enabled: reviewer, gcTime: 0, retry: false,
+    queryFn: async ({ signal }) => (await apiClient.get<{ count: number }>(
+      "/people/employment-changes/", { params: { scope: "assigned", count_only: 1 }, signal },
+    )).data.count,
+  });
+  function selectScope(scope: string) {
+    setExpanded(null);
+    setNotice("");
+    setFilters((old) => ({ ...old, scope, page: 1, state: scope === "assigned" ? "pending" : "" }));
+  }
   const delayed = useDeferredValue(filters);
   const { page, search, kind, state, scope } = delayed;
   const params = { page, search: search.trim() || undefined, kind: kind || undefined, state: state || undefined, scope };
@@ -104,8 +116,20 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
       <header>
         <h1>Employment changes</h1>
         <span aria-live="polite">{result && `${result.count} ${result.count === 1 ? "request" : "requests"}`}</span>
-        <Button className="ml-auto" variant="secondary" disabled={query.isFetching}
-          onClick={() => void query.refetch()}>Refresh</Button>
+        {reviewer && <Button className="ml-auto" variant="secondary"
+          aria-pressed={filters.scope === "assigned"} onClick={() => {
+            setExpanded(null);
+            setNotice("");
+            setFilters(filters.scope === "assigned" ? initial : { ...initial, scope: "assigned", state: "pending" });
+          }}>
+          Awaiting my review{!inbox.isError && inbox.data !== undefined ? ` (${inbox.data})` : ""}
+        </Button>}
+        <Button className={reviewer ? "" : "ml-auto"} variant="secondary" disabled={query.isFetching}
+          onClick={() => {
+            setExpanded(null);
+            void query.refetch();
+            if (reviewer) void inbox.refetch();
+          }}>Refresh</Button>
         {manageRoute && <Button variant="secondary" aria-expanded={settings}
           onClick={() => setSettings(!settings)}>Approval settings</Button>}
       </header>
@@ -118,7 +142,7 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
             value={filters.search} onChange={(e) => change("search", e.target.value)} />
         </label>
         <label>Show
-          <Select value={filters.scope} onChange={(e) => change("scope", e.target.value)}>
+          <Select value={filters.scope} onChange={(e) => selectScope(e.target.value)}>
             <option value="all">All visible requests</option>
             {editor && <option value="mine">My requests</option>}
             {reviewer && <option value="assigned">Awaiting my review</option>}
@@ -131,7 +155,7 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
           </Select>
         </label>
         <label>Status
-          <Select value={filters.state} onChange={(e) => change("state", e.target.value)}>
+          <Select disabled={filters.scope === "assigned"} value={filters.state} onChange={(e) => change("state", e.target.value)}>
             <option value="">All statuses</option>
             {Object.entries(states).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
           </Select>
@@ -176,8 +200,8 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
               </table>
             </div>
           ) : <DataTable rows={result?.results} columns={columns} rowKey={(row) => row.reference}
-            isLoading={query.isPending} emptyTitle={filtered ? "No matching requests" : "No employment changes to show"}
-            emptyDescription={filtered ? "Try a different search or clear the filters." : undefined} />}
+            isLoading={query.isPending} emptyTitle={scope === "assigned" && !search && !kind ? "No requests awaiting your review" : filtered ? "No matching requests" : "No employment changes to show"}
+            emptyDescription={scope === "assigned" && !search && !kind ? undefined : filtered ? "Try a different search or clear the filters." : undefined} />}
         </div>
       )}
       {editor && !filtered && result?.count === 0 && (

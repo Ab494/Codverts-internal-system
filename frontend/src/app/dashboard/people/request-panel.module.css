@@ -26,3 +26,9 @@
   .summary { grid-template-columns: 1fr; gap: 12px; }
   .panel { position: sticky; left: 0; width: min(100%, calc(100cqi - 36px)); padding: 8px; }
 }
+.history { margin-block: 12px; border-top: 1px solid #d4dfe5; padding-top: 12px; }
+.history h3 { font-size: 1rem; font-weight: 600; }
+.history li { border-left: 2px solid #bacbd5; margin-top: 10px; padding-left: 14px; }
+.history li:first-child { border-color: #087b91; }
+.history p { font-size: .84rem; }
+.history .reason { margin-top: 6px; font-size: .9rem; }
