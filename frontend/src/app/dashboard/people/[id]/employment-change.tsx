@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { fetchEmployeeDocuments } from "@/lib/employee-documents-api";
 import {
-  changeKinds, changeOptions, compareChange, createChange,
+  changeKinds, changeOptions, compareChange, createChange, reviseChange, type SavedRevision,
   type Comparison, type Field, type Kind, type Proposal,
 } from "@/lib/employment-change-api";
 import { firstError } from "@/lib/errors";
@@ -41,7 +41,7 @@ function buildProposal(day: string, base: Entry, values: typeof empty): Proposal
   return payload;
 }
 
-function Compare({ result, types }: { result: Comparison; types: Record<string, string> }) {
+export function Compare({ result, types }: { result: Comparison; types: Record<string, string> }) {
   function label(row: Comparison["before"], field: Field) {
     if (field === "employment_type") return types[row.employment_type] ?? row.employment_type;
     const value = field === "position" ? row.job_title : field === "department" ? row.department_name : row.supervisor_name;
@@ -107,18 +107,28 @@ function Evidence({ viewer, id, selected, toggle }: Pick<Props, "id" | "viewer">
   );
 }
 
-function Editor({ id, viewer, rows, employee, close, documents }: Props & { close: () => void; documents: boolean }) {
+export function Editor({ id, viewer, rows, employee, close, documents, edit }: Props & {
+  close: () => void; documents: boolean;
+  edit?: { request: number; version: number; revision: SavedRevision; saved: () => void };
+}) {
+  const prior = edit?.revision;
+  const proposalFields = prior?.proposal;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [day, setDay] = useState<string | null>(null);
-  const [kind, setKind] = useState<Kind>("promotion");
-  const [values, setValues] = useState(empty);
+  const [day, setDay] = useState<string | null>(prior?.effective_from ?? null);
+  const [kind, setKind] = useState<Kind>(prior?.kind ?? "promotion");
+  const [values, setValues] = useState(() => ({
+    department: String(proposalFields?.department ?? ""),
+    position: String(proposalFields?.position ?? ""),
+    supervisor: proposalFields?.supervisor === null ? "none" : String(proposalFields?.supervisor ?? ""),
+    employment_type: proposalFields?.employment_type ?? "",
+  }));
   function resetAssignments() {
     if (Object.values(values).some(Boolean) && !window.confirm("Changing the date or type resets assignment choices. Continue?")) return false;
     setValues(empty);
     return true;
   }
-  const [reason, setReason] = useState("");
-  const [selected, setSelected] = useState<number[]>([]);
+  const [reason, setReason] = useState(prior?.justification ?? "");
+  const [selected, setSelected] = useState<number[]>(prior?.document_ids ?? []);
   const options = useQuery({
     queryKey: ["employment-options", viewer, id, day],
     queryFn: ({ signal }) => changeOptions(id, day ?? "", signal),
@@ -136,7 +146,10 @@ function Editor({ id, viewer, rows, employee, close, documents }: Props & { clos
     enabled: !!proposal && options.isSuccess, retry: false, gcTime: 0,
   });
   const save = useMutation({
-    mutationFn: (body: Parameters<typeof createChange>[1]) => createChange(id, body),
+    mutationFn: (body: Parameters<typeof createChange>[1]) => edit
+      ? reviseChange(Number(id), edit.request, edit.version, body)
+      : createChange(id, body),
+    onSuccess: () => edit?.saved(),
     retry: false, gcTime: 0,
   });
   const valid = options.isSuccess && !options.isFetching && preview.isSuccess && !preview.isFetching &&
@@ -158,19 +171,19 @@ function Editor({ id, viewer, rows, employee, close, documents }: Props & { clos
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="employment-change-title"
       onCancel={(event) => { event.preventDefault(); dismiss(); }}>
       <header>
-        <h2 id="employment-change-title">New employment change</h2>
+        <h2 id="employment-change-title">{edit ? "Edit employment change" : "New employment change"}</h2>
         <p>{employee}</p>
       </header>
       {save.isSuccess ? (
         <div className={styles.done}>
           <p role="status">Draft {save.data.reference} saved · Version {save.data.version}</p>
-          <Button onClick={close}>Back to employment history</Button>
+          <Button onClick={close}>{edit ? "Back to requests" : "Back to employment history"}</Button>
         </div>
       ) : (
         <form onSubmit={(event) => {
           event.preventDefault();
           if (!proposal || !valid || save.isPending) return;
-          save.mutate({ kind, proposal, justification: reason.trim(), document_ids: documents ? selected : [] });
+          save.mutate({ kind, proposal, justification: reason.trim(), document_ids: documents || edit ? selected : [] });
         }}>
           <div className={styles.layout}>
             <fieldset disabled={save.isPending}>
@@ -242,7 +255,7 @@ function Editor({ id, viewer, rows, employee, close, documents }: Props & { clos
           <footer>
             <span>Draft only. Employment records stay unchanged.</span>
             <Button type="button" variant="secondary" disabled={save.isPending} onClick={dismiss}>Cancel</Button>
-            <Button type="submit" disabled={!valid || save.isPending}>{save.isPending ? "Saving…" : "Save draft"}</Button>
+            <Button type="submit" disabled={!valid || save.isPending}>{save.isPending ? "Saving…" : edit ? "Save revision" : "Save draft"}</Button>
           </footer>
         </form>
       )}

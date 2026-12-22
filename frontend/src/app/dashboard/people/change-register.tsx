@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useState } from "react";
+import { Fragment, useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -15,6 +15,7 @@ import { apiClient } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
 import { firstError } from "@/lib/errors";
 import type { PaginatedResponse } from "@/lib/types";
+import { RequestPanel } from "./request-panel";
 import styles from "./people.module.css";
 import ui from "./workspace.module.css";
 
@@ -27,7 +28,10 @@ const states = {
   failed: ["Failed", "danger"],
 } as const;
 
-interface Row {
+export interface Row {
+  request_id: number;
+  submission_id: number | null;
+  is_owner: boolean;
   reference: string;
   employee: number;
   employee_name: string;
@@ -69,6 +73,8 @@ interface Props {
 const initial = { search: "", state: "", kind: "", scope: "all", page: 1 };
 
 export function ChangeRegister({ viewer, editor, reviewer, oversight, navigation }: Props) {
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [notice, setNotice] = useState("");
   const [filters, setFilters] = useState(initial);
   const delayed = useDeferredValue(filters);
   const { page, search, kind, state, scope } = delayed;
@@ -85,6 +91,8 @@ export function ChangeRegister({ viewer, editor, reviewer, oversight, navigation
   const result = query.isError ? undefined : query.data;
   const filtered = filters.search || filters.state || filters.kind || filters.scope !== "all";
   function change(key: Exclude<keyof typeof initial, "page">, value: string) {
+    setExpanded(null);
+    setNotice("");
     setFilters((old) => ({ ...old, [key]: value, page: 1 }));
   }
 
@@ -122,15 +130,48 @@ export function ChangeRegister({ viewer, editor, reviewer, oversight, navigation
             {Object.entries(states).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
           </Select>
         </label>
-        {filtered && <Button variant="ghost" onClick={() => setFilters(initial)}>Clear filters</Button>}
+        {filtered && <Button variant="ghost" onClick={() => { setExpanded(null); setFilters(initial); }}>Clear filters</Button>}
       </div>
+      {notice && <p className={ui.success} role="status">{notice}</p>}
       {query.isError ? <EmptyState title="Could not load employment changes" description={firstError(query.error)}
         action={<Button onClick={() => page > 1 ? setFilters({ ...filters, page: 1 }) : void query.refetch()}>
           {page > 1 ? "Return to first page" : "Try again"}</Button>} /> : (
         <div className={ui.table} aria-busy={query.isFetching || filters !== delayed}>
-          <DataTable rows={result?.results} columns={columns} rowKey={(row) => row.reference}
+          {result?.results.length ? (
+            <div className="overflow-x-auto rounded-card border border-line bg-surface">
+              <table>
+                <thead><tr>{columns.map((col) => <th key={col.header}>{col.header}</th>)}</tr></thead>
+                <tbody>{result.results.map((row) => {
+                  const open = expanded === row.request_id;
+                  return (
+                    <Fragment key={row.request_id}>
+                      <tr className={open ? "bg-sky-50" : undefined}>
+                        {columns.map((col, index) => <td key={col.header}>{index === 0 ? (
+                          <button className="flex items-center gap-2 text-left text-brand-800 cursor-pointer"
+                            type="button" aria-expanded={open} aria-controls={open ? "change-panel" : undefined}
+                            onClick={() => { setNotice(""); setExpanded(open ? null : row.request_id); }}>
+                            <ChevronDown size={18} className={open ? "rotate-180" : ""} aria-hidden="true" />
+                            {col.cell(row)}
+                          </button>
+                        ) : col.cell(row)}</td>)}
+                      </tr>
+                      {open && <tr><td colSpan={columns.length} id="change-panel">
+                        <RequestPanel key={row.number + row.state} row={row} viewer={viewer} editor={editor}
+                          done={(message) => {
+                            setExpanded(null);
+                            setNotice(message);
+                            setFilters((old) => ({ ...old, page: 1 }));
+                            void query.refetch();
+                          }} />
+                      </td></tr>}
+                    </Fragment>
+                  );
+                })}</tbody>
+              </table>
+            </div>
+          ) : <DataTable rows={result?.results} columns={columns} rowKey={(row) => row.reference}
             isLoading={query.isPending} emptyTitle={filtered ? "No matching requests" : "No employment changes to show"}
-            emptyDescription={filtered ? "Try a different search or clear the filters." : undefined} />
+            emptyDescription={filtered ? "Try a different search or clear the filters." : undefined} />}
         </div>
       )}
       {editor && !filtered && result?.count === 0 && (
@@ -140,7 +181,7 @@ export function ChangeRegister({ viewer, editor, reviewer, oversight, navigation
       {result && (result.next || result.previous) && (
         <footer className={styles.footer}>
           <Pagination page={page} count={result.count} hasNext={!!result.next} hasPrevious={!!result.previous}
-            noun="requests" onPageChange={(next) => setFilters({ ...filters, page: next })} />
+            noun="requests" onPageChange={(next) => { setExpanded(null); setFilters({ ...filters, page: next }); }} />
         </footer>
       )}
     </section>

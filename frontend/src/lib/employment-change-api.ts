@@ -68,3 +68,51 @@ export async function createChange(id: string, input: {
   const { data } = await apiClient.post<{ reference: string; version: number }>(root(id) + "drafts/", input);
   return data;
 }
+
+export interface SavedRevision {
+  number: number;
+  kind: Kind;
+  justification: string;
+  effective_from: string;
+  proposal: Proposal;
+  comparison: Comparison;
+  document_ids: number[];
+  created_at: string;
+}
+
+export interface RequestDetail {
+  version: number;
+  reference: string;
+  workflow_status: string;
+  revisions: SavedRevision[];
+  feedback?: string;
+}
+
+export const draftPath = (employee: number, request: number) => root(String(employee)) + "drafts/" + request + "/";
+
+export async function requestDetails(employee: number, request: number, submission: number | null,
+  own: boolean, signal: AbortSignal): Promise<RequestDetail> {
+  if (own) {
+    const { data } = await apiClient.get<RequestDetail>(draftPath(employee, request), { signal });
+    if (submission && ["returned", "rejected"].includes(data.workflow_status)) {
+      const review = await apiClient.get<{ decision: { comment: string } | null }>(
+        `/people/employment-reviews/${submission}/`, { signal },
+      );
+      return { ...data, feedback: review.data.decision?.comment };
+    }
+    return data;
+  }
+  if (!submission) throw new Error("This request has no visible submission.");
+  const { data } = await apiClient.get<{
+    reference: string; version: number; state: string; revision: SavedRevision; decision: { comment: string } | null;
+  }>(`/people/employment-reviews/${submission}/`, { signal });
+  return { reference: data.reference, version: data.version, revisions: [data.revision],
+    workflow_status: data.state, feedback: data.decision?.comment };
+}
+
+export async function reviseChange(employee: number, request: number, version: number,
+  input: Parameters<typeof createChange>[1]) {
+  return (await apiClient.put<{reference: string; version: number}>(
+    draftPath(employee, request), { ...input, version },
+  )).data;
+}
