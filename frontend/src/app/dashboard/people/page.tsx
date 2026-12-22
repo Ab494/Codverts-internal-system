@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { DocumentsPage } from "@/components/people-documents/documents-page";
 import { fetchMe } from "@/lib/auth";
 import { Departments, StatutoryFields } from "./staff-resources";
+import { ChangeRegister } from "./change-register";
 import { PositionRegister } from "./position-register";
 import workspace from "./workspace.module.css";
 import { Suspense, useDeferredValue, useState } from "react";
@@ -89,6 +90,9 @@ function PeopleWorkspace() {
     || can("people.view_contracts") || can("people.manage_contracts");
   const positions = can("people.manage_positions");
   const canForecast = can("people.view_employment_requests");
+  const reviewer = can("people.approve_employment_changes");
+  const editor = can("people.edit_records");
+  const changes = editor || reviewer || canForecast;
   const statutory = can("people.view_sensitive_ids");
   const tabs = [
     { key: "staff", label: "Staff records", visible: true },
@@ -96,6 +100,7 @@ function PeopleWorkspace() {
     { key: "statutory", label: "Statutory fields", visible: statutory },
     { key: "departments", label: "Departments", visible: true },
     { key: "positions", label: "Positions", visible: positions },
+    { key: "changes", label: "Employment changes", visible: changes },
   ].filter((item) => item.visible);
   const selected = params.get("tab") || "staff";
   const tab = tabs.find((item) => item.key === selected)?.key;
@@ -116,13 +121,15 @@ function PeopleWorkspace() {
   );
   return (
     <div className={workspace.frame} key={viewer}>
-      {tab !== "staff" && tab !== "positions" && navigation}
+      {tab !== "staff" && tab !== "positions" && tab !== "changes" && navigation}
       {!tab && <EmptyState title="This section is unavailable"
         action={<Link href="/dashboard/people">Back to staff records</Link>} />}
       {tab === "staff" && <StaffRecords viewer={viewer} navigation={navigation} key={department} department={department} />}
       {tab === "documents" && <div className={workspace.documents}><DocumentsPage scope="hr" /></div>}
       {tab === "statutory" && <StatutoryFields viewer={viewer} />}
       {tab === "departments" && <Departments viewer={viewer} positions={positions} />}
+      {tab === "changes" && <ChangeRegister key={`changes-${editor}-${reviewer}-${canForecast}`}
+        viewer={viewer} editor={editor} reviewer={reviewer} oversight={canForecast} navigation={navigation} />}
       {tab === "positions" && <PositionRegister canForecast={canForecast} navigation={navigation} key={`positions-${department}-${canForecast}`} viewer={viewer} department={department} />}
     </div>
   );
