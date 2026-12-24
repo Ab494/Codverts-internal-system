@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import { DocumentsPage } from "@/components/people-documents/documents-page";
 import { fetchMe } from "@/lib/auth";
 import { Departments, StatutoryFields } from "./staff-resources";
-import { ApprovalSettings } from "./approval-settings";
 import { ChangeRegister } from "./change-register";
 import { PositionRegister } from "./position-register";
 import workspace from "./workspace.module.css";
@@ -85,10 +84,6 @@ function PeopleWorkspace() {
   if (account.isError) return <EmptyState title="Couldn’t load your account"
     action={<Button onClick={() => void account.refetch()}>Try again</Button>} />;
   if (!ready || !account.data) return <p className="p-5 text-sm">Loading People…</p>;
-  const manageRoute = can("people.manage_approval_flows");
-  if (!can("people.view_records") && manageRoute && params.get("tab") === "changes") {
-    return <ApprovalSettings key={account.data.id} viewer={account.data.id} />;
-  }
   if (!can("people.view_records")) return <StaffRecords viewer={account.data.id} department="" />;
 
   const documents = can("people.view_documents") || can("people.manage_documents")
@@ -105,7 +100,7 @@ function PeopleWorkspace() {
     { key: "statutory", label: "Statutory fields", visible: statutory },
     { key: "departments", label: "Departments", visible: true },
     { key: "positions", label: "Positions", visible: positions },
-    { key: "changes", label: "Employment changes", visible: changes || manageRoute },
+    { key: "changes", label: "Employment changes", visible: changes },
   ].filter((item) => item.visible);
   const selected = params.get("tab") || "staff";
   const tab = tabs.find((item) => item.key === selected)?.key;
@@ -133,8 +128,7 @@ function PeopleWorkspace() {
       {tab === "documents" && <div className={workspace.documents}><DocumentsPage scope="hr" /></div>}
       {tab === "statutory" && <StatutoryFields viewer={viewer} />}
       {tab === "departments" && <Departments viewer={viewer} positions={positions} />}
-      {tab === "changes" && !changes && manageRoute && <>{navigation}<ApprovalSettings viewer={viewer} /></>}
-      {tab === "changes" && changes && <ChangeRegister manageRoute={manageRoute} key={`changes-${editor}-${reviewer}-${canForecast}`}
+      {tab === "changes" && <ChangeRegister key={`changes-${editor}-${reviewer}-${canForecast}`}
         viewer={viewer} editor={editor} reviewer={reviewer} oversight={canForecast} navigation={navigation} />}
       {tab === "positions" && <PositionRegister canForecast={canForecast} navigation={navigation} key={`positions-${department}-${canForecast}`} viewer={viewer} department={department} />}
     </div>

@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useDeferredValue, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Search } from "lucide-react";
+import { useDeferredValue, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Eye, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/ui/data-table";
@@ -15,12 +15,11 @@ import { apiClient } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
 import { firstError } from "@/lib/errors";
 import type { PaginatedResponse } from "@/lib/types";
-import { ApprovalSettings } from "./approval-settings";
-import { RequestPanel } from "./request-panel";
+import css from "./request-panel.module.css";
 import styles from "./people.module.css";
 import ui from "./workspace.module.css";
 
-const states = {
+export const states = {
   draft: ["Draft", "neutral"], pending: ["Awaiting review", "warning"],
   returned: ["Returned", "warning"], withdrawn: ["Withdrawn", "neutral"],
   rejected: ["Rejected", "danger"], cancelled: ["Cancelled", "neutral"],
@@ -33,6 +32,7 @@ export interface Row {
   request_id: number;
   submission_id: number | null;
   is_owner: boolean;
+  review_action: "" | "approve" | "override";
   reference: string;
   employee: number;
   employee_name: string;
@@ -55,8 +55,6 @@ const columns: Column<Row>[] = [
   { header: "Change", cell: (row) => changeKinds[row.kind] },
   { header: "Effective date", cell: (row) => formatDate(row.effective_from + "T12:00:00") },
   { header: "Requested by", cell: (row) => row.requester_name || "Name unavailable" },
-  { header: "Reviewer", cell: (row) => row.approver_name ||
-    (row.state === "draft" || row.state === "cancelled" ? "Unassigned" : "Name unavailable") },
   { header: "Status", cell: (row) => {
     const [label, tone] = states[row.state];
     return <Badge solid tone={tone} className="whitespace-nowrap">{label}</Badge>;
@@ -64,7 +62,6 @@ const columns: Column<Row>[] = [
 ];
 
 interface Props {
-  manageRoute: boolean;
   viewer: number;
   editor: boolean;
   reviewer: boolean;
@@ -74,11 +71,10 @@ interface Props {
 
 const initial = { search: "", state: "", kind: "", scope: "all", page: 1 };
 
-export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversight, navigation }: Props) {
-  const [settings, setSettings] = useState(false);
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const [notice, setNotice] = useState("");
-  const [filters, setFilters] = useState(initial);
+export function ChangeRegister({ viewer, editor, reviewer, oversight, navigation }: Props) {
+  const client = useQueryClient();
+  const locationKey = ["change-register-location", viewer, editor, reviewer, oversight];
+  const [filters, setFilters] = useState(() => client.getQueryData<typeof initial>(locationKey) ?? initial);
   const inbox = useQuery({
     queryKey: ["people", "employment-changes", viewer, "inbox", reviewer],
     enabled: reviewer, gcTime: 0, retry: false,
@@ -87,8 +83,6 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
     )).data.count,
   });
   function selectScope(scope: string) {
-    setExpanded(null);
-    setNotice("");
     setFilters((old) => ({ ...old, scope, page: 1, state: scope === "assigned" ? "pending" : "" }));
   }
   const delayed = useDeferredValue(filters);
@@ -103,11 +97,19 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
     gcTime: 0,
     retry: false,
   });
+  const headers: Column<Row>[] = [...columns, {
+    header: "Actions",
+    cell: (row) => (
+      <Link className={css.eye} href={`/dashboard/people/changes/${row.request_id}`}
+        aria-label={`View request ${row.reference}`} title="View request" prefetch={false}
+        onClick={() => { client.setQueryData(locationKey, delayed); }}>
+        <Eye size={18} aria-hidden="true" />
+      </Link>
+    ),
+  }];
   const result = query.isError ? undefined : query.data;
   const filtered = filters.search || filters.state || filters.kind || filters.scope !== "all";
   function change(key: Exclude<keyof typeof initial, "page">, value: string) {
-    setExpanded(null);
-    setNotice("");
     setFilters((old) => ({ ...old, [key]: value, page: 1 }));
   }
 
@@ -118,23 +120,17 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
         <span aria-live="polite">{result && `${result.count} ${result.count === 1 ? "request" : "requests"}`}</span>
         {reviewer && <Button className="ml-auto" variant="secondary"
           aria-pressed={filters.scope === "assigned"} onClick={() => {
-            setExpanded(null);
-            setNotice("");
             setFilters(filters.scope === "assigned" ? initial : { ...initial, scope: "assigned", state: "pending" });
           }}>
           Awaiting my review{!inbox.isError && inbox.data !== undefined ? ` (${inbox.data})` : ""}
         </Button>}
         <Button className={reviewer ? "" : "ml-auto"} variant="secondary" disabled={query.isFetching}
           onClick={() => {
-            setExpanded(null);
             void query.refetch();
             if (reviewer) void inbox.refetch();
           }}>Refresh</Button>
-        {manageRoute && <Button variant="secondary" aria-expanded={settings}
-          onClick={() => setSettings(!settings)}>Approval settings</Button>}
       </header>
       {navigation}
-      {manageRoute && settings && <ApprovalSettings viewer={viewer} />}
       <div className={styles.filters}>
         <label>Search requests
           <Search size={16} aria-hidden="true" />
@@ -160,48 +156,15 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
             {Object.entries(states).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
           </Select>
         </label>
-        {filtered && <Button variant="ghost" onClick={() => { setExpanded(null); setFilters(initial); }}>Clear filters</Button>}
+        {filtered && <Button variant="ghost" onClick={() => { setFilters(initial); }}>Clear filters</Button>}
       </div>
-      {notice && <p className={ui.success} role="status">{notice}</p>}
       {query.isError ? <EmptyState title="Could not load employment changes" description={firstError(query.error)}
         action={<Button onClick={() => page > 1 ? setFilters({ ...filters, page: 1 }) : void query.refetch()}>
           {page > 1 ? "Return to first page" : "Try again"}</Button>} /> : (
         <div className={ui.table} aria-busy={query.isFetching || filters !== delayed}>
-          {result?.results.length ? (
-            <div className="overflow-x-auto rounded-card border border-line bg-surface">
-              <table>
-                <thead><tr>{columns.map((col) => <th key={col.header}>{col.header}</th>)}</tr></thead>
-                <tbody>{result.results.map((row) => {
-                  const open = expanded === row.request_id;
-                  return (
-                    <Fragment key={row.request_id}>
-                      <tr className={open ? "bg-sky-50" : undefined}>
-                        {columns.map((col, index) => <td key={col.header}>{index === 0 ? (
-                          <button className="flex items-center gap-2 text-left text-brand-800 cursor-pointer"
-                            type="button" aria-expanded={open} aria-controls={open ? "change-panel" : undefined}
-                            onClick={() => { setNotice(""); setExpanded(open ? null : row.request_id); }}>
-                            <ChevronDown size={18} className={open ? "rotate-180" : ""} aria-hidden="true" />
-                            {col.cell(row)}
-                          </button>
-                        ) : col.cell(row)}</td>)}
-                      </tr>
-                      {open && <tr><td colSpan={columns.length} id="change-panel">
-                        <RequestPanel key={row.number + row.state} row={row} viewer={viewer} editor={editor}
-                          done={(message) => {
-                            setExpanded(null);
-                            setNotice(message);
-                            setFilters((old) => ({ ...old, page: 1 }));
-                            void query.refetch();
-                          }} />
-                      </td></tr>}
-                    </Fragment>
-                  );
-                })}</tbody>
-              </table>
-            </div>
-          ) : <DataTable rows={result?.results} columns={columns} rowKey={(row) => row.reference}
+          <DataTable rows={result?.results} columns={headers} rowKey={(row) => row.reference}
             isLoading={query.isPending} emptyTitle={scope === "assigned" && !search && !kind ? "No requests awaiting your review" : filtered ? "No matching requests" : "No employment changes to show"}
-            emptyDescription={scope === "assigned" && !search && !kind ? undefined : filtered ? "Try a different search or clear the filters." : undefined} />}
+            emptyDescription={scope === "assigned" && !search && !kind ? undefined : filtered ? "Try a different search or clear the filters." : undefined} />
         </div>
       )}
       {editor && !filtered && result?.count === 0 && (
@@ -211,7 +174,7 @@ export function ChangeRegister({ manageRoute, viewer, editor, reviewer, oversigh
       {result && (result.next || result.previous) && (
         <footer className={styles.footer}>
           <Pagination page={page} count={result.count} hasNext={!!result.next} hasPrevious={!!result.previous}
-            noun="requests" onPageChange={(next) => { setExpanded(null); setFilters({ ...filters, page: next }); }} />
+            noun="requests" onPageChange={(next) => { setFilters({ ...filters, page: next }); }} />
         </footer>
       )}
     </section>

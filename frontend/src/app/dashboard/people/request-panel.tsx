@@ -4,15 +4,15 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api-client";
-import { changeKinds, draftPath, requestDetails, type ReviewEvent, type SavedRevision } from "@/lib/employment-change-api";
+import { draftPath, requestDetails, type SavedRevision } from "@/lib/employment-change-api";
 import { downloadEmployeeDocument } from "@/lib/employee-documents-api";
-import { formatDateTime } from "@/lib/format";
 import { firstError } from "@/lib/errors";
 import { fetchEmploymentHistory, type EmploymentHistoryEntry } from "@/lib/people-api";
 import { EMPLOYMENT_TYPE_LABELS } from "@/lib/team-api";
 import { useCan } from "@/lib/use-can";
 import type { Row } from "./change-register";
 import { Compare, Editor } from "./[id]/employment-change";
+import { ReviewActions } from "./review-actions";
 import css from "./request-panel.module.css";
 
 interface Props {
@@ -58,7 +58,7 @@ function DocumentTitle({ viewer, employee, id }: DocumentScope & { id: number })
 
 function EvidenceTitles({ viewer, employee, ids }: DocumentScope & { ids: number[] }) {
   const [open, setOpen] = useState(false);
-  if (!ids.length) return <p>No documents visible.</p>;
+  if (!ids.length) return <p>No documents to show.</p>;
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{ids.length} supporting {ids.length === 1 ? "document" : "documents"}</summary>
@@ -73,11 +73,11 @@ function Revision({ item, viewer, employee }: DocumentScope & { item: SavedRevis
   return (
     <div className={css.summary}>
       <div>
-        <h3>{changeKinds[item.kind]} · Revision {item.number}</h3>
+        <h3>Proposed changes</h3>
         <Compare result={item.comparison} types={EMPLOYMENT_TYPE_LABELS} />
       </div>
       <aside>
-        <h3>Justification</h3>
+        <h3>Reason for change</h3>
         <p className={css.reason}>{item.justification}</p>
         <h3>Supporting documents</h3>
         <EvidenceTitles viewer={viewer} employee={employee} ids={item.document_ids} />
@@ -112,27 +112,6 @@ function EditRequest({ row, viewer, version, revision, documents, close, saved }
   return <Editor id={id} viewer={viewer} employee={row.employee_name || row.staff_number}
     rows={history.data} documents={documents} close={close}
     edit={{ request: row.request_id, version, revision, saved }} />;
-}
-
-const outcomes = {
-  returned: "Returned for correction", rejected: "Rejected", withdrawn: "Withdrawn by requester", approved: "Approved",
-};
-
-function ReviewHistory({ events, assigned }: { events: ReviewEvent[]; assigned: boolean }) {
-  return <section className={css.history} aria-label="Review history">
-    <h3>Review history</h3>
-    <ol>{events.map((event) => (
-      <li key={event.number}>
-        <strong>Revision {event.number} · {event.decision ? outcomes[event.decision.outcome]
-          : assigned ? "Awaiting your review" : "Awaiting review"}</strong>
-        <p>Submitted {formatDateTime(event.submitted_at)} · {event.skipped_primary ? "Alternate" : "Primary"} reviewer
-          {" "}{event.reviewer}</p>
-        {event.decision && <p>{event.decision.outcome === "withdrawn" ? "Withdrawn" : "Decision recorded"}
-          {" "}{formatDateTime(event.decision.decided_at)}</p>}
-        {event.decision?.comment && <p className={css.reason}>{event.decision.comment}</p>}
-      </li>
-    ))}</ol>
-  </section>;
 }
 
 type Action = "submit" | "cancel";
@@ -170,22 +149,29 @@ export function RequestPanel({ row, viewer, editor, done }: Props) {
     </div>
   );
   const { reference, version, revisions, workflow_status: status, history } = detail.data;
-  const [latest, ...past] = revisions;
+  const [latest] = revisions;
   const expected = ["scheduled", "due", "applied", "blocked", "failed"].includes(row.state) ? "approved" : row.state;
   if (reference !== row.reference || latest?.number !== row.number || status !== expected) {
-    return <p role="alert">This request changed. Refresh the register to see its latest revision.</p>;
+    return <p role="alert">This request changed. Reload this page to see its latest revision.</p>;
   }
+  const event = history?.[0];
+  const pending = status === "pending" && event?.number === row.number && event.decision === null;
+  const reviewer = !row.is_owner && !!event?.is_reviewer && can("people.approve_employment_changes");
+  const canOverride = detail.data.can_override === true && !reviewer;
+  const withdraw = owner && can("people.submit_employment_changes");
   const editable = owner && ["draft", "returned", "withdrawn"].includes(status);
   const submit = editable && status === "draft" && can("people.submit_employment_changes");
   return (
     <section className={css.panel} aria-label={reference + " details"}>
       <Revision item={latest} viewer={viewer} employee={row.employee} />
-      {history && history.length > 0 && <ReviewHistory events={history}
-        assigned={history[0].is_reviewer && can("people.approve_employment_changes")} />}
-      {past.length > 0 && <details>
-        <summary>Previous revisions ({past.length})</summary>
-        {past.map((item) => <Revision key={item.number} item={item} viewer={viewer} employee={row.employee} />)}
-      </details>}
+      {status === "returned" && event?.number === row.number && event.decision?.comment && (
+        <p className={css.reason}><strong>Correction requested</strong> {event.decision.comment}</p>
+      )}
+      {pending && row.submission_id !== null && (reviewer || withdraw || canOverride) &&
+        <ReviewActions key={row.submission_id + ":" + version} submission={row.submission_id}
+          canOverride={canOverride} withdraw={withdraw}
+          version={version} reviewer={reviewer} reference={reference} effective={latest.effective_from}
+          employee={row.employee_name || row.staff_number} finish={finish} />}
       {editable && !submit && status !== "draft" && <p>Save a new revision before submitting again.</p>}
       {editing && <EditRequest row={row} viewer={viewer} revision={latest} version={version}
         documents={documents} close={() => setEditing(false)} saved={() => finish("New revision saved")} />}
@@ -205,7 +191,7 @@ export function RequestPanel({ row, viewer, editor, done }: Props) {
             onClick={() => update.mutate({ operation: action, version })}>
             {update.isPending ? "Saving…" : action === "cancel" ? "Confirm cancellation" : "Confirm submission"}
           </Button>
-          {update.isError && <p role="alert">{firstError(update.error)} Close and reopen the row before retrying.</p>}
+          {update.isError && <p role="alert">{firstError(update.error)} Reload this page before retrying.</p>}
         </div>
       ))}
     </section>

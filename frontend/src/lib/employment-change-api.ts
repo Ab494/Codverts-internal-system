@@ -88,6 +88,8 @@ export interface ReviewEvent {
   submitted_at: string;
   decision: {
     outcome: "approved" | "rejected" | "returned" | "withdrawn";
+    admin_override: boolean;
+    actor_label: string;
     decided_at: string;
     comment: string;
   } | null;
@@ -98,6 +100,7 @@ export interface RequestDetail {
   reference: string;
   workflow_status: string;
   revisions: SavedRevision[];
+  can_override?: boolean;
   history?: ReviewEvent[];
 }
 
@@ -111,14 +114,14 @@ export async function requestDetails(employee: number, request: number, submissi
     throw new Error("This request has no visible submission.");
   }
   const { data } = await apiClient.get<{
-    reference: string; version: number; state: string; revision: SavedRevision; history: ReviewEvent[];
+    reference: string; version: number; state: string; revision: SavedRevision; history: ReviewEvent[]; can_override: boolean;
   }>(`/people/employment-reviews/${submission}/`, { signal });
   if (draft && (draft.reference !== data.reference || draft.version !== data.version ||
       draft.revisions[0]?.number !== data.revision.number || (draft.workflow_status !== "cancelled" && draft.workflow_status !== data.state))) {
     throw new Error("Request changed. Refresh the register.");
   }
   return { reference: data.reference, version: data.version, revisions: draft?.revisions ?? [data.revision],
-    workflow_status: draft?.workflow_status ?? data.state, history: data.history };
+    workflow_status: draft?.workflow_status ?? data.state, history: data.history, can_override: data.can_override };
 }
 
 export async function reviseChange(employee: number, request: number, version: number,
@@ -126,4 +129,27 @@ export async function reviseChange(employee: number, request: number, version: n
   return (await apiClient.put<{reference: string; version: number}>(
     draftPath(employee, request), { ...input, version },
   )).data;
+}
+
+export type ReviewAction = NonNullable<ReviewEvent["decision"]>["outcome"];
+
+export async function recordDecision(submission: number, version: number, outcome: ReviewAction, comment: string, override = false) {
+  const withdraw = outcome === "withdrawn";
+  if (override && (withdraw || !comment.trim())) throw new Error("An override requires a decision and a reason.");
+  const { data } = await apiClient.post<{ outcome: ReviewAction; application_status: string | null }>(
+    `/people/employment-reviews/${submission}/${override ? "override" : withdraw ? "withdraw" : "decide"}/`,
+    withdraw ? { version } : { version, outcome, comment },
+  );
+  if (data.outcome !== outcome) throw new Error("Unexpected decision response.");
+  if (outcome === "withdrawn") return "Request withdrawn";
+  if (outcome === "rejected") return "Request rejected";
+  if (outcome === "returned") return "Returned for correction";
+  switch (data.application_status) {
+    case "applied": return "Approved and applied";
+    case "scheduled": return "Approved and scheduled";
+    case "blocked": return "Approved. Application blocked and requires review.";
+    case "failed": return "Approved. Application failed and requires review.";
+    case "due": return "Approved and due for application";
+    default: return "Approval recorded. Check application status.";
+  }
 }
