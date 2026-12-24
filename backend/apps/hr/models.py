@@ -496,8 +496,9 @@ class EmploymentChangeEvidence(models.Model):
 
 
 class EmploymentApprovalRoute(models.Model):
-    """Versioned named route. The newest configuration applies to new submissions only."""
-    primary = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    """Historical routing metadata for submissions created before permission-based review."""
+    role = models.ForeignKey("accounts.Role", null=True, on_delete=models.PROTECT, related_name="+")
+    primary = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
     alternate = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
     configured_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -505,14 +506,19 @@ class EmploymentApprovalRoute(models.Model):
     class Meta:
         ordering = ["-pk"]
         constraints = [
+            models.CheckConstraint(
+                condition=Q(role__isnull=True, primary__isnull=False) |
+                Q(role__isnull=False, primary__isnull=True, alternate__isnull=True),
+                name="hr_route_one_target",
+            ),
             models.CheckConstraint(condition=~Q(primary=models.F("alternate")), name="hr_distinct_route_users"),
         ]
 
 
 class EmploymentSubmission(models.Model):
     revision = models.OneToOneField(EmploymentChangeRevision, on_delete=models.PROTECT, related_name="submission")
-    route = models.ForeignKey(EmploymentApprovalRoute, on_delete=models.PROTECT, related_name="+")
-    approver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    route = models.ForeignKey(EmploymentApprovalRoute, null=True, on_delete=models.PROTECT, related_name="+")
+    approver = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+")
     skipped_primary = models.BooleanField(default=False)
     submitted_at = models.DateTimeField(auto_now_add=True)
 
@@ -528,6 +534,8 @@ class EmploymentDecision(models.Model):
         WITHDRAWN = "withdrawn", "Withdrawn"
 
     submission = models.OneToOneField(EmploymentSubmission, on_delete=models.PROTECT, related_name="decision")
+    permission_review = models.BooleanField(default=False, db_default=False)
+    admin_override = models.BooleanField(default=False, db_default=False)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     outcome = models.CharField(max_length=16, choices=Outcome.choices)
     comment = models.TextField(max_length=2000, blank=True)
@@ -535,6 +543,10 @@ class EmploymentDecision(models.Model):
 
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=Q(admin_override=False) | (~Q(comment="") & ~Q(outcome="withdrawn")),
+                name="hr_override_requires_reason",
+            ),
             models.CheckConstraint(
                 condition=Q(outcome__in=["approved", "withdrawn"]) |
                 (Q(outcome__in=["returned", "rejected"]) & ~Q(comment="")),

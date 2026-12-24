@@ -1,5 +1,5 @@
-"""Named employment review. Apply due approvals and reserve future changes."""
-from django.db import connection, transaction
+"""Permission-based employment review. Apply due approvals and reserve future changes."""
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -13,13 +13,13 @@ from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from apps.accounts.models import RolePermission, User
+from apps.accounts.models import Role, RolePermission, User
 from apps.accounts.permissions import has_code
 from apps.organization.models import EmployeeProfile
 
 from .documents import permitted_categories
 from .employment_drafts import (
-    CancelInput, DraftConflict, DraftProposal, RevisionOutput, StrictInput, review_state,
+    CancelInput, DraftConflict, DraftProposal, RevisionOutput, review_state,
 )
 from .employment_preview import EmploymentPreviewSerializer, preview_employment
 from .position_lifecycle import lock_proposed_position
@@ -44,16 +44,43 @@ def require(condition):
         raise PermissionDenied()
 
 
-class RouteInput(StrictInput):
-    expected_route = serializers.IntegerField(required=False, min_value=0, max_value=9223372036854775807)
-    primary = serializers.IntegerField(min_value=1, max_value=9223372036854775807)
-    alternate = serializers.IntegerField(min_value=1, max_value=9223372036854775807, allow_null=True)
+def role_ids(user):
+    return user.roles.filter(grants__code="people.approve_employment_changes").order_by().values("pk")
+
+
+def assigned_to(user, prefix=""):
+    def match(**terms):
+        return Q(**{prefix + key: value for key, value in terms.items()})
+
+    # No access to drafts or unrelated closed revisions through the shared queue.
+    independent = ~match(revision__request__requester=user) & ~match(revision__request__employee__user=user)
+    pending = match(decision__isnull=True, pk__isnull=False) & independent
+    reviewed = match(decision__actor=user) & ~match(decision__outcome="withdrawn")
+    return pending | reviewed
+
+
+def valid_actor(user, *, override, role_id, named, requester, subject, permission_review=False, memberships=None):
+    if override:
+        return user.is_active and user.is_superuser
+    if user.pk in (requester, subject) or not eligible(user):
+        return False
+    if permission_review:
+        return True
+    if role_id is None:
+        return named == user.pk
+    if memberships is None:
+        memberships = set(role_ids(user).values_list("pk", flat=True))
+    return named is None and role_id in memberships
+
+
+def eligible_roles():
+    return Role.objects.filter(grants__code="people.approve_employment_changes").order_by("name")
 
 
 class RouteOutput(serializers.ModelSerializer):
     class Meta:
         model = EmploymentApprovalRoute
-        fields = ("id", "primary", "alternate", "configured_by", "created_at")
+        fields = ("id", "primary", "alternate", "role", "configured_by", "created_at")
 
 
 def route_person(user):
@@ -69,9 +96,11 @@ def route_settings():
     pool = User.objects.filter(is_active=True).filter(
         Q(is_superuser=True) | Q(roles__in=granted.values("role_id"))
     ).distinct().order_by("first_name", "last_name", "pk")
-    recent = EmploymentApprovalRoute.objects.select_related("primary", "alternate", "configured_by")[:10]
+    recent = EmploymentApprovalRoute.objects.select_related("primary", "alternate", "configured_by", "role")[:10]
     return {
+        "roles": [{"id": role.pk, "label": role.name} for role in eligible_roles()],
         "history": [{
+            "role": {"id": row.role_id, "label": row.role.name} if row.role_id else None,
             "id": row.pk, "primary": route_person(row.primary), "alternate": route_person(row.alternate),
             "configured_by": route_person(row.configured_by), "created_at": row.created_at,
         } for row in recent],
@@ -83,7 +112,7 @@ def route_settings():
 class EmploymentRouteView(generics.GenericAPIView):
     permission_classes = [IsAuthenticated]
     parser_classes = [JSONParser]
-    serializer_class = RouteInput
+    serializer_class = RouteOutput
 
     @extend_schema(responses={200: RouteOutput})
     def get(self, request):
@@ -94,32 +123,6 @@ class EmploymentRouteView(generics.GenericAPIView):
         if not route:
             return Response(status=204)
         return Response(RouteOutput(route).data)
-
-    @extend_schema(responses={201: RouteOutput})
-    @transaction.atomic
-    def post(self, request):
-        require(allowed(request.user, "manage_approval_flows"))
-        form = self.get_serializer(data=request.data)
-        form.is_valid(raise_exception=True)
-        data = form.validated_data
-        # Serialize even the first configuration, when no row exists to lock.
-        if connection.vendor == "postgresql":
-            with connection.cursor() as cursor:
-                cursor.execute("SELECT pg_advisory_xact_lock(45005, 1)")
-        if "expected_route" in data:
-            current = EmploymentApprovalRoute.objects.first()
-            if data["expected_route"] != (current.pk if current else 0):
-                raise DraftConflict("Approval settings changed. Reload settings and review the latest route.")
-            if current and (current.primary_id, current.alternate_id) == (data["primary"], data["alternate"]):
-                raise serializers.ValidationError({"detail": "This approval route is already in use."})
-        ids = [pk for pk in (data["primary"], data["alternate"]) if pk is not None]
-        users = User.objects.in_bulk(ids)
-        if len(users) != len(ids) or not all(eligible(user) for user in users.values()):
-            raise serializers.ValidationError({"detail": "Choose distinct active employment approvers."})
-        route = EmploymentApprovalRoute.objects.create(
-            primary_id=data["primary"], alternate_id=data["alternate"], configured_by=request.user,
-        )
-        return Response(RouteOutput(route).data, status=201)
 
 
 def recheck(employee, revision, viewer):
@@ -156,7 +159,12 @@ class DecisionOutput(serializers.ModelSerializer):
 
     class Meta:
         model = EmploymentDecision
-        fields = ("actor", "outcome", "comment", "decided_at", "application_status")
+        fields = ("actor", "actor_label", "admin_override", "outcome", "comment", "decided_at", "application_status")
+
+    actor_label = serializers.SerializerMethodField()
+
+    def get_actor_label(self, obj) -> str:
+        return route_person(obj.actor)["label"]
 
 
 class ReviewSummary(serializers.ModelSerializer):
@@ -189,9 +197,13 @@ class ReviewEvent(serializers.ModelSerializer):
     decision = DecisionOutput(read_only=True, allow_null=True)
 
     def get_is_reviewer(self, obj) -> bool:
-        return obj.approver_id == self.context["request"].user.pk
+        return obj.pk in self.context["assigned"]
 
     def get_reviewer(self, obj) -> str:
+        if obj.route_id is None:
+            return "Open review"
+        if obj.route.role_id:
+            return "Role · " + obj.route.role.name
         return route_person(obj.approver)["label"]
 
     class Meta:
@@ -201,20 +213,27 @@ class ReviewEvent(serializers.ModelSerializer):
 
 class ReviewDetail(ReviewSummary):
     history = serializers.SerializerMethodField()
+    can_override = serializers.SerializerMethodField()
+
+    def get_can_override(self, obj) -> bool:
+        user = self.context["request"].user
+        return user.is_active and user.is_superuser and self.get_state(obj) == "pending"
 
     @extend_schema_field(ReviewEvent(many=True))
     def get_history(self, obj):
         # Repeat the viewer's scope for each submission. An older link cannot reveal later revisions.
         visible = self.context["view"].get_queryset().filter(
             revision__request_id=obj.revision.request_id, revision__number__lte=obj.revision.number,
-        ).select_related("approver").order_by("-revision__number")
-        return ReviewEvent(visible, many=True, context=self.context).data
+        ).select_related("approver", "route__role", "decision__actor").order_by("-revision__number")
+        user = self.context["request"].user
+        assigned = set(visible.filter(assigned_to(user)).values_list("pk", flat=True)) if eligible(user) else set()
+        return ReviewEvent(visible, many=True, context={**self.context, "assigned": assigned}).data
 
     revision = RevisionOutput(read_only=True)
     decision = DecisionOutput(read_only=True, allow_null=True)
 
     class Meta(ReviewSummary.Meta):
-        fields = ReviewSummary.Meta.fields + ("decision", "history")
+        fields = ReviewSummary.Meta.fields + ("decision", "history", "can_override")
 
 
 class DecisionInput(CancelInput):
@@ -225,6 +244,10 @@ class DecisionInput(CancelInput):
         if attrs["outcome"] in (Outcome.RETURNED, Outcome.REJECTED) and not attrs["comment"]:
             raise serializers.ValidationError({"comment": "Explain the decision."})
         return attrs
+
+
+class OverrideInput(DecisionInput):
+    comment = serializers.CharField(max_length=2000, allow_blank=False, trim_whitespace=True)
 
 
 class ReviewAccess:
@@ -255,17 +278,7 @@ class SubmitEmploymentView(ReviewAccess, generics.GenericAPIView):
             raise DraftConflict("This employee has a pending or approved change awaiting application.")
         lock_proposed_position(revision.proposal)
         recheck(employee, revision, request.user)
-        route = EmploymentApprovalRoute.objects.select_related("primary", "alternate").first()
-        if not route:
-            raise DraftConflict("Configure the employment approval route first.")
-        excluded = {request.user.pk, employee.user_id}
-        skip = route.primary_id in excluded
-        reviewer = route.alternate if skip else route.primary
-        if not eligible(reviewer) or reviewer.pk in excluded:
-            raise DraftConflict("An eligible independent approver is required.")
-        submission = EmploymentSubmission.objects.create(
-            revision=revision, route=route, approver=reviewer, skipped_primary=skip,
-        )
+        submission = EmploymentSubmission.objects.create(revision=revision)
         EmploymentReviewHold.objects.create(employee=employee, submission=submission)
         bump(draft)
         # The reverse relation on the revision can cache a pre-lock request instance.
@@ -279,7 +292,7 @@ class EmploymentReviewViewSet(ReviewAccess, mixins.ListModelMixin, mixins.Retrie
     lookup_value_regex = "[0-9]+"
 
     def get_serializer_class(self):
-        return {"decide": DecisionInput, "withdraw": CancelInput, "retrieve": ReviewDetail}.get(
+        return {"override": OverrideInput, "decide": DecisionInput, "withdraw": CancelInput, "retrieve": ReviewDetail}.get(
             self.action, ReviewSummary
         )
 
@@ -294,7 +307,7 @@ class EmploymentReviewViewSet(ReviewAccess, mixins.ListModelMixin, mixins.Retrie
             if allowed(user, "edit_records", "submit_employment_changes"):
                 scope |= Q(revision__request__requester=user)
             if eligible(user):
-                scope |= Q(approver=user)
+                scope |= assigned_to(user)
             rows = rows.filter(scope)
         return rows
 
@@ -310,17 +323,32 @@ class EmploymentReviewViewSet(ReviewAccess, mixins.ListModelMixin, mixins.Retrie
         require(allowed(request.user, "view_records", "edit_records", "submit_employment_changes"))
         return self._finish(request, pk, withdraw=True)
 
+    @extend_schema(responses={200: DecisionOutput})
+    @action(detail=True, methods=["post"])
+    def override(self, request, pk=None):
+        require(request.user.is_active and request.user.is_superuser)
+        return self._finish(request, pk, withdraw=False, override=True)
+
     @transaction.atomic
-    def _finish(self, request, pk, *, withdraw):
+    def _finish(self, request, pk, *, withdraw, override=False):
         form = self.get_serializer(data=request.data)
         form.is_valid(raise_exception=True)
         data = form.validated_data
-        scope = {"revision__request__requester": request.user} if withdraw else {"approver": request.user}
-        target = get_object_or_404(EmploymentSubmission.objects.filter(**scope), pk=pk)
+        rows = EmploymentSubmission.objects.select_related("route", "revision__request")
+        if withdraw:
+            rows = rows.filter(revision__request__requester=request.user)
+        elif not override:
+            # Authorize the candidate here and recheck fresh grants after acquiring locks.
+            rows = rows.exclude(revision__request__requester=request.user).exclude(
+                revision__request__employee__user=request.user,
+            )
+        target = get_object_or_404(rows, pk=pk)
         employee = EmployeeProfile.objects.select_for_update().get(pk=target.revision.request.employee_id)
         draft = EmploymentChangeRequest.objects.select_for_update().get(pk=target.revision.request_id)
         if not withdraw:
-            require(request.user.pk not in (draft.requester_id, employee.user_id))
+            actor = User.objects.get(pk=request.user.pk)
+            require(valid_actor(actor, override=override, role_id=None, named=None, permission_review=True,
+                                requester=draft.requester_id, subject=employee.user_id))
         if (draft.version != data["version"] or draft.status != "draft"
                 or not EmploymentReviewHold.objects.filter(employee=employee, submission=target).exists()
                 or EmploymentDecision.objects.filter(submission=target).exists()
@@ -331,6 +359,7 @@ class EmploymentReviewViewSet(ReviewAccess, mixins.ListModelMixin, mixins.Retrie
             recheck(employee, target.revision, request.user)
         decision = EmploymentDecision.objects.create(
             submission=target, actor=request.user, outcome=outcome, comment=data.get("comment", ""),
+            admin_override=override, permission_review=not withdraw and not override,
         )
         if outcome != Outcome.APPROVED:
             EmploymentReviewHold.objects.filter(submission=target).delete()

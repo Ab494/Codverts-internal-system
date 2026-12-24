@@ -25,10 +25,19 @@ class RegisterTests(FlowFixture, APITestCase):
         row, = self.rows(self.author, scope="mine")
         self.assertEqual(row["state"], "draft")
         self.assertEqual(row["approver_name"], "")
-        self.assertEqual(set(row), {"request_id", "submission_id", "is_owner", "reference", "staff_number", "employee_name", "employee", "kind",
+        self.assertEqual(set(row), {"review_action", "request_id", "submission_id", "is_owner", "reference", "staff_number", "employee_name", "employee", "kind",
                                     "effective_from", "number", "state", "requester_name", "approver_name"})
         self.assertEqual(row["employee"], self.person.pk)
         self.assertEqual(self.client.post(self.url, {}, format="json").status_code, 405)
+
+    def test_request_page_uses_visible_current_revision_only(self):
+        self.assertEqual(self.rows(self.author, request_id=self.pk)[0]["request_id"], self.pk)
+        self.assertEqual(self.rows(self.author, request_id=self.pk + 1), [])
+        self.assertEqual(self.rows(self.primary, request_id=self.pk), [])
+        self.assertEqual(self.get_register(self.author, request_id=0).status_code, 400)
+        submission = self.pending()
+        self.assertEqual(self.rows(self.primary, request_id=self.pk)[0]["submission_id"], submission)
+        self.assertEqual(self.rows(self.subject, request_id=self.pk), [])
 
     def test_detail_links_are_scoped(self):
         row, = self.rows(self.author)
@@ -57,6 +66,8 @@ class RegisterTests(FlowFixture, APITestCase):
         self.assertEqual([item["number"] for item in response.data["history"]], [2])
         self.assertNotIn("Clarify schedule", response.content.decode())
         self.client.force_authenticate(self.primary)
+        self.assertEqual(self.client.get(latest).status_code, 200)
+        self.client.force_authenticate(self.subject)
         self.assertEqual(self.client.get(latest).status_code, 404)
         for actor in (self.viewer, self.author):
             self.client.force_authenticate(actor)
@@ -66,7 +77,7 @@ class RegisterTests(FlowFixture, APITestCase):
             self.assertIsNone(history[0]["decision"])
             self.assertEqual(len(self.client.get(old).data["history"]), 1)
 
-    def test_alternate_inbox_and_review_event(self):
+    def test_shared_inbox_and_review_event(self):
         self.route(self.author, self.other)
         submission = self.submit().data["id"]
         self.assertEqual(self.rows(self.author, scope="assigned"), [])
@@ -79,9 +90,9 @@ class RegisterTests(FlowFixture, APITestCase):
         url = reverse("employment-review-detail", args=[submission])
         response = self.client.get(url)
         event, = response.data["history"]
-        self.assertTrue(event["skipped_primary"])
+        self.assertFalse(event["skipped_primary"])
         self.assertTrue(event["is_reviewer"])
-        self.assertIn(f"#{self.other.pk}", event["reviewer"])
+        self.assertEqual(event["reviewer"], "Open review")
         self.assertNotIn("@example.test", response.content.decode())
         self.assertNotIn("document_ids", event)
         self.assertEqual(self.decide(submission, "rejected", actor=self.other, comment="Incorrect").status_code, 200)
@@ -98,13 +109,14 @@ class RegisterTests(FlowFixture, APITestCase):
     def test_latest_revision_does_not_inherit_visibility(self):
         pk = self.pending()
         self.assertEqual(self.rows(self.primary, scope="assigned")[0]["state"], "pending")
-        self.assertEqual(self.rows(self.other), [])
+        self.assertEqual(self.rows(self.other)[0]["review_action"], "approve")
         self.assertEqual(self.decide(pk, "returned", comment="Review").status_code, 200)
         self.assertEqual(self.rows(self.primary, scope="assigned"), [])
         self.assertEqual(self.rows(self.viewer)[0]["state"], "returned")
         self.assertEqual(self.revise(3).status_code, 200)
         self.assertEqual(self.rows(self.viewer), [])
         self.assertEqual(self.rows(self.primary), [])
+        self.assertEqual(self.rows(self.other), [])
         self.assertEqual(self.submit(version=4).status_code, 201)
         row, = self.rows(self.viewer)
         self.assertEqual((row["number"], row["state"]), (2, "pending"))

@@ -60,9 +60,9 @@ class FlowFixture:
         return result.data["id"]
 
     def route(self, primary=None, alternate=None):
-        response = self.post(self.config, self.route_url, primary=(primary or self.primary).pk,
-                             alternate=alternate.pk if alternate else None)
-        self.assertEqual(response.status_code, 201, response.data)
+        return EmploymentApprovalRoute.objects.create(
+            primary=primary or self.primary, alternate=alternate, configured_by=self.config,
+        )
 
     def submit(self, version=1, pk=None, **extra):
         url = reverse("employment-draft-submit", args=[self.person.pk, pk or self.pk])
@@ -108,57 +108,38 @@ class EmploymentApprovalTests(FlowFixture, APITestCase):
         self.assertIn("no-store", result["Cache-Control"])
         self.assertEqual(self.client.get(self.route_url).status_code, 204)
 
-    def test_route_version_and_existing_reviewer(self):
-        def save(expected, primary):
-            return self.post(self.config, self.route_url, primary=primary.pk, alternate=None,
-                             expected_route=expected)
-
-        first = save(0, self.primary)
-        self.assertEqual(first.status_code, 201)
-        self.assertEqual(self.submit().status_code, 201)
-        self.assertEqual(save(0, self.other).status_code, 409)
-        self.assertEqual(save(first.data["id"], self.primary).status_code, 400)
-        second = save(first.data["id"], self.other)
-        self.assertEqual(second.status_code, 201)
-        self.assertEqual(save(first.data["id"], self.primary).status_code, 409)
+    def test_history_is_read_only(self):
+        route = self.route()
+        for user in (self.author, self.config):
+            self.assertEqual(self.post(user, self.route_url, primary=self.other.pk, alternate=None).status_code, 405)
+        self.assertEqual(EmploymentApprovalRoute.objects.get(), route)
         history = self.client.get(self.route_url + "?settings=1").data["history"]
-        self.assertEqual([entry["id"] for entry in history], [second.data["id"], first.data["id"]])
         self.assertEqual(history[0]["configured_by"]["id"], self.config.pk)
-        submission = EmploymentSubmission.objects.get()
-        self.assertEqual(submission.route_id, first.data["id"])
-        self.assertEqual(submission.approver_id, self.primary.pk)
 
-    def test_no_route_or_spoofed_reviewer(self):
-        self.assertEqual(self.submit().status_code, 409)
+    def test_no_route_needed_and_no_spoofed_reviewer(self):
         self.assertEqual(self.submit(approver=self.author.pk).status_code, 400)
         self.assertFalse(EmploymentSubmission.objects.exists())
         self.assertEqual(EmploymentChangeRequest.objects.get().version, 1)
+        result = self.submit()
+        self.assertEqual(result.status_code, 201)
+        self.assertIsNone(result.data["route"])
+        self.assertIsNone(result.data["approver"])
 
-    def test_configuration_permissions_and_invalid_assignments(self):
-        for user, primary, alternate, expected in (
-            (self.author, self.primary, None, 403), (self.config, self.viewer, None, 400),
-            (self.config, self.primary, self.primary.pk, 400),
-        ):
-            response = self.post(user, self.route_url, primary=primary.pk, alternate=alternate)
-            self.assertEqual(response.status_code, expected)
-        self.assertFalse(EmploymentApprovalRoute.objects.exists())
-
-    def test_self_review_blocked_and_alternate_recorded(self):
-        self.route(self.author)
-        self.assertEqual(self.submit().status_code, 409)
-        self.route(self.subject, self.author)
-        self.assertEqual(self.submit().status_code, 409)
+    def test_existing_route_does_not_select_a_reviewer(self):
         self.route(self.author, self.other)
-        response = self.submit()
-        self.assertEqual(response.status_code, 201)
-        self.assertTrue(response.data["skipped_primary"])
-        self.assertEqual(response.data["approver"], self.other.pk)
-        self.assertEqual(self.decide(response.data["id"], actor=self.author).status_code, 404)
+        pk = self.submit().data["id"]
+        self.assertIsNone(EmploymentSubmission.objects.get(pk=pk).approver_id)
+        self.assertEqual(self.decide(pk, actor=self.primary).status_code, 200)
 
-    def test_only_assigned_reviewer_can_decide_even_after_route_change(self):
+    def test_normal_self_review_blocked(self):
+        pk = self.pending()
+        for user in (self.author, self.subject):
+            self.assertEqual(self.decide(pk, actor=user).status_code, 404)
+        self.assertFalse(EmploymentDecision.objects.exists())
+
+    def test_eligible_reviewer_can_decide_even_after_route_change(self):
         pk = self.scheduled_submission()
         self.route(self.other)
-        self.assertEqual(self.decide(pk, actor=self.other).status_code, 404)
         self.assertEqual(self.decide(pk, actor=self.viewer).status_code, 403)
         self.assertEqual(self.decide(pk, version=1).status_code, 409)
         self.assertEqual(self.decide(pk).status_code, 200)
@@ -209,7 +190,7 @@ class EmploymentApprovalTests(FlowFixture, APITestCase):
     def test_scoped_review_and_feedback_visibility(self):
         pk = self.pending()
         url = reverse("employment-review-detail", args=[pk])
-        self.client.force_authenticate(self.other)
+        self.client.force_authenticate(self.subject)
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.client.get(reverse("employment-review-list")).data["count"], 0)
         for user in (self.primary, self.viewer, self.author):

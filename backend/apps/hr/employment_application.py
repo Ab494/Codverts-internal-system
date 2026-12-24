@@ -7,7 +7,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from apps.accounts.models import User
 from apps.organization.models import Department, EmployeeProfile
 
-from .employment_approvals import eligible, recheck
+from .employment_approvals import recheck, valid_actor
 from .employment_drafts import DraftConflict
 from .models import (
     EmploymentApplicationAttempt as Attempt, EmploymentChangeRequest, EmploymentDecision,
@@ -50,7 +50,7 @@ def apply_submission(pk, *, source="command"):
     """Return an attempt, or None if no work is eligible. Never override the clock."""
     if source not in ("command", "approval", "retry"):
         raise ValueError("Invalid application source")
-    target = EmploymentSubmission.objects.select_related("revision__request").get(pk=pk)
+    target = EmploymentSubmission.objects.select_related("revision__request", "route").get(pk=pk)
     revision = target.revision
     employee = EmployeeProfile.objects.select_for_update().get(pk=revision.request.employee_id)
     draft = EmploymentChangeRequest.objects.select_for_update().get(pk=revision.request_id)
@@ -68,8 +68,9 @@ def apply_submission(pk, *, source="command"):
     result = Attempt.Result.BLOCKED
     if draft.status != "draft" or draft.revisions.first().pk != revision.pk or not hold.exists():
         code = "review_changed"
-    elif (decision.actor_id != target.approver_id or decision.actor_id in (employee.user_id, draft.requester_id)
-          or not eligible(decision.actor)):
+    elif not valid_actor(decision.actor, override=decision.admin_override, permission_review=decision.permission_review,
+                         role_id=target.route.role_id if target.route_id else None,
+                         named=target.approver_id, requester=draft.requester_id, subject=employee.user_id):
         code = "reviewer_ineligible"
     else:
         try:

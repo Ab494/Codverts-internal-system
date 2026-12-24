@@ -10,7 +10,7 @@ from rest_framework.exceptions import APIException
 from apps.accounts.models import User
 from apps.organization.models import EmployeeProfile
 
-from .employment_approvals import eligible
+from .employment_approvals import role_ids, valid_actor
 from .models import EmploymentDecision, EmploymentRecord, EmploymentReviewHold, Position, PositionCapacity
 
 
@@ -83,26 +83,31 @@ def planned_moves(today, *, ids=None, through=None):
         submission__revision__request__employee_id=F("employee_id"),
         submission__revision__request__status="draft",
         submission__revision__effective_from__gt=today,
-        submission__approver_id=F("submission__decision__actor_id"),
-        submission__approver__is_active=True,
-    ).exclude(
-        submission__approver_id=F("employee__user_id"),
-    ).exclude(
-        submission__approver_id=F("submission__revision__request__requester_id"),
+        submission__decision__actor__is_active=True,
     )
     if ids is not None:
         holds = holds.filter(employee_id__in=ids)
     if through is not None:
         holds = holds.filter(submission__revision__effective_from__lte=through)
     rows = list(holds.values_list(
-        "submission__approver_id", "employee_id", "submission__revision__effective_from",
+        "submission__decision__actor_id", "employee_id", "submission__revision__effective_from",
         "submission__revision__base_record_id", "submission__revision__comparison__after__position",
+        "submission__decision__permission_review", "submission__decision__admin_override", "submission__route__role_id", "submission__approver_id",
+        "submission__revision__request__requester_id", "employee__user_id",
     ))
-    # Resolve permissions once per distinct reviewer using the application policy.
     reviewers = User.objects.in_bulk({row[0] for row in rows})
-    allowed = {pk for pk, user in reviewers.items() if eligible(user)}
-    return [(employee, day, base, target) for reviewer, employee, day, base, target in rows
-            if reviewer in allowed]
+    memberships = {}
+    moves = []
+    for pk, employee, day, base, target, shared, override, role, named, requester, subject in rows:
+        actor = reviewers.get(pk)
+        if not actor:
+            continue
+        if not shared and role and pk not in memberships:
+            memberships[pk] = set(role_ids(actor).values_list("pk", flat=True))
+        if valid_actor(actor, permission_review=shared, override=override, role_id=role, named=named, requester=requester,
+                       subject=subject, memberships=memberships.get(pk)):
+            moves.append((employee, day, base, target))
+    return moves
 
 
 def forecast(today, day):

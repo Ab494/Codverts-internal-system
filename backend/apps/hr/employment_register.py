@@ -9,11 +9,12 @@ from rest_framework import generics, serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from .employment_approvals import allowed, eligible, require
+from .employment_approvals import allowed, assigned_to, eligible, require
 from .models import EmploymentApplicationAttempt, EmploymentChangeRevision
 
 
 class Filters(serializers.Serializer):
+    request_id = serializers.IntegerField(required=False, min_value=1, max_value=2**63 - 1)
     search = serializers.CharField(required=False, allow_blank=True, max_length=120)
     kind = serializers.ChoiceField(choices=EmploymentChangeRevision.Kind.choices, required=False)
     state = serializers.ChoiceField(choices=[
@@ -27,6 +28,15 @@ class RegisterRow(serializers.ModelSerializer):
     request_id = serializers.IntegerField(read_only=True)
     submission_id = serializers.IntegerField(source="submission.pk", allow_null=True, read_only=True)
     is_owner = serializers.SerializerMethodField()
+    review_action = serializers.SerializerMethodField()
+
+    def get_review_action(self, obj) -> str:
+        user = self.context["request"].user
+        if obj.state != "pending" or not eligible(user):
+            return ""
+        if user.pk in (obj.request.requester_id, obj.request.employee.user_id):
+            return "override" if user.is_superuser else ""
+        return "approve"
 
     def get_is_owner(self, obj) -> bool:
         return obj.request.requester_id == self.context["request"].user.pk
@@ -41,7 +51,7 @@ class RegisterRow(serializers.ModelSerializer):
 
     class Meta:
         model = EmploymentChangeRevision
-        fields = ("request_id", "submission_id", "is_owner", "reference", "employee", "employee_name", "staff_number", "kind", "effective_from",
+        fields = ("review_action", "request_id", "submission_id", "is_owner", "reference", "employee", "employee_name", "staff_number", "kind", "effective_from",
                   "number", "state", "requester_name", "approver_name")
         read_only_fields = fields
 
@@ -82,14 +92,14 @@ class EmploymentRegisterView(generics.ListAPIView):
                 owned &= Q(submission__isnull=True)
             visible |= owned
         if reviewer:
-            visible |= Q(submission__approver=user)
+            visible |= assigned_to(user, "submission__") & Q(submission__isnull=False)
         if oversight:
             visible |= Q(submission__isnull=False)
         if params["scope"] == "mine":
             visible &= Q(request__requester=user)
         if params["scope"] == "assigned":
             require(reviewer)
-            visible &= Q(submission__approver=user, submission__decision__isnull=True)
+            visible &= assigned_to(user, "submission__") & Q(submission__isnull=False, submission__decision__isnull=True)
 
         latest = EmploymentChangeRevision.objects.filter(
             request_id=OuterRef("request_id"),
@@ -102,7 +112,7 @@ class EmploymentRegisterView(generics.ListAPIView):
         ).defer("proposal", "comparison", "justification").annotate(
             employee_name=full_name("request__employee__user"),
             requester_name=full_name("request__requester"),
-            approver_name=full_name("submission__approver"),
+            approver_name=full_name("submission__decision__actor"),
         ).alias(last_result=Subquery(attempt)).annotate(
             state=Case(
                 When(request__status="cancelled", then=Value("cancelled")),
@@ -121,7 +131,7 @@ class EmploymentRegisterView(generics.ListAPIView):
             if term[:3].upper() == "EC-" and digits.isascii() and digits.isdigit() and int(digits) < 2**63:
                 match |= Q(request_id=int(digits))
             rows = rows.filter(match)
-        for field in ("kind", "state"):
+        for field in ("request_id", "kind", "state"):
             if field in params:
                 rows = rows.filter(**{field: params[field]})
         return rows.order_by("-request__updated_at", "-request_id")
